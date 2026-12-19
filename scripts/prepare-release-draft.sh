@@ -5,8 +5,16 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
-# Keep release assets private until every platform build and packaged smoke test
-# has succeeded. A published tag is immutable from this workflow's perspective.
+# The 0.x preview is intentionally distributed only for the validated
+# macOS ARM64 target. Keep the multi-platform release path for a later stable
+# line, after those targets have their own validation.
+case "$RELEASE_TAG" in
+    v0.*) echo "preview_only=true" >> "$GITHUB_OUTPUT" ;;
+    *)    echo "preview_only=false" >> "$GITHUB_OUTPUT" ;;
+esac
+
+# Keep release assets private until every required platform build and packaged
+# smoke test for this release line has succeeded. A published tag is immutable.
 if is_draft=$(gh release view "$RELEASE_TAG" \
     --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
     if [ "$is_draft" = "true" ]; then

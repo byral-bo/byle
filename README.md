@@ -18,7 +18,7 @@ Readable like Python · Typed like Rust · Simple like Go · **Fast like C**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-6C3FC5?style=for-the-badge)](LICENSE)
 [![Release](https://img.shields.io/badge/release-preview-6C3FC5?style=for-the-badge)](https://github.com/byral-bo/byle/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20ARM%20%7C%20Linux%20ARM/x64%20%7C%20Windows%20x64-6C3FC5?style=for-the-badge)](#install)
+[![Preview target](https://img.shields.io/badge/preview%20target-macOS%20ARM64-6C3FC5?style=for-the-badge)](#install)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-6C3FC5?style=for-the-badge)](https://www.rust-lang.org)
 
 </div>
@@ -33,32 +33,27 @@ source using [BUILD.md](BUILD.md) until the first preview release is published.
 
 ### Compiler (`by`)
 
-**macOS / Linux**
+**macOS ARM64**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh | sh
 ```
 
-> Requires macOS 12+ (ARM64) or any modern Linux (x64 / ARM64).
+> The first 0.x preview targets macOS ARM64. Linux bundles are planned for a
+> later release after target validation.
 
-**Windows**
-
-```powershell
-iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
-```
-
-> Requires Windows 10+ (x64). Run PowerShell as Administrator.
+Linux and Windows bundles are planned for later releases after target
+validation. The Windows installer is documented in
+[`docs/02-getting-started/installation.md`](docs/02-getting-started/installation.md).
 
 **Direct downloads**
 
 | Platform | Arch | Download |
 | :--- | :--- | :--- |
-| **macOS** | ARM64 | [Releases](https://github.com/byral-bo/byle/releases) |
-| **Linux** | ARM64 | [Releases](https://github.com/byral-bo/byle/releases) |
-| **Linux** | x64 | [Releases](https://github.com/byral-bo/byle/releases) |
-| **Windows** | x64 | [Releases](https://github.com/byral-bo/byle/releases) |
+| **macOS** | ARM64 | First 0.x preview target |
+| Linux / Windows | ARM64 / x64 | Planned after target validation |
 
-> macOS Intel (x64) is no longer supported. Use Apple Silicon (ARM64).
+> There is no macOS Intel (x64) target. Use Apple Silicon (ARM64).
 
 Editor integration lives in the separate `byle-vscode` project.
 

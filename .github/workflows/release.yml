@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       release_state: ${{ steps.ensure.outputs.release_state }}
+      preview_only: ${{ steps.ensure.outputs.preview_only }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -31,7 +32,7 @@ jobs:
 
   build-linux-arm64:
     needs: create-release
-    if: needs.create-release.outputs.release_state == 'draft'
+    if: needs.create-release.outputs.release_state == 'draft' && needs.create-release.outputs.preview_only != 'true'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +74,7 @@ jobs:
 
   build-linux-x64:
     needs: create-release
-    if: needs.create-release.outputs.release_state == 'draft'
+    if: needs.create-release.outputs.release_state == 'draft' && needs.create-release.outputs.preview_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -190,7 +191,7 @@ jobs:
 
   build-windows-x64:
     needs: create-release
-    if: needs.create-release.outputs.release_state == 'draft'
+    if: needs.create-release.outputs.release_state == 'draft' && needs.create-release.outputs.preview_only != 'true'
     runs-on: windows-2025
     env:
       LLVM_SYS_181_PREFIX: ${{ github.workspace }}\llvm-18
@@ -330,10 +331,21 @@ jobs:
       always() &&
       needs.create-release.result == 'success' &&
       needs.create-release.outputs.release_state == 'draft' &&
-      needs.build-linux-arm64.result == 'success' &&
-      needs.build-linux-x64.result == 'success' &&
       needs.build-macos-arm64.result == 'success' &&
-      needs.build-windows-x64.result == 'success'
+      (
+        (
+          needs.create-release.outputs.preview_only == 'true' &&
+          needs.build-linux-arm64.result == 'skipped' &&
+          needs.build-linux-x64.result == 'skipped' &&
+          needs.build-windows-x64.result == 'skipped'
+        ) ||
+        (
+          needs.create-release.outputs.preview_only != 'true' &&
+          needs.build-linux-arm64.result == 'success' &&
+          needs.build-linux-x64.result == 'success' &&
+          needs.build-windows-x64.result == 'success'
+        )
+      )
     runs-on: ubuntu-24.04
     steps:
       - name: Publish complete release

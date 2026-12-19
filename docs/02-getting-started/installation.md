@@ -1,6 +1,7 @@
 # Installation
 
-> How to install the Byle compiler on any platform.
+> How to install Byle. The first 0.x preview is distributed for macOS ARM64;
+> other targets will be offered after validation.
 
 ## Requirements
 
@@ -14,19 +15,23 @@ The `byral-bo/byle` repository currently has no published release bundles.
 These installer commands become usable once a release includes each archive
 and its `.sha256` checksum; until then, use the build-from-source steps below.
 
-### macOS / Linux
+### macOS ARM64 (first 0.x preview target)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh | sh
 ```
 
-### Windows (PowerShell)
+### Linux and Windows
+
+Linux and Windows bundles are not included in the first 0.x preview. Their
+builds and runtime behavior will be validated before distribution.
+The Windows installer command will be available with a Windows release:
 
 ```powershell
 iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 ```
 
-Both scripts:
+When a platform bundle is published, its installer:
 1. Detect OS + architecture automatically
 2. Download the correct bundle from GitHub Releases
 3. Verify SHA-256 checksum

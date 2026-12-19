@@ -1,4 +1,9 @@
-# Release Guide — Byle Multi-Platform Distribution
+# Release Guide — Byle Distribution
+
+The `0.x` preview release is macOS ARM64 only. This is the target validated for
+the first usable preview; Linux and Windows are not published until their own
+native validation is complete. The workflow keeps multi-platform jobs for a
+later release line and gates `v0.*` tags on the macOS ARM64 job alone.
 
 ## Plataformas objetivo
 
@@ -9,8 +14,9 @@
 | `by-linux-x64.tar.gz` | Linux x86_64 | `ubuntu-24.04` (CI) |
 | `by-windows-x64.zip` | Windows x86_64 | `windows-2025` (CI) |
 
-La CI publica cuatro targets. macOS Intel no está soportado ni empaquetado;
-el job de macOS verifica que el runner sea Apple Silicon.
+For non-`0.x` tags, the CI release workflow builds and publishes all four
+listed targets. macOS Intel is not supported; the macOS job verifies that its
+runner is Apple Silicon. A `v0.*` tag publishes only `by-macos-arm64`.
 
 Cada bundle contiene:
 ```

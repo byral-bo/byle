@@ -34,7 +34,13 @@ else:
 
 
 class ReleaseDraftTests(unittest.TestCase):
-    def run_helper(self, state: str, *, create_fails: bool = False):
+    def run_helper(
+        self,
+        state: str,
+        *,
+        create_fails: bool = False,
+        release_tag: str = "v0.8.9-test",
+    ):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         temp_path = Path(temp.name)
@@ -49,7 +55,7 @@ class ReleaseDraftTests(unittest.TestCase):
         env.update(
             {
                 "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
-                "RELEASE_TAG": "v0.8.9-test",
+                "RELEASE_TAG": release_tag,
                 "GITHUB_REPOSITORY": "byral-bo/byle",
                 "GITHUB_OUTPUT": str(output),
                 "GH_RELEASE_STATE": state,
@@ -67,21 +73,21 @@ class ReleaseDraftTests(unittest.TestCase):
     def test_existing_draft_is_reused(self) -> None:
         result, calls, output = self.run_helper("draft")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "release_state=draft\n")
+        self.assertEqual(output, "preview_only=true\nrelease_state=draft\n")
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][:2], ["release", "view"])
 
     def test_published_release_is_never_mutated(self) -> None:
         result, calls, output = self.run_helper("published")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "release_state=published\n")
+        self.assertEqual(output, "preview_only=true\nrelease_state=published\n")
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][:2], ["release", "view"])
 
     def test_missing_release_is_created_as_verified_draft(self) -> None:
         result, calls, output = self.run_helper("missing")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "release_state=draft\n")
+        self.assertEqual(output, "preview_only=true\nrelease_state=draft\n")
         self.assertEqual(calls[1][:2], ["release", "create"])
         self.assertIn("v0.8.9-test", calls[1])
         self.assertIn("--verify-tag", calls[1])
@@ -90,8 +96,13 @@ class ReleaseDraftTests(unittest.TestCase):
     def test_create_failure_does_not_report_a_draft(self) -> None:
         result, calls, output = self.run_helper("missing", create_fails=True)
         self.assertEqual(result.returncode, 3)
-        self.assertEqual(output, "")
+        self.assertEqual(output, "preview_only=true\n")
         self.assertEqual(calls[1][:2], ["release", "create"])
+
+    def test_non_preview_tag_uses_the_multi_platform_release_path(self) -> None:
+        result, _, output = self.run_helper("draft", release_tag="v1.0.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output, "preview_only=false\nrelease_state=draft\n")
 
 
 if __name__ == "__main__":
