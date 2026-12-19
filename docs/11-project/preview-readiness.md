@@ -22,9 +22,18 @@
   un contract y nombres de base inválidos.
 - [x] Documentar y probar el límite actual: no se admiten argumentos genéricos
   en clases padre ni contracts base (`Parent<T>`, `Contract<T>`).
-- [ ] Decidir e implementar el alcance de herencia/conformidad genérica, o
-  excluirla explícitamente del preview con diagnóstico, documentación y
-  ejemplos alternativos probados.
+- [ ] Implementar bases genéricas para el preview: AST debe conservar el tipo
+  base y sus argumentos; contracts deben declarar parámetros de tipo; el
+  análisis debe sustituir tipos, validar aridad/constraints y comprobar
+  overrides; MIR/codegen deben especializar campos, métodos y constructores
+  heredados y su limpieza.
+- [ ] Probar bases genéricas reenviadas y concretas (`Parent<T>`, `Parent<i32>`),
+  argumentos anidados, generic contracts, herencia multinivel, imports y
+  diagnósticos de aridad/constraints/final/ciclos; agregar casos nativos y
+  WASM donde se genere comportamiento distinto.
+- [ ] Si el soporte end-to-end no entra en el primer preview, declarar el
+  límite como exclusión de alcance, mantener el rechazo temprano y probar los
+  ejemplos alternativos. No aceptar la sintaxis a medias.
 - [ ] Revisar las brechas P0/P1 de sintaxis y semántica en la
   [matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md) y clasificar cada
   una como: corregir para preview, o limitación aceptada y documentada.
