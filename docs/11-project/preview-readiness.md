@@ -57,8 +57,9 @@
   ARM64; workspace, Clippy estricto, auditoría, cleanup instrumentado, E2E,
   WASM smoke y build ARM64 pasaron. El linker WASM requiere indicar
   `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld` en este host.
-- [ ] Construir dos bundles ARM64 aislados del mismo candidato, comparar sus
-  hashes y probar el bundle extraído desde un directorio limpio.
+- [x] Dos bundles ARM64 construidos en directorios aislados coinciden por
+  SHA-256; el bundle extraído ejecutó `--version`, `examples/hello.by`,
+  `tests/syntax/90_inherited_contract_dispatch.by` y `tests/std_math.by`.
 - [ ] Hacer instalación y smoke test en una cuenta/ruta limpia de macOS ARM64;
   registrar versión de macOS, Xcode/LLVM y advertencias del linker.
 
@@ -89,11 +90,11 @@ La suite completa que pasa en este host no cubre la semántica ni el codegen de
 bases genéricas: los fixtures correspondientes verifican que hoy se rechacen.
 Antes de aceptar esa sintaxis hay que sustituir argumentos y probar campos,
 métodos, overrides/contracts, constructores, layout y cleanup en herencia
-directa y multinivel. Las pruebas actuales tampoco sustituyen dos builds
-aislados de bundles ni la instalación limpia de macOS.
+directa y multinivel. Los bundles reproducibles se comprobaron para este árbol;
+la instalación en un entorno macOS limpio sigue pendiente.
 
 ## Registro de ejecuciones
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
-| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 + WASM smoke | Gate completo: PASS. 301 E2E, cleanup instrumentado, build ARM64, workspace, Clippy estricto, auditoría de 165 dependencias y WASM smoke pasaron. Bundles reproducibles e instalación limpia siguen pendientes. | `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `cargo audit` (165 dependencias, sin findings; acceso de red requerido). Avisos: Homebrew `libunwind`; objetos de allocator para macOS 27.3 enlazados con target 27.0; revisar compatibilidad mínima antes de distribuir. |
+| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 + WASM smoke | Gate completo: PASS. 301 E2E, cleanup instrumentado, build ARM64, workspace, Clippy estricto, auditoría de 165 dependencias y WASM smoke pasaron. Dos bundles aislados coincidieron (`ca1d9d8bb741549fa6627deeb7124ab477053ec72f0d88db43103d73f01eddd6`); el bundle extraído pasó versión, hello, dispatch de contrato y std/math. Falta validar instalación en un entorno macOS limpio. | `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `cargo audit` (165 dependencias, sin findings; acceso de red requerido); `BY_TARGETS=aarch64-apple-darwin ./scripts/build-release.sh` dos veces. Avisos: Homebrew `libunwind`; allocator enlazó objetos etiquetados macOS 27.3 con target 27.0. `MACOSX_DEPLOYMENT_TARGET=27.0` no se pudo probar porque `xcrun` no encuentra el SDK `MacOSX.sdk`; el host indica macOS 27.0.1. |
