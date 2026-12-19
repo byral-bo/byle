@@ -51,10 +51,12 @@
   0 FAIL en el árbol de `298f6cb`.
 - [x] Pruebas focalizadas de parser/frontend y semántica: 97 + 72 PASS; Clippy
   estricto del crate frontend pasó.
-- [x] Enlaces Markdown (252 archivos) y `git diff --check` pasaron.
-- [ ] Ejecutar `scripts/pre-release-check.sh` sobre el candidato final; registrar
-  por separado workspace, Clippy estricto, auditoría, cleanup instrumentado,
-  E2E, WASM smoke y build ARM64.
+- [x] Enlaces Markdown (254 archivos) y `git diff --check` pasaron en la
+  revisión registrada abajo.
+- [x] Ejecutar `scripts/pre-release-check.sh` sobre el árbol actual en macOS
+  ARM64; workspace, Clippy estricto, auditoría, cleanup instrumentado, E2E,
+  WASM smoke y build ARM64 pasaron. El linker WASM requiere indicar
+  `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld` en este host.
 - [ ] Construir dos bundles ARM64 aislados del mismo candidato, comparar sus
   hashes y probar el bundle extraído desde un directorio limpio.
 - [ ] Hacer instalación y smoke test en una cuenta/ruta limpia de macOS ARM64;
@@ -73,23 +75,25 @@
 
 ## Decisión pendiente: bases genéricas
 
-La sintaxis genérica de tipos y clases ya existe, pero eso no implica que una
-clase pueda heredar de una instancia genérica. En `298f6cb`, `ClassDecl` guarda
-el padre como `Option<String>` y `ContractDecl` no declara parámetros de tipo;
-el parser previo también consumía las bases como identificadores simples. Por
-tanto, la evidencia del repositorio anterior a este commit no muestra que
-`Parent<T>` o `Contract<T>` en `::` hayan funcionado. Puede que se esté
-recordando el uso de clases genéricas como `Box<T>` fuera de la lista de bases.
+La sintaxis genérica de tipos y clases tiene soporte distinto al de herencia
+genérica. El parser y AST preservan `Parent<T>`, `Contract<T>` y parámetros de
+tipo de contracts, pero la semántica todavía los rechaza. La evidencia
+histórica anterior al commit `610c7e8` tampoco demuestra que
+`Parent<T>`/`Contract<T>` dentro de `::` funcionaran: el AST y parser guardaban
+solo nombres simples. Véase [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md)
+para las fases pendientes. No confundir esto con `Box<T>`, las funciones
+genéricas ni los métodos de clases genéricas, que tienen soporte separado y
+pruebas propias.
 
-Para implementar bases genéricas correctamente hay que preservar el tipo base
-en AST/HIR, resolver argumentos y constraints, sustituir tipos heredados en
-miembros/constructores, validar contratos genéricos y llevar la especialización
-a MIR/codegen. No se debe levantar el rechazo del parser antes de completar
-esas fases y probar herencia directa/multinivel, especialización concreta y
-reenviada, contratos, imports y diagnósticos negativos.
+La suite completa que pasa en este host no cubre la semántica ni el codegen de
+bases genéricas: los fixtures correspondientes verifican que hoy se rechacen.
+Antes de aceptar esa sintaxis hay que sustituir argumentos y probar campos,
+métodos, overrides/contracts, constructores, layout y cleanup en herencia
+directa y multinivel. Las pruebas actuales tampoco sustituyen dos builds
+aislados de bundles ni la instalación limpia de macOS.
 
 ## Registro de ejecuciones
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
-| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 | Parcial: compilación, workspace, Clippy, E2E y docs pasan; gate pre-release, allocator, reproducibilidad de bundles e instalación limpia pendientes | `cargo build --release --bin by --locked`; `cargo test --workspace --locked --quiet` (436 PASS); `cargo clippy --workspace --locked -- -D warnings`; `scripts/test-by.sh ./target/release/by` (301 PASS, 0 FAIL); `python3 scripts/check-markdown-links.py` (254 archivos); `cargo fmt --all -- --check`; `git diff --check`. Aviso conocido del linker Homebrew `libunwind`. |
+| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 + WASM smoke | Gate completo: PASS. 301 E2E, cleanup instrumentado, build ARM64, workspace, Clippy estricto, auditoría de 165 dependencias y WASM smoke pasaron. Bundles reproducibles e instalación limpia siguen pendientes. | `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `cargo audit` (165 dependencias, sin findings; acceso de red requerido). Avisos: Homebrew `libunwind`; objetos de allocator para macOS 27.3 enlazados con target 27.0; revisar compatibilidad mínima antes de distribuir. |
