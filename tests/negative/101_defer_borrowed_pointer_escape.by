@@ -1,0 +1,9 @@
+fn retain_address(address: ptr):
+    saved: ptr = address
+
+fn schedule_address(value: &str):
+    defer retain_address(value as ptr)
+
+fn main():
+    text = "temporary"
+    schedule_address(text)

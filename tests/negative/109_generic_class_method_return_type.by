@@ -1,0 +1,12 @@
+class Cell<T: Copy>:
+    value: T
+
+    fn get() T:
+        return this.value
+
+fn needs_i32(value: i32):
+    return
+
+fn main():
+    cell: Cell<str> = Cell{value: "text"}
+    needs_i32(cell.get())

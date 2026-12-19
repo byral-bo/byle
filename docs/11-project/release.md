@@ -5,17 +5,38 @@
 | Bundle | Plataforma | Origen |
 |--------|------------|--------|
 | `by-macos-arm64.tar.gz` | macOS Apple Silicon | `macos-latest` (CI) o nativo |
-| `by-macos-x64.tar.gz` | macOS Intel | `macos-13` (CI) |
 | `by-linux-arm64.tar.gz` | Linux ARM64 | `ubuntu-24.04-arm` (CI) |
 | `by-linux-x64.tar.gz` | Linux x86_64 | `ubuntu-24.04` (CI) |
 | `by-windows-x64.zip` | Windows x86_64 | `windows-2025` (CI) |
 
+La CI publica cuatro targets. macOS Intel no está soportado ni empaquetado;
+el job de macOS verifica que el runner sea Apple Silicon.
+
 Cada bundle contiene:
 ```
 by (o by.exe)
-libbyc_runtime.a
+runtime estático de la plataforma (`libbyc_runtime.a` en Unix,
+`byc_runtime.lib` en Windows MSVC)
+std/                 # módulos de biblioteca estándar .by
+lib/                 # dylibs empaquetadas cuando macOS las requiere
 LICENSE
 ```
+
+### Estado de firma macOS
+
+El bundle macOS actual usa firma ad-hoc y **no está firmado con Developer ID ni
+notarizado por Apple**. `install.sh` informa esta limitación, elimina el
+atributo de quarantine del ejecutable descargado y vuelve a firmar ad-hoc para
+que el preview pueda ejecutarse. Esto no verifica la identidad del publicador
+ni sustituye Gatekeeper. Descarga solo desde la release oficial y conserva la
+verificación SHA-256 del instalador.
+
+Para distribución macOS lista para usuarios se requiere una identidad Apple
+Developer ID, hardened runtime, timestamp seguro, notarización con
+`notarytool` y validación del ticket en un equipo limpio ([guía oficial de
+Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)).
+La clave/certificado debe configurarlo de forma segura la persona que administra
+el equipo Apple; no se debe guardar en el repositorio.
 
 ---
 
@@ -29,10 +50,15 @@ git push origin v0.8.9
 ```
 
 Esto dispara `.github/workflows/release.yml` que:
-1. Crea el release en GitHub
-2. Compila `by` + `byc_runtime` para las 5 plataformas (en paralelo)
-3. Genera los bundles + checksums
-4. Sube los assets al release
+1. Crea o reanuda un release **draft** en GitHub
+2. Compila `by` + `byc_runtime` para los cuatro targets publicados (en paralelo)
+3. Genera los bundles + checksums y verifica cada checksum
+4. Extrae cada bundle para probar el compilador,
+   `examples/hello.by` y la resolución de `std/` en su layout instalado
+5. Sube los assets al draft; el release solo se publica cuando los cuatro
+   builds y sus smoke tests pasan. Si un job falla, queda como draft y un
+   reintento del workflow puede reanudarlo sin exponer una release parcial.
+   Si el tag ya corresponde a una release publicada, el workflow la deja intacta.
 
 **No requiere nada local.** Esperar ~30 min a que termine CI.
 
@@ -55,22 +81,17 @@ git push origin v0.8.9
 
 ---
 
-## Opción C: Todo local (Windows requiere mingw)
+## Opción C: Build local por plataforma
 
 ```bash
-# Prerrequisitos (una vez)
-rustup target add x86_64-apple-darwin
-rustup target add x86_64-unknown-linux-gnu
-rustup target add x86_64-pc-windows-gnu
-brew install mingw-w64
-brew install x86_64-linux-gnu-gcc   # Linux x64 cross-linker
-
-# Compilar todo
+# Compila el bundle nativo; compila runtimes cruzados si cargo-zigbuild está
+# configurado, pero no produce compiladores/bundles completos no nativos.
 ./scripts/build-release.sh
-
-# Los bundles quedan en dist/
-ls dist/*.tar.gz dist/*.zip
 ```
+
+Los bundles oficiales para Linux y Windows se generan en los runners nativos
+del workflow de release. Instalar targets de Rust no proporciona por sí solo
+los linkers, sysroots y runtimes requeridos para cross-link.
 
 ---
 
@@ -86,19 +107,26 @@ Variables de entorno:
 |----------|---------|-------------|
 | `BY_VERSION` | (de Cargo.toml) | Versión para nombrar bundles |
 | `CARGO_PROFILE` | `release` | Perfil de compilación |
+| `BY_DIST_DIR` | `dist/` | Directorio de salida para bundles y checksums |
+| `BY_TARGETS` | Matriz completa del script | Lista separada por espacios de targets Rust que se intentarán compilar |
+| `SOURCE_DATE_EPOCH` | `0` | Timestamp Unix normalizado para metadata del archivo |
 
-Solo compila targets con el toolchain instalado. Omite los que faltan.
+Solo compila targets con el toolchain instalado y omite los que faltan. El
+comando falla si no pudo generar ningún bundle, para que un release totalmente
+omitido no aparezca como exitoso.
 
 ---
 
 ## Verificar bundles localmente
 
 ```bash
-# Extraer y probar
-mkdir -p /tmp/test-by
-tar xzf dist/by-macos-arm64.tar.gz -C /tmp/test-by
-/tmp/test-by/by --version
-/tmp/test-by/by build examples/hello.by
+# Probar primero el bundle tal como se distribuye (by y lib/ como hermanos)
+repo_root="$(pwd)"
+bundle_root="$(mktemp -d "${TMPDIR:-/tmp}/byle-bundle.XXXXXX")"
+tar xzf dist/by-macos-arm64.tar.gz -C "$bundle_root"
+(cd "$bundle_root" && ./by --version)
+(cd "$bundle_root" && ./by run "$repo_root/examples/hello.by")
+(cd "$bundle_root" && ./by run "$repo_root/tests/fixtures/installed_std.by")
 ```
 
 ---
@@ -107,14 +135,14 @@ tar xzf dist/by-macos-arm64.tar.gz -C /tmp/test-by
 
 | Script | Plataforma | Comando |
 |--------|------------|---------|
-| `install.sh` | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.sh \| sh` |
-| `install.ps1` | Windows | `iwr -Uri "https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1" \| iex` |
+| `install.sh` | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh \| sh` |
+| `install.ps1` | Windows | `iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" \| iex` |
 
 Ambos scripts:
 1. Detectan SO + arquitectura automáticamente
 2. Descargan el bundle correcto desde GitHub Releases
 3. Verifican checksum SHA-256
-4. Instalan `by` + `libbyc_runtime.a`
+4. Instalan el ejecutable, runtime estático y `std/`
 5. Configuran PATH automáticamente
 
 ---
@@ -123,15 +151,14 @@ Ambos scripts:
 
 ### Linker por plataforma
 
-El linker se selecciona en tiempo de compilación del compilador (`cfg!(target_os)`):
-
-| Binario compilado para | Usa linker |
-|------------------------|------------|
-| macOS | `clang` |
-| Linux | `clang` (fallback `cc`) |
-| Windows | `link.exe` |
-
-Esto es correcto: cada binario `by` usa el linker nativo de su plataforma.
+El linker del host usa `clang`/`cc`; para cross-link Linux se usa Zig o un GCC
+específico del target, y macOS permite seleccionar `-arch` desde un host macOS.
+El runtime debe existir para el triple solicitado; no se sustituye por el
+archive del host cuando los formatos/ABI difieren. Windows GNU cruzado desde
+macOS/Linux se rechaza con un mensaje explícito porque requiere MinGW GCC y su
+unwinder. Estos builds cruzados producen artefactos, pero no prueban ejecución
+ni compatibilidad en el sistema destino: la CI nativa sigue siendo la fuente
+de validación de release.
 
 ### Windows + LLVM 18
 
@@ -147,11 +174,15 @@ Cada bundle tiene su SHA-256 (`bundle.tar.gz.sha256`). `install.sh` verifica aut
 ```
 ~/.by/                       # (o /usr/local/)
   bin/by                     # Compilador
-  lib/libbyc_runtime.a       # Runtime estático
+  lib/libbyc_runtime.a       # Runtime estático (Windows usa byc_runtime.lib)
+  std/                       # Módulos estándar Byle
+  lib/*.dylib                # Dependencias dinámicas macOS, si aplican
 ```
 
-El linker `by` busca `libbyc_runtime.a` automáticamente en orden:
-1. `../lib/by/libbyc_runtime.a` (junto al binario)
-2. `../lib/libbyc_runtime.a`  ← este es el que usamos
-3. Mismo directorio que el binario
-4. `./target/debug/` y `./target/release/`
+En el bundle descargable (estructura plana), `by` busca las dylibs mediante
+`@executable_path/lib/`. Tras instalarlo como `bin/by`, el instalador lo cambia
+a `@executable_path/../lib/` y vuelve a firmar el ejecutable.
+
+El linker `by` busca el runtime nativo junto al ejecutable, en `../lib/`, en
+el workspace y en rutas relativas al directorio de trabajo. Para WASM usa la
+biblioteca `libbyc_runtime_wasm.a` en rutas propias del target.

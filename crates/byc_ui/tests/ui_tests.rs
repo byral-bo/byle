@@ -161,7 +161,7 @@ fn test_all_byx_files_compile() {
     for entry in dir {
         let entry = entry.unwrap();
         let path = entry.path();
-        if path.extension().map_or(false, |e| e == "byx") {
+        if path.extension().is_some_and(|extension| extension == "byx") {
             let source = fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("Failed to read {:?}: {}", path, e));
 

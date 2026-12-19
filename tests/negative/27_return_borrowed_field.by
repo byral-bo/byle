@@ -1,0 +1,9 @@
+class Greeter:
+    label: str
+
+    fn greet() str:
+        return this.label
+
+fn main():
+    greeter = Greeter { label: "hello" }
+    print(greeter.greet())

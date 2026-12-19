@@ -1,0 +1,9 @@
+enum Color:
+    Red
+    Green
+    Blue
+
+fn describe(value: Color) str:
+    match value:
+        Color.Red: "red"
+        Color.Green: "green"

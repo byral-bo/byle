@@ -75,7 +75,8 @@ pub extern "C" fn by_queue_to_list(q: *const std::ffi::c_void) -> *mut std::ffi:
         return std::ptr::null_mut();
     }
     for &v in qq {
-        crate::list::by_list_push(list, v);
+        // SAFETY: `list` was allocated above and is exclusively owned here.
+        unsafe { crate::list::by_list_push(list, v) };
     }
     list as *mut std::ffi::c_void
 }

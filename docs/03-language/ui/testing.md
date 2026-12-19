@@ -158,7 +158,7 @@ test("Component uses context"):
 ```byle
 test("Async data loading"):
     loader = render("""
-        @(data: ^str? = None)
+        @(data: ^str? = none)
         @(
             fn on_mounted():
                 fetch_data().then(fn(res):
@@ -166,7 +166,7 @@ test("Async data loading"):
                 )
         )
         <view>
-            @if data == None:
+            @if data == none:
                 <spinner />
             @else:
                 <text value=data />

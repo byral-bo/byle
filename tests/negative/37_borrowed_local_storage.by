@@ -1,0 +1,8 @@
+fn main():
+    text = "scoped"
+    reference = &text
+    references = [&text]
+    selected_reference = match true:
+        True: &text
+        False: &text
+    print(reference)

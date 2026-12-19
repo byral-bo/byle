@@ -541,12 +541,9 @@ fn ios_translate_expr(expr: &str) -> String {
     // Convert Byle expressions to Swift
     let mut s = expr.to_string();
     s = s.replace(".to_str()", ".description");
-    s = s.replace("==", "==");
-    s = s.replace("!=", "!=");
     s = s.replace(" and ", " && ");
     s = s.replace(" or ", " || ");
     s = s.replace(" not ", " ! ");
-    s = s.replace(" is ", " is ");
     // Strip @ prefix from state variables
     s = s.replace(" @", " ");
     if s.starts_with('@') {

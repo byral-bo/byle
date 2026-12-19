@@ -340,5 +340,5 @@ Table {
 ## Referencias
 
 - [list](list.md)
-- [grid](grid.md)
+- [grid (componente planificado)](README.md#datos)
 - [Componentes nativos](README.md)

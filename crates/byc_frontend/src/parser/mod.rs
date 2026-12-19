@@ -16,6 +16,20 @@ pub struct Parser {
 }
 
 impl Parser {
+    const PREC_ASSIGNMENT: u8 = 1;
+    const PREC_TERNARY_AND_RANGE_OR: u8 = 2;
+    const PREC_COALESCE_AND: u8 = 3;
+    const PREC_EQUALITY: u8 = 4;
+    const PREC_RELATIONAL: u8 = 5;
+    const PREC_BIT_OR: u8 = 6;
+    const PREC_BIT_XOR: u8 = 7;
+    const PREC_BIT_AND: u8 = 8;
+    const PREC_SHIFT: u8 = 9;
+    const PREC_ADDITIVE: u8 = 10;
+    const PREC_MULTIPLICATIVE: u8 = 11;
+    const PREC_POWER: u8 = 12;
+    const PREC_CAST: u8 = 13;
+
     pub fn new(tokens: Vec<Token>) -> Self {
         Self {
             tokens,
@@ -116,6 +130,7 @@ impl Parser {
         if self.has_errors() {
             Err(self.errors.join("\n"))
         } else {
+            byc_core::ast::normalize_contract_only_bases(&mut declarations);
             Ok(Program {
                 declarations,
                 links: std::mem::take(&mut self.links),
@@ -323,26 +338,6 @@ impl Parser {
         None
     }
 
-    /// Returns true if the next token is `:=` (Walrus) — constant declaration.
-    pub(crate) fn peek_walrus(&self) -> bool {
-        self.tokens
-            .get(self.pos)
-            .is_some_and(|t| t.is(&TokenKind::Walrus))
-    }
-
-    /// Returns the kind of declaration operator at pos+1: Equals or Walrus.
-    pub(crate) fn peek_decl_op(&self) -> Option<TokenKind> {
-        self.tokens.get(self.pos + 1).and_then(|t| {
-            if t.is(&TokenKind::Equals) {
-                Some(TokenKind::Equals)
-            } else if t.is(&TokenKind::Walrus) {
-                Some(TokenKind::Walrus)
-            } else {
-                None
-            }
-        })
-    }
-
     /// Returns the current token, or an error.
     pub(crate) fn current(&self) -> Result<&Token, String> {
         self.tokens
@@ -528,20 +523,28 @@ impl Parser {
             | BinaryOp::BitOrAssign
             | BinaryOp::BitXorAssign
             | BinaryOp::ShlAssign
-            | BinaryOp::ShrAssign => 1,
-            BinaryOp::Range | BinaryOp::RangeInclusive | BinaryOp::RangeExclusive => 2,
-            BinaryOp::Or => 2,
-            BinaryOp::And => 3,
-            BinaryOp::Eq | BinaryOp::Neq => 4,
-            BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge | BinaryOp::Is => 5,
-            BinaryOp::BitOr => 6,
-            BinaryOp::BitXor => 7,
-            BinaryOp::BitAnd => 8,
-            BinaryOp::Shl | BinaryOp::Shr => 9,
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::AddPercent | BinaryOp::SubPercent => 10,
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem | BinaryOp::MulPercent => 11,
-            BinaryOp::Pow => 12,
-            BinaryOp::As => 13,
+            | BinaryOp::ShrAssign => Self::PREC_ASSIGNMENT,
+            BinaryOp::Range | BinaryOp::RangeInclusive | BinaryOp::RangeExclusive => {
+                Self::PREC_TERNARY_AND_RANGE_OR
+            }
+            BinaryOp::Or => Self::PREC_TERNARY_AND_RANGE_OR,
+            BinaryOp::And => Self::PREC_COALESCE_AND,
+            BinaryOp::Eq | BinaryOp::Neq => Self::PREC_EQUALITY,
+            BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge | BinaryOp::Is => {
+                Self::PREC_RELATIONAL
+            }
+            BinaryOp::BitOr => Self::PREC_BIT_OR,
+            BinaryOp::BitXor => Self::PREC_BIT_XOR,
+            BinaryOp::BitAnd => Self::PREC_BIT_AND,
+            BinaryOp::Shl | BinaryOp::Shr => Self::PREC_SHIFT,
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::AddPercent | BinaryOp::SubPercent => {
+                Self::PREC_ADDITIVE
+            }
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem | BinaryOp::MulPercent => {
+                Self::PREC_MULTIPLICATIVE
+            }
+            BinaryOp::Pow => Self::PREC_POWER,
+            BinaryOp::As => Self::PREC_CAST,
         }
     }
 
@@ -555,6 +558,7 @@ impl Parser {
                     | TokenKind::True
                     | TokenKind::False
                     | TokenKind::Identifier(_)
+                    | TokenKind::Super
                     | TokenKind::LParen
                     | TokenKind::LBracket
                     | TokenKind::LBrace

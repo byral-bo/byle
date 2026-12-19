@@ -282,6 +282,7 @@ pub enum Visibility {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassDecl {
     pub name: String,
+    pub is_final: bool,
     pub type_params: Vec<TypeParam>,
     pub parent: Option<String>,
     pub contracts: Vec<String>,
@@ -740,6 +741,46 @@ pub struct Program {
     pub span: Span,
 }
 
+/// Class `::` lists put the first name in the parser's parent slot until its
+/// declaration kind is known. When that name denotes a contract, normalize it
+/// into the contract list instead. This is run while parsing a module and
+/// again after imports are expanded, so imported class declarations retain the
+/// same canonical AST shape.
+pub fn normalize_contract_only_bases(declarations: &mut [Decl]) {
+    let contract_names: std::collections::HashSet<String> = declarations
+        .iter()
+        .filter_map(|decl| match decl {
+            Decl::Contract(contract) => Some(contract.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let class_names: std::collections::HashSet<String> = declarations
+        .iter()
+        .filter_map(|decl| match decl {
+            Decl::Class(class) => Some(class.name.clone()),
+            Decl::AbstractClass(class) => Some(class.name.clone()),
+            _ => None,
+        })
+        .collect();
+    for decl in declarations {
+        let (parent, contracts) = match decl {
+            Decl::Class(class) => (&mut class.parent, &mut class.contracts),
+            Decl::AbstractClass(class) => (&mut class.parent, &mut class.contracts),
+            _ => continue,
+        };
+        let contract_base = parent
+            .as_ref()
+            .filter(|name| {
+                contract_names.contains(name.as_str()) && !class_names.contains(name.as_str())
+            })
+            .cloned();
+        if let Some(contract) = contract_base {
+            *parent = None;
+            contracts.insert(0, contract);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Display / pretty-printing
 // ---------------------------------------------------------------------------
@@ -987,7 +1028,7 @@ impl DisplayDepth for ClassDecl {
             write!(f, " extends=\"{}\"", p)?;
         }
         if !self.contracts.is_empty() {
-            write!(f, " implements={:?}", self.contracts)?;
+            write!(f, " contracts={:?}", self.contracts)?;
         }
         writeln!(f)?;
         for member in &self.members {
@@ -1005,7 +1046,7 @@ impl DisplayDepth for AbstractClassDecl {
             write!(f, " extends=\"{}\"", p)?;
         }
         if !self.contracts.is_empty() {
-            write!(f, " implements={:?}", self.contracts)?;
+            write!(f, " contracts={:?}", self.contracts)?;
         }
         writeln!(f)?;
         for member in &self.members {

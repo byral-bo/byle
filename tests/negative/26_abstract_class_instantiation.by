@@ -1,0 +1,5 @@
+abstract class Animal:
+    pass
+
+fn main():
+    animal = Animal()

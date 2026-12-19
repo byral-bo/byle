@@ -1,11 +1,13 @@
-# Byle — Roadmap de Desarrollo
+# Byle — Roadmap de Desarrollo (histórico)
 
-> Current focus: **Backend package ecosystem** (see [`backend-packages-plan.md`](backend-packages-plan.md))
-> UI Framework: ⏸️ **Paused** (see `docs/03-language/ui/`)
+> Este documento contiene planes y estados heredados que no se deben tratar como
+> evidencia del estado actual. Para estado verificado, consultar
+> [`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md),
+> [`docs/11-project/remaining-work.md`](remaining-work.md) y los tests actuales.
 
 ---
 
-## Estado Actual
+## Estado histórico (no verificado)
 
 | Área | Estado |
 |------|--------|
@@ -22,7 +24,7 @@
 
 ## Fases de Desarrollo Backend
 
-### 🔴 FASE 1: Std Core Wrappers (19 módulos) — ✅ 21 wrappers creados en `packages/std/`
+### FASE 1: Std Core Wrappers — registro histórico
 
 Crear wrappers Byle para las 190+ funciones runtime existentes. Todos compilan (`by check`); smoke-tested en conjunto.
 
@@ -50,11 +52,14 @@ Crear wrappers Byle para las 190+ funciones runtime existentes. Todos compilan (
 | `std::url` | ✅ Wrapper | `by_url_*` |
 | `std::log` | ✅ Wrapper | `by_log_*`, `Log` class |
 
-**Total:** 21/21 std modules documented. Implementados con wrapper+test: result, json, time, fs, path, str, math, io, net, random, regex, thread, sync, crypto, process, testing, bytes, cli, csv.
+**Nota:** La tabla refleja afirmaciones del plan original, no una auditoría
+actual. No demuestra cobertura funcional ni pruebas de comportamiento. La
+implementación y evidencia por módulo deben comprobarse en `std/`,
+`crates/byc_runtime/` y `tests/`.
 
 ### 🟡 FASE 2: Std New Runtime (5 módulos)
 
-Implementar runtime functions + wrappers Byle.
+Plan original; las casillas de abajo no representan el estado actual verificado.
 
 | Módulo | Runtime | Byle Wrapper | Tests | Prioridad |
 |--------|:-------:|:------------:|:-----:|:---------:|

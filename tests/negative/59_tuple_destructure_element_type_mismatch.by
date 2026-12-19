@@ -1,0 +1,4 @@
+fn main():
+    number: ^i32 = 0
+    word: ^str = ""
+    number, word = ("wrong", 7)

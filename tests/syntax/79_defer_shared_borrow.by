@@ -1,0 +1,9 @@
+fn verify_text(value: &str):
+    assert_eq(value.len(), 8)
+
+fn schedule_check(value: &str):
+    defer verify_text(value)
+
+fn main():
+    text = "deferred"
+    schedule_check(text)

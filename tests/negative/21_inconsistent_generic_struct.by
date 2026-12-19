@@ -1,0 +1,6 @@
+struct Pair<T>:
+    first: T
+    second: T
+
+fn main():
+    pair = Pair { first: "left", second: 2 }

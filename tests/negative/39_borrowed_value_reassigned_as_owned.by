@@ -1,0 +1,15 @@
+fn return_borrow_as_owned(value: &str) str:
+    owned = "initially owned"
+    owned = value
+    return owned
+
+fn return_borrow_parameter_as_owned(value: &str) str:
+    return value
+
+fn return_borrow_alias_as_owned(value: &str) str:
+    alias = value
+    return alias
+
+fn main():
+    text = "caller-owned"
+    print(return_borrow_as_owned(text))

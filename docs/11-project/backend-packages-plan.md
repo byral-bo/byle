@@ -69,7 +69,7 @@ Implementación manual (sin clap). Parsea argv (`--name=val`, `--name`, `-n val`
 
 | Extern Function | Status | Descripción |
 |----------------|--------|-------------|
-| `by_cli_parse()` | ✅ | Parsear argv → dict handle de flags |
+| `by_cli_parse()` | ✅ | Inicializa estado global de argv y flags; no devuelve un handle redundante |
 | `by_cli_argc()` | ✅ | Número de args posicionales |
 | `by_cli_arg(i)` | ✅ | Arg posicional |
 | `by_cli_has(name)` | ✅ | Verificar si flag existe |

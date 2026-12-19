@@ -1,104 +1,45 @@
-# Common Patterns
+# Patrones de diseño
 
-## Result handling
+Esta página contiene esquemas, no una garantía de que todas las APIs
+mencionadas existan. Los ejemplos deben validarse con `by check`/`by run`
+antes de copiarse a código de producción.
 
-```by
-fn divide(a: i32, b: i32) i32!:
- if b == 0:
- return error("division by zero")
- a / b
-
-fn process():
- result = divide(10, 2) !
- println(result)
-```
-
-## Early return with guard
+## Manejo explícito de resultados
 
 ```by
-fn process_config(path: str) str!:
- guard content = read_file(path) else:
- return error("cannot read config")
- content
-```
-
-## Builder pattern with mutable fields
-
-```by
-final class request:
- url: str
- method: ^str
- headers: ^{str}
+fn calculate() i32!:
+    return ok(42)
 
 fn main():
- req = request { url: "https://api.example.com", method: "GET", headers: {} }
- req.method = "POST"
- req.headers.push("Content-Type: application/json")
+    match calculate():
+        ok(value): print(value.to_str())
+        error(message): print(message)
 ```
 
-## Iterate with index
+## Salida temprana
 
 ```by
-items = [10, 20, 30] # array
-for i in 0..len(items):
- println("items[{i}] = {items[i]}")
+fn require_id(id: i32) i32!:
+    if id < 0:
+        return error("invalid id")
+    return ok(id)
 ```
 
-## String interpolation
+El comportamiento de `guard` y el narrowing de optionals debe probarse por
+separado; no presentar ejemplos no ejecutados como sintaxis garantizada.
 
-```by
-name = "Ana"
-age = 30
-println("{name} is {age} years old")
-```
+## Opcionales
 
-## Default valuis with ?
+La ausencia canónica es `none`:
 
 ```by
 name: str? = none
 display = name ?? "anonymous"
 ```
 
-## Enum matching with payload
+## Colecciones, clases y async
 
-```by
-enum Optional:
- Some(i32)
- None
-
-fn unwrap_or_default(v: Optional) i32:
- match v:
- Optional.Some(n):
- n
- Optional.None:
- 0
-```
-
-## Async tasks
-
-```by
-async fn fetch(url: str) str:
- # ... http request ...
- "response"
-
-fn main():
- task = async fetch("https://example.com")
- # ... do other work ...
- result = await task
- println(result)
-```
-
-## Operator overloading
-
-```by
-final class Vec2:
- x: i32
- y: i32
-
- fn op_+(other: Vec2) Vec2:
- Vec2 { x: this.x + other.x, y: this.y + other.y }
-
-a = Vec2 { x: 1, y: 2 }
-b = Vec2 { x: 3, y: 4 }
-c = a + b
-```
+Para las APIs concretas consultar [colecciones](collections.md),
+[clases](../types/structs.md) y [concurrencia](../concurrency/README.md).
+`final class` impide heredar de una clase final. Los ejemplos de async/closures y builders se consideran ilustrativos
+hasta quedar cubiertos por E2E.

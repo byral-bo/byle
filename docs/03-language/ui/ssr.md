@@ -183,14 +183,14 @@ fn on_server_init():
 
 ```byx
 @(
-    user: User? = None
+    user: User? = none
 
     fn on_server_init():
         user = fetch_user_from_db(params.id)
 )
 
 <view>
-    @if user != None:
+    @if user != none:
         <text value=user.name />
     @else:
         <text value="Usuario no encontrado" />

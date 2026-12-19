@@ -1,0 +1,14 @@
+struct StructView:
+    text: &str
+
+class ClassView:
+    text: &str
+
+enum EnumView:
+    Text(&str)
+
+contract TextView:
+    fn text() &str
+
+fn main():
+    print("borrowed fields are not storable")

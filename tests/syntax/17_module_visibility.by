@@ -1,0 +1,18 @@
+use tests.fixtures.visibility
+
+class PublicChild :: PublicBase:
+    fn inherited_answer() i32:
+        return this.protected_answer() + 2
+
+fn main() i32:
+    count: PublicMeasurement = public_answer()
+    box = PublicBox(count)
+    if box.get() != 42:
+        return 1
+    values: PublicVector<i32> = [count]
+    if values[0] != 42:
+        return 2
+    child = PublicChild()
+    if child.inherited_answer() != 42:
+        return 3
+    return 0

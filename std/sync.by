@@ -1,26 +1,26 @@
 @link "c"
-extern fn by_mutex_new(i64) i64
-extern fn by_mutex_lock(i64) i64
-extern fn by_mutex_store(i64, i64)
-extern fn by_mutex_free(i64)
+extern fn by_mutex_new(arg0: i64) i64
+extern fn by_mutex_lock(arg0: i64) i64
+extern fn by_mutex_store(arg0: i64, arg1: i64)
+extern fn by_mutex_free(arg0: i64)
 
-extern fn by_atomic_i64_new(i64) i64
-extern fn by_atomic_i64_load(i64) i64
-extern fn by_atomic_i64_store(i64, i64)
-extern fn by_atomic_i64_add(i64, i64) i64
-extern fn by_atomic_i64_free(i64)
+extern fn by_atomic_i64_new(arg0: i64) i64
+extern fn by_atomic_i64_load(arg0: i64) i64
+extern fn by_atomic_i64_store(arg0: i64, arg1: i64)
+extern fn by_atomic_i64_add(arg0: i64, arg1: i64) i64
+extern fn by_atomic_i64_free(arg0: i64)
 
-extern fn by_atomic_bool_new(i32) i64
-extern fn by_atomic_bool_load(i64) i32
-extern fn by_atomic_bool_store(i64, i32)
-extern fn by_atomic_bool_free(i64)
+extern fn by_atomic_bool_new(arg0: i32) i64
+extern fn by_atomic_bool_load(arg0: i64) i32
+extern fn by_atomic_bool_store(arg0: i64, arg1: i32)
+extern fn by_atomic_bool_free(arg0: i64)
 
-extern fn by_channel_new(i64) i64
-extern fn by_channel_send(i64, i64) i64
-extern fn by_channel_recv(i64) i64
-extern fn by_channel_close(i64)
-extern fn by_channel_len(i64) i64
-extern fn by_channel_free(i64)
+extern fn by_channel_new(arg0: i64) i64
+extern fn by_channel_send(arg0: i64, arg1: i64) i64
+extern fn by_channel_recv(arg0: i64) i64
+extern fn by_channel_close(arg0: i64)
+extern fn by_channel_len(arg0: i64) i64
+extern fn by_channel_free(arg0: i64)
 
 final class Mutex:
     static fn create(val: i64) i64:

@@ -1,0 +1,42 @@
+fn public_answer() i32:
+    return 42
+
+fn _protected_answer() i32:
+    return 0
+
+fn __private_answer() i32:
+    return 0
+
+class PublicBox:
+    value: i32
+
+    fn _protected_value() i32:
+        return this.value
+
+    fn __private_value() i32:
+        return this.value
+
+    fn get() i32:
+        return this.value
+
+class PublicBase:
+    fn _protected_answer() i32:
+        return 40
+
+    fn __private_answer() i32:
+        return 41
+
+class _HiddenBox:
+    pass
+
+type PublicCount = i32
+type PublicMeasurement = PublicCount
+type PublicList<T> = [T]
+type PublicVector<T> = PublicList<T>
+type _HiddenCount = i64
+
+enum PublicState:
+    Ready
+
+enum _HiddenState:
+    Secret

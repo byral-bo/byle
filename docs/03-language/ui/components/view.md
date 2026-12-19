@@ -198,8 +198,8 @@ Box(
 
 ## Referencias
 
-- [vstack](#vstack)
-- [hstack](#hstack)
-- [zstack](#zstack)
+- [vstack](README.md#layout)
+- [hstack](README.md#layout)
+- [zstack](README.md#layout)
 - [Sistema de estilos](../style-system.md)
 - [Componentes nativos](README.md)

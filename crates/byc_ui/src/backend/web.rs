@@ -1385,7 +1385,6 @@ fn generate_html(call_render: bool) -> String {
 fn generate_styles(styles: &[StyleDecl]) -> String {
     let mut js = String::new();
 
-    let mut has_media = false;
     js.push_str("const _style_data = {\n");
     for decl in styles {
         match decl {
@@ -1405,7 +1404,6 @@ fn generate_styles(styles: &[StyleDecl]) -> String {
                     js.push_str(&format!("    '{}': '{}',\n", css_prop, css_val));
                 }
                 for mq in media {
-                    has_media = true;
                     let mq_cond = to_media_condition(&mq.condition);
                     js.push_str(&format!("    '{}': {{\n", mq_cond));
                     for prop in &mq.props {
@@ -1690,11 +1688,7 @@ fn to_css_value(prop: &str, val: &str) -> String {
 
 fn to_media_condition(cond: &str) -> String {
     let c = cond.replace('_', "-");
-    if c.contains(':') {
-        format!("@media ({})", c)
-    } else {
-        format!("@media ({})", c)
-    }
+    format!("@media ({})", c)
 }
 
 // ── Animation Generator ──────────────────────────────────────────
@@ -1849,12 +1843,10 @@ fn to_js_easing(easing: &str) -> String {
 fn translate_byle_block_to_js(block: &str) -> String {
     let mut js = String::new();
     let mut open_fns: Vec<usize> = Vec::new(); // track indentation of open functions
-    let mut last_indent: Option<usize> = None;
 
     for raw_line in block.lines() {
         let indent = raw_line.len() - raw_line.trim_start().len();
         let line = raw_line.trim();
-        last_indent = Some(indent);
 
         // Close functions when indentation decreases or matches parent
         // Must come BEFORE function definition/variable checks
@@ -2007,8 +1999,8 @@ fn translate_byle_block_to_js(block: &str) -> String {
             .strip_suffix(':')
             .unwrap_or(line)
             .trim_start_matches('@');
-        if trimmed_line.starts_with("if ") {
-            let cond = &trimmed_line[3..].trim().trim_end_matches(':');
+        if let Some(cond) = trimmed_line.strip_prefix("if ") {
+            let cond = cond.trim().trim_end_matches(':');
             js.push_str(&format!("  if ({}) {{\n", byle_to_js_expr(cond)));
             open_fns.push(indent);
         } else {

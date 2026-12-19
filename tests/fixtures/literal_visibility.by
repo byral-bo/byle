@@ -1,0 +1,4 @@
+class Vault:
+    __secret: str
+    _token: str
+    value: str

@@ -1,0 +1,53 @@
+use std.url.{Url}
+
+fn main() i32:
+    parsed := Url.parse("https://user:pass@example.com:8443/a/b?q=hello%20world&x=1#frag")
+    if not parsed.is_valid():
+        return 1
+    if parsed.scheme() != "https":
+        return 21
+    if parsed.host() != "example.com":
+        return 22
+    if parsed.port() != 8443 or parsed.path() != "/a/b":
+        return 2
+    if parsed.query_get("q") != "hello world" or parsed.query_get("missing") != "":
+        return 3
+    if parsed.fragment() != "frag" or parsed.userinfo() != "user:pass":
+        return 4
+
+    if not parsed.set_path("/changed") or not parsed.set_query("mode=fast"):
+        return 5
+    if parsed.path() != "/changed" or parsed.query_get("mode") != "fast":
+        return 6
+    if parsed.set_port(70000) or parsed.port() != 8443:
+        return 7
+    if parsed.set_scheme("not a scheme") or parsed.scheme() != "https":
+        return 8
+    parsed.free()
+    if parsed.is_valid():
+        return 15
+    parsed.free()
+    if parsed.to_str() != "" or parsed.set_path("/after-free"):
+        return 16
+
+    invalid := Url.parse("not a URL")
+    if invalid.is_valid() or invalid.to_str() != "" or invalid.scheme() != "" or invalid.port() != -1:
+        return 9
+    if invalid.set_path("/ignored"):
+        return 10
+    invalid.free()
+
+    if Url.decode(Url.encode("hello world!")) != "hello world!":
+        return 11
+
+    constructed := Url.from_parts("https", "example.org", 443, "/", "ready=true")
+    if not constructed.is_valid():
+        return 12
+    if constructed.host() != "example.org" or constructed.query_get("ready") != "true":
+        return 13
+    constructed.free()
+    invalid_parts := Url.from_parts("invalid scheme", "example.org", 443, "/", "")
+    if invalid_parts.is_valid():
+        return 14
+    invalid_parts.free()
+    return 0

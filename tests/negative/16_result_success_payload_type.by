@@ -1,0 +1,5 @@
+fn invalid_success_payload() i32!:
+    return ok("not an integer")
+
+fn main():
+    invalid_success_payload()

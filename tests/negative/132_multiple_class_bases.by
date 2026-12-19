@@ -1,0 +1,11 @@
+class FirstParent:
+    pass
+
+class SecondParent:
+    pass
+
+class InvalidChild :: FirstParent, SecondParent:
+    pass
+
+fn main():
+    pass

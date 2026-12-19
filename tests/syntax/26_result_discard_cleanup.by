@@ -1,0 +1,12 @@
+fn fallible_error() i32!:
+    return error("discarded error payload")
+
+fn fallible_list() [i32]!:
+    return ok([3, 5, 8])
+
+fn main():
+    fallible_error()
+    fallible_list()
+
+    discarded_error = fallible_error()
+    discarded_list = fallible_list()

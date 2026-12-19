@@ -1,0 +1,12 @@
+fn owned_length(early: bool) i32:
+    owned = "branch cleanup".clone()
+    if early:
+        return owned.len()
+    return owned.len()
+
+fn main() i32:
+    if owned_length(true) != 14:
+        return 1
+    if owned_length(false) != 14:
+        return 2
+    return 0

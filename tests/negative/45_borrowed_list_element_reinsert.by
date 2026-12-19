@@ -1,0 +1,2 @@
+fn replace(items: ^[str]):
+    items[0] = items[1]

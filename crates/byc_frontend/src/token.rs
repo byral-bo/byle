@@ -39,47 +39,46 @@ pub enum TokenKind {
     // -----------------------------------------------------------------------
     // Keywords
     // -----------------------------------------------------------------------
-    Fn,         // fn
-    Class,      // class
-    Abstract,   // abstract
-    Final,      // final
-    Struct,     // struct (temporary alias for final class)
-    Enum,       // enum
-    Contract,   // contract
-    If,         // if
-    Elif,       // elif
-    Else,       // else
-    While,      // while
-    For,        // for
-    In,         // in
-    Match,      // match
-    Return,     // return
-    Break,      // break
-    Continue,   // continue
-    Defer,      // defer
-    Guard,      // guard
-    Unsafe,     // unsafe
-    Async,      // async
-    Await,      // await
-    Const,      // const
-    Loop,       // loop
-    Type,       // type
-    True,       // true
-    False,      // false
-    None,       // None
-    Null,       // null
-    OkKw,       // ok (keyword alias to avoid conflict with Result)
-    Extern,     // extern
-    Use,        // use
-    Import,     // import
-    From,       // from
-    As,         // as
-    Is,         // is (type test)
-    Super,      // super (parent class reference)
-    Get,        // get
-    Set,        // set
-    Static,     // static (for static methods)
-    Implements, // implements
+    Fn,       // fn
+    Class,    // class
+    Abstract, // abstract
+    Final,    // final
+    Struct,   // struct (temporary alias for final class)
+    Enum,     // enum
+    Contract, // contract
+    If,       // if
+    Elif,     // elif
+    Else,     // else
+    While,    // while
+    For,      // for
+    In,       // in
+    Match,    // match
+    Return,   // return
+    Break,    // break
+    Continue, // continue
+    Defer,    // defer
+    Guard,    // guard
+    Unsafe,   // unsafe
+    Async,    // async
+    Await,    // await
+    Const,    // const
+    Loop,     // loop
+    Type,     // type
+    True,     // true
+    False,    // false
+    None,     // none (optional absence)
+    Null,     // null
+    OkKw,     // ok (keyword alias to avoid conflict with Result)
+    Extern,   // extern
+    Use,      // use
+    Import,   // import
+    From,     // from
+    As,       // as
+    Is,       // is (type test)
+    Super,    // super (parent class reference)
+    Get,      // get
+    Set,      // set
+    Static,   // static (for static methods)
     // Note: Mut removed — use := (Walrus) instead
 
     // Attributes

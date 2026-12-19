@@ -1,20 +1,20 @@
 @link "c"
-extern fn by_str_contains(ptr, ptr) i32
-extern fn by_str_to_upper(ptr) ptr
-extern fn by_str_to_lower(ptr) ptr
-extern fn by_str_trim(ptr) ptr
-extern fn by_str_replace(ptr, ptr, ptr) ptr
-extern fn by_char_at(ptr, i32) i32
-extern fn by_is_digit(i32) i32
-extern fn by_is_alpha(i32) i32
-extern fn by_is_alnum(i32) i32
-extern fn by_is_whitespace(i32) i32
-extern fn by_is_upper(i32) i32
-extern fn by_is_lower(i32) i32
-extern fn by_ord(i32) i32
-extern fn by_substr(ptr, i32, i32) ptr
-extern fn by_str_starts_with(ptr, ptr) i32
-extern fn by_str_ends_with(ptr, ptr) i32
+extern fn by_str_contains(arg0: ptr, arg1: ptr) i32
+extern fn by_str_to_upper(arg0: ptr) ptr
+extern fn by_str_to_lower(arg0: ptr) ptr
+extern fn by_str_trim(arg0: ptr) ptr
+extern fn by_str_replace(arg0: ptr, arg1: ptr, arg2: ptr) ptr
+extern fn by_char_at(arg0: ptr, arg1: i32) i32
+extern fn by_is_digit(arg0: i32) i32
+extern fn by_is_alpha(arg0: i32) i32
+extern fn by_is_alnum(arg0: i32) i32
+extern fn by_is_whitespace(arg0: i32) i32
+extern fn by_is_upper(arg0: i32) i32
+extern fn by_is_lower(arg0: i32) i32
+extern fn by_ord(arg0: i32) i32
+extern fn by_substr(arg0: ptr, arg1: i64, arg2: i64) ptr
+extern fn by_str_starts_with(arg0: ptr, arg1: ptr) i32
+extern fn by_str_ends_with(arg0: ptr, arg1: ptr) i32
 
 final class Str:
     static fn contains(s: &str, sub: &str) bool:
@@ -50,7 +50,7 @@ final class Str:
         by_char_at(s as ptr, i)
 
     static fn substr(s: &str, start: i32, count: i32) str:
-        raw := by_substr(s as ptr, start, count) as i64
+        raw := by_substr(s as ptr, start as i64, count as i64) as i64
         if raw == 0: return ""
         (raw as ptr) as str
 

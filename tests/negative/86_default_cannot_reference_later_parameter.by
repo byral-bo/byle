@@ -1,0 +1,5 @@
+fn invalid(first: i32 = second, second: i32 = 2) i32:
+    return first + second
+
+fn main():
+    print(invalid())

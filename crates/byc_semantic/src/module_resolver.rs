@@ -9,9 +9,9 @@
 //   - Relative `~` prefix resolves relative to the source file's directory
 //   - Absolute search resolves against search_paths
 //   - Public declarations (no `_`/`__` prefix) are returned for `import X`
-//   - Explicit `from X import Y` can import public or protected declarations
+//   - Imports expose public declarations only
 
-use byc_core::ast::{Decl, Program};
+use byc_core::ast::{Decl, Program, Visibility};
 use byc_frontend::lexer::Lexer;
 use byc_frontend::parser::Parser;
 use std::collections::HashMap;
@@ -93,7 +93,7 @@ impl ModuleResolver {
     /// Find a module file, using dotted path resolution.
     /// - `relative=true`: resolve relative to source_dir
     /// - `relative=false`: resolve against search_paths
-    /// Dots in module_name are converted to directory separators.
+    ///   Dots in module_name are converted to directory separators.
     fn find_module_file(&self, module_name: &str, relative: bool) -> Result<PathBuf, String> {
         // Convert dots to directory separators
         let path_str = module_name.replace('.', "/");
@@ -164,11 +164,6 @@ impl ModuleResolver {
         !name.starts_with('_')
     }
 
-    /// Check if a declaration name is at least protected (not `__` private).
-    fn is_not_private(name: &str) -> bool {
-        !name.starts_with("__")
-    }
-
     /// Get public declarations from a module (for `import X` — only public names).
     /// Private (`__`) and protected (`_`) names are excluded.
     pub fn get_module_declarations(
@@ -197,6 +192,7 @@ impl ModuleResolver {
                     Decl::Expression(_) => return false,
                 };
                 Self::is_public(name)
+                    && !matches!(decl, Decl::Function(f) if f.visibility != Visibility::Public)
             })
             .cloned()
             .collect();
@@ -204,7 +200,7 @@ impl ModuleResolver {
     }
 
     /// Get a specific declaration from a module (for `from X import Y`).
-    /// Allows public and protected names, but not private (`__`) names.
+    /// Only public names (without an underscore prefix) may be imported.
     pub fn get_imported_declaration(
         &mut self,
         module_name: &str,
@@ -228,8 +224,10 @@ impl ModuleResolver {
                 Decl::Expression(_) => continue,
             };
             if decl_name == name {
-                if !Self::is_not_private(name) {
-                    return Err(format!("'{}' is private and cannot be imported", name));
+                let public = Self::is_public(name)
+                    && !matches!(decl, Decl::Function(f) if f.visibility != Visibility::Public);
+                if !public {
+                    return Err(format!("'{}' is not public and cannot be imported", name));
                 }
                 return Ok(decl.clone());
             }

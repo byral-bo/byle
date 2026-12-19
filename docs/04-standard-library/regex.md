@@ -1,82 +1,34 @@
-# regex — Regular expressions
+# `std.regex`
 
-> Pattern matching, search, and replace with regular expressions.
-> Import: `use std.regex`
+El wrapper actual declara `Regex` con métodos estáticos; no declara un tipo
+`regex` instanciable ni los métodos `find_all`/`split` descritos en versiones
+anteriores de esta página.
 
-## Creating a regex
-
-```by
-use std.regex
-
-re: regex = regex("[0-9]+")
-```
-
-## Matching
+## API
 
 ```by
-re: regex = regex("[0-9]+")
-
-re.is_match("abc123")     # true
-re.is_match("abc")        # false
+re := Regex.compile("[0-9]+")
+if re != 0:
+    found := Regex.is_match(re, "abc123")
+    first := Regex.find(re, "abc123")
+    updated := Regex.replace(re, "abc123", "X")
+    Regex.free(re)
 ```
 
-## Finding
+Firmas: `compile(&str) -> i64`, `is_match(i64, &str) -> bool`,
+`find(i64, &str) -> str`, `replace(i64, &str, &str) -> str` y `free(i64)`.
+`compile` devuelve `0` con patrón inválido; `find` devuelve `""` sin
+coincidencia o ante handle inválido; `replace` devuelve cadena vacía ante
+handle inválido. El handle es opaco aunque se represente como entero y debe
+liberarse exactamente una vez con `Regex.free` (`free(0)` es seguro).
 
-```by
-re: regex = regex("[0-9]+")
+## Límites que deben resolverse
 
-first: str = re.find("abc123def456")      # "123"
-all: [str] = re.find_all("abc123def456")   # ["123", "456"]
-```
+- `find_all` y `split` no aparecen en el wrapper actual.
+- El handle sigue siendo un `i64` opaco, por lo que el compilador no impide
+  usarlo después de liberarlo ni liberarlo dos veces.
+- E2E cubre patrón inválido, no-match, grupos, reemplazo, UTF-8 y liberación;
+  faltan pruebas de concurrencia, patrones grandes y errores de asignación.
 
-## Replacing
-
-```by
-re: regex = regex("[0-9]+")
-
-result: str = re.replace("abc123def", "X")   # "abcXdef"
-```
-
-## Splitting
-
-```by
-re: regex = regex("[,\\s]+")
-
-parts: [str] = re.split("a, b  c,d")   # ["a", "b", "c", "d"]
-```
-
-## Groups
-
-```by
-re: regex = regex("(\\w+)@(\\w+)")
-m: str = re.find("user@host")
-println(m)   # "user@host"
-```
-
-## Methods
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `regex(pattern)` | `fn(pattern: &str) regex` | Compile pattern |
-| `.is_match(s)` | `fn(s: &str) bool` | True if string matches |
-| `.find(s)` | `fn(s: &str) str` | First match |
-| `.find_all(s)` | `fn(s: &str) [str]` | All matches |
-| `.replace(s, replacement)` | `fn(s: &str, replacement: &str) str` | Replace matches |
-| `.split(s)` | `fn(s: &str) [str]` | Split by pattern |
-
-## Example
-
-```by
-use std.regex
-
-# Validate email
-email_re: regex = regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
-if email_re.is_match("user@example.com"):
-    println("valid email")
-
-# Extract numbers
-num_re: regex = regex("[0-9]+")
-text: str = "precio: 42, unidades: 7"
-nums: [str] = num_re.find_all(text)
-println(nums)   # ["42", "7"]
-```
+El módulo no ofrece actualmente un handle ownership-safe; no copiar ejemplos
+anteriores que usen `regex("...")`, `re.find_all()` o `re.split()`.

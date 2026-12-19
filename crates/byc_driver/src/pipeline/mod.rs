@@ -17,7 +17,7 @@ use byc_tools::package::{LockFile, cache::package_src_dir, find_project_root};
 use inkwell::OptimizationLevel;
 use inkwell::context::Context;
 use inkwell::passes::PassBuilderOptions;
-use inkwell::targets::{FileType, InitializationConfig, Target, TargetMachine};
+use inkwell::targets::{FileType, InitializationConfig, Target, TargetTriple};
 use std::io::Write;
 
 /// Byle prelude — auto-injected into every compilation.
@@ -30,10 +30,10 @@ const BYLE_PRELUDE: &str = r#"
 # uuid
 # ═══════════════════════════════════════
 
-extern fn by_ptr_read_ptr(ptr) ptr
-extern fn by_clone_str(ptr) ptr
+extern fn by_ptr_read_ptr(arg0: ptr) ptr
+extern fn by_clone_str(arg0: ptr) ptr
 extern fn by_uuid_v4() ptr
-extern fn by_uuid_parse(ptr) ptr
+extern fn by_uuid_parse(arg0: ptr) ptr
 
 fn uuid_v4() ptr:
     by_uuid_v4()
@@ -50,7 +50,7 @@ fn uuid_to_str(data: &ptr) str:
 # decimal
 # ═══════════════════════════════════════
 
-extern fn by_decimal_from_str(ptr) i64
+extern fn by_decimal_from_str(arg0: ptr) i64
 extern fn by_decimal_to_str(val: i64) ptr
 extern fn by_decimal_round(val: i64, decimals: i32) i64
 extern fn by_decimal_truncate(val: i64) i64
@@ -74,7 +74,7 @@ fn decimal_truncate(val: i64) i64:
 # ═══════════════════════════════════════
 
 extern fn by_datetime_now() i64
-extern fn by_datetime_parse(ptr) i64
+extern fn by_datetime_parse(arg0: ptr) i64
 extern fn by_datetime_year(ms: i64) i32
 extern fn by_datetime_month(ms: i64) i32
 extern fn by_datetime_day(ms: i64) i32
@@ -85,7 +85,7 @@ extern fn by_datetime_add_days(ms: i64, days: i32) i64
 extern fn by_datetime_add_hours(ms: i64, hours: i32) i64
 extern fn by_datetime_diff(ms1: i64, ms2: i64) i64
 extern fn by_datetime_from_ymdhms(year: i32, month: i32, day: i32, hour: i32, min: i32, sec: i32) i64
-extern fn by_datetime_format(i64, ptr) ptr
+extern fn by_datetime_format(arg0: i64, arg1: ptr) ptr
 
 fn datetime_now() i64:
     by_datetime_now()
@@ -129,13 +129,13 @@ fn datetime_diff(ms1: i64, ms2: i64) i64:
 
 extern fn by_date_today() i32
 extern fn by_date_from_ymd(year: i32, month: i32, day: i32) i32
-extern fn by_date_parse(ptr) i32
+extern fn by_date_parse(arg0: ptr) i32
 extern fn by_date_year(packed: i32) i32
 extern fn by_date_month(packed: i32) i32
 extern fn by_date_day(packed: i32) i32
 extern fn by_date_weekday(packed: i32) i32
 extern fn by_date_add_days(packed: i32, days: i32) i32
-extern fn by_date_format(i32, ptr) ptr
+extern fn by_date_format(arg0: i32, arg1: ptr) ptr
 
 fn date_today() i32:
     by_date_today()
@@ -167,7 +167,7 @@ fn date_add_days(packed: i32, n: i32) i32:
 
 extern fn by_time_now() i32
 extern fn by_time_from_hms(hour: i32, min: i32, sec: i32) i32
-extern fn by_time_parse(ptr) i32
+extern fn by_time_parse(arg0: ptr) i32
 extern fn by_time_hour(packed: i32) i32
 extern fn by_time_minute(packed: i32) i32
 extern fn by_time_second(packed: i32) i32
@@ -195,9 +195,9 @@ fn time_second(packed: i32) i32:
 # ═══════════════════════════════════════
 
 extern fn by_bytes_new(size: i32) ptr
-extern fn by_bytes_get(ptr, index: i32) i32
-extern fn by_bytes_set(ptr, index: i32, val: i32)
-extern fn by_bytes_to_hex(ptr, size: i32) ptr
+extern fn by_bytes_get(arg0: ptr, index: i32) i32
+extern fn by_bytes_set(arg0: ptr, index: i32, val: i32)
+extern fn by_bytes_to_hex(arg0: ptr, size: i32) ptr
 
 fn bytes_new(n: i32) ptr:
     by_bytes_new(n)
@@ -208,7 +208,7 @@ fn bytes_get(b: &ptr, i: i32) i32:
 fn bytes_set(b: &ptr, i: i32, v: i32):
     by_bytes_set(b as ptr, i, v)
 
-fn bytes_to_hex(b: &ptr, size: i32) str:
+fn bytes_to_hex(b: ptr, size: i32) str:
     raw = by_bytes_to_hex(b as ptr, size) as i64
     if raw == 0: return ""
     (raw as ptr) as str
@@ -217,10 +217,10 @@ fn bytes_to_hex(b: &ptr, size: i32) str:
 # regex
 # ═══════════════════════════════════════
 
-extern fn by_regex_new(ptr) ptr
-extern fn by_regex_is_match(ptr, ptr) i32
-extern fn by_regex_find(ptr, ptr) ptr
-extern fn by_regex_replace(ptr, ptr, ptr) ptr
+extern fn by_regex_new(arg0: ptr) ptr
+extern fn by_regex_is_match(arg0: ptr, arg1: ptr) i32
+extern fn by_regex_find(arg0: ptr, arg1: ptr) ptr
+extern fn by_regex_replace(arg0: ptr, arg1: ptr, arg2: ptr) ptr
 
 fn regex_compile(pattern: &str) ptr:
     by_regex_new(pattern as ptr)
@@ -242,11 +242,11 @@ fn regex_replace(re: &ptr, s: &str, with: &str) str:
 # url
 # ═══════════════════════════════════════
 
-extern fn by_url_scheme(ptr) ptr
-extern fn by_url_host(ptr) ptr
-extern fn by_url_port(ptr) i32
-extern fn by_url_path(ptr) ptr
-extern fn by_url_query(ptr) ptr
+extern fn by_url_scheme(arg0: ptr) ptr
+extern fn by_url_host(arg0: ptr) ptr
+extern fn by_url_port(arg0: ptr) i32
+extern fn by_url_path(arg0: ptr) ptr
+extern fn by_url_query(arg0: ptr) ptr
 
 fn url_scheme(raw: &str) str:
     raw_out = by_url_scheme(raw as ptr) as i64
@@ -278,39 +278,43 @@ fn url_parse(raw: &str) str:
 # crypto
 # ═══════════════════════════════════════
 
-extern fn by_sha256(ptr, i32, ptr) ptr
-extern fn by_random_bytes(ptr, i64) i32
-extern fn by_bytes_to_hex(ptr, i32) ptr
+extern fn by_sha256(arg0: ptr, arg1: i32, arg2: ptr) ptr
+extern fn by_random_bytes(arg0: ptr, arg1: i64) i32
+extern fn by_bytes_to_hex(arg0: ptr, arg1: i32) ptr
 
-fn sha256(data: &str) str:
-    md = by_alloc(32)
+fn sha256(data: str) str:
+    md := by_alloc(32)
+    if md == null: return ""
     by_sha256(data as ptr, len(data), md)
-    by_bytes_to_hex(md, 32) as str
+    hex := by_bytes_to_hex(md, 32)
+    by_free(md)
+    if hex == null: return ""
+    hex as str
 
 fn random_bytes(count: i32) ptr:
-    buf = by_alloc(count as i64)
-    by_random_bytes(buf, count as i64)
+    if count <= 0: return null
+    buf := by_alloc(count as i64)
+    if buf == null: return null
+    if by_random_bytes(buf, count as i64) != 0:
+        by_free(buf)
+        return null
     buf
 
-extern fn by_alloc(i64) ptr
-extern fn by_free(ptr) i32
+extern fn by_alloc(arg0: i64) ptr
+extern fn by_free(arg0: ptr)
 
 # ═══════════════════════════════════════
 # bytes (extras)
 # ═══════════════════════════════════════
 
-extern fn by_bytes_free(ptr, i32)
-extern fn by_bytes_from_hex(ptr, ptr) ptr
-extern fn by_bytes_to_base64(ptr, i32) ptr
-
-fn bytes_free(b: &ptr, size: i32):
-    by_bytes_free(b as ptr, size)
+extern fn by_bytes_from_hex(arg0: ptr, arg1: ptr) ptr
+extern fn by_bytes_to_base64(arg0: ptr, arg1: i32) ptr
 
 fn bytes_from_hex(s: &str) ptr:
     out_size: ^i32 = 0
     by_bytes_from_hex(s as ptr, &out_size as ptr)
 
-fn bytes_to_base64(b: &ptr, size: i32) str:
+fn bytes_to_base64(b: ptr, size: i32) str:
     raw = by_bytes_to_base64(b as ptr, size) as i64
     if raw == 0: return ""
     (raw as ptr) as str
@@ -319,12 +323,12 @@ fn bytes_to_base64(b: &ptr, size: i32) str:
 # channel
 # ═══════════════════════════════════════
 
-extern fn by_channel_new(i64) i64
-extern fn by_channel_send(i64, i64) i64
-extern fn by_channel_recv(i64) i64
-extern fn by_channel_close(i64)
-extern fn by_channel_len(i64) i64
-extern fn by_channel_free(i64)
+extern fn by_channel_new(arg0: i64) i64
+extern fn by_channel_send(arg0: i64, arg1: i64) i64
+extern fn by_channel_recv(arg0: i64) i64
+extern fn by_channel_close(arg0: i64)
+extern fn by_channel_len(arg0: i64) i64
+extern fn by_channel_free(arg0: i64)
 
 fn channel_new(capacity: i32) i64:
     by_channel_new(capacity as i64)
@@ -351,9 +355,9 @@ fn channel_free(ch: i64):
 # json
 # ═══════════════════════════════════════
 
-extern fn by_json_parse(ptr) ptr
-extern fn by_json_stringify(ptr) ptr
-extern fn by_json_stringify_str(ptr) ptr
+extern fn by_json_parse(arg0: ptr) ptr
+extern fn by_json_stringify(arg0: ptr) ptr
+extern fn by_json_stringify_str(arg0: ptr) ptr
 
 fn json_parse(s: &str) ptr:
     by_json_parse(s as ptr)
@@ -372,11 +376,11 @@ fn json_pretty(obj: &ptr) str:
 # iterator
 # ═══════════════════════════════════════
 
-extern fn by_iter_new(i64) i64
-extern fn by_iter_next(i64) i64
-extern fn by_iter_map(i64, i64) i64
-extern fn by_iter_filter(i64, i64) i64
-extern fn by_iter_collect(i64) ptr
+extern fn by_iter_new(arg0: i64) i64
+extern fn by_iter_next(arg0: i64) i64
+extern fn by_iter_map(arg0: i64, arg1: i64) i64
+extern fn by_iter_filter(arg0: i64, arg1: i64) i64
+extern fn by_iter_collect(arg0: i64) ptr
 
 fn iter_new(list: i64) i64:
     by_iter_new(list)
@@ -397,15 +401,19 @@ fn iter_collect(it: i64) ptr:
 # async / task
 # ═══════════════════════════════════════
 
-extern fn by_spawn_task(ptr, i64) i64
-extern fn by_await_task(i64) i64
-extern fn by_yield() i32
+extern fn by_spawn_task(arg0: ptr, arg1: i64) i64
+extern fn by_await_task(arg0: i64) i64
+extern fn by_task_release(arg0: i64) i64
+extern fn by_yield()
 
 fn spawn_task(fn_ptr: ptr, arg: i64) i64:
     by_spawn_task(fn_ptr, arg)
 
 fn await_task(handle: i64) i64:
     by_await_task(handle)
+
+fn release_task(handle: i64) i64:
+    by_task_release(handle)
 
 fn yield_task():
     by_yield()
@@ -414,11 +422,11 @@ fn yield_task():
 # tcp / socket
 # ═══════════════════════════════════════
 
-extern fn by_tcp_listen(i32) i32
-extern fn by_tcp_accept(i32) i32
-extern fn by_tcp_read(i32, i32) ptr
-extern fn by_tcp_write(i32, ptr, i32) i32
-extern fn by_tcp_close(i32) i32
+extern fn by_tcp_listen(arg0: i32) i32
+extern fn by_tcp_accept(arg0: i32) i32
+extern fn by_tcp_read(arg0: i32, arg1: i32) ptr
+extern fn by_tcp_write(arg0: i32, arg1: ptr, arg2: i32) i32
+extern fn by_tcp_close(arg0: i32) i32
 
 fn tcp_listen(port: i32) i32:
     by_tcp_listen(port)
@@ -439,18 +447,18 @@ fn tcp_close(fd: i32) i32:
 # fs / file system
 # ═══════════════════════════════════════
 
-extern fn by_fs_exists(ptr) i32
-extern fn by_fs_is_dir(ptr) i32
-extern fn by_fs_is_file(ptr) i32
-extern fn by_fs_size(ptr) i64
-extern fn by_fs_copy(ptr, ptr) i32
-extern fn by_fs_remove(ptr) i32
-extern fn by_fs_create_dir(ptr) i32
-extern fn by_fs_remove_dir(ptr) i32
-extern fn by_fs_rename(ptr, ptr) i32
-extern fn by_fs_read_to_string(ptr) ptr
-extern fn by_fs_write_string(ptr, ptr) i32
-extern fn by_fs_list_dir(ptr) i64
+extern fn by_fs_exists(arg0: ptr) i32
+extern fn by_fs_is_dir(arg0: ptr) i32
+extern fn by_fs_is_file(arg0: ptr) i32
+extern fn by_fs_size(arg0: ptr) i64
+extern fn by_fs_copy(arg0: ptr, arg1: ptr) i32
+extern fn by_fs_remove(arg0: ptr) i32
+extern fn by_fs_create_dir(arg0: ptr) i32
+extern fn by_fs_remove_dir(arg0: ptr) i32
+extern fn by_fs_rename(arg0: ptr, arg1: ptr) i32
+extern fn by_fs_read_to_string(arg0: ptr) ptr
+extern fn by_fs_write_string(arg0: ptr, arg1: ptr) i32
+extern fn by_fs_list_dir(arg0: ptr) i64
 
 fn fs_exists(path: &str) i32:
     by_fs_exists(path as ptr)
@@ -480,9 +488,9 @@ fn fs_rename(src: &str, dst: &str) i32:
     by_fs_rename(src as ptr, dst as ptr)
 
 fn fs_read_to_string(path: &str) str:
-    raw = by_fs_read_to_string(path as ptr) as i64
-    if raw == 0: return ""
-    (raw as ptr) as str
+    raw := by_fs_read_to_string(path as ptr)
+    if raw == null: return ""
+    raw as str
 
 fn fs_write_string(path: &str, data: &str) i32:
     by_fs_write_string(path as ptr, data as ptr)
@@ -494,12 +502,12 @@ fn fs_list_dir(path: &str) ptr:
 # duration
 # ═══════════════════════════════════════
 
-extern fn by_duration_from_secs(i64) i64
-extern fn by_duration_from_millis(i64) i64
-extern fn by_duration_from_hours(i64) i64
-extern fn by_duration_from_days(i64) i64
-extern fn by_duration_to_str(i64) ptr
-extern fn by_duration_free(i64)
+extern fn by_duration_from_secs(arg0: i64) i64
+extern fn by_duration_from_millis(arg0: i64) i64
+extern fn by_duration_from_hours(arg0: i64) i64
+extern fn by_duration_from_days(arg0: i64) i64
+extern fn by_duration_to_str(arg0: i64) ptr
+extern fn by_duration_free(arg0: i64)
 
 fn duration_from_secs(secs: i64) i64:
     by_duration_from_secs(secs)
@@ -525,13 +533,13 @@ fn duration_free(d: i64):
 # path
 # ═══════════════════════════════════════
 
-extern fn by_path_new(ptr) i64
-extern fn by_path_dirname(i64) ptr
-extern fn by_path_basename(i64) ptr
-extern fn by_path_extension(i64) ptr
-extern fn by_path_join(i64, ptr) i64
-extern fn by_path_to_str(i64) ptr
-extern fn by_path_free(i64)
+extern fn by_path_new(arg0: ptr) i64
+extern fn by_path_dirname(arg0: i64) ptr
+extern fn by_path_basename(arg0: i64) ptr
+extern fn by_path_extension(arg0: i64) ptr
+extern fn by_path_join(arg0: i64, arg1: ptr) i64
+extern fn by_path_to_str(arg0: i64) ptr
+extern fn by_path_free(arg0: i64)
 
 fn path_new(path: &str) i64:
     by_path_new(path as ptr)
@@ -566,13 +574,13 @@ fn path_free(p: i64):
 # big_int
 # ═══════════════════════════════════════
 
-extern fn by_big_int_from_str(ptr) i64
-extern fn by_big_int_from_i64(i64) i64
-extern fn by_big_int_add(i64, i64) i64
-extern fn by_big_int_sub(i64, i64) i64
-extern fn by_big_int_mul(i64, i64) i64
-extern fn by_big_int_to_str(i64) ptr
-extern fn by_big_int_free(i64)
+extern fn by_big_int_from_str(arg0: ptr) i64
+extern fn by_big_int_from_i64(arg0: i64) i64
+extern fn by_big_int_add(arg0: i64, arg1: i64) i64
+extern fn by_big_int_sub(arg0: i64, arg1: i64) i64
+extern fn by_big_int_mul(arg0: i64, arg1: i64) i64
+extern fn by_big_int_to_str(arg0: i64) ptr
+extern fn by_big_int_free(arg0: i64)
 
 fn big_int_from_str(s: &str) i64:
     by_big_int_from_str(s as ptr)
@@ -602,8 +610,8 @@ fn big_int_free(n: i64):
 # Uses the runtime's built-in retain/release
 # ═══════════════════════════════════════
 
-extern fn by_retain(ptr) i32
-extern fn by_release(ptr) i32
+extern fn by_retain(arg0: ptr) i32
+extern fn by_release(arg0: ptr) i32
 
 fn rc_new(val: ptr) ptr:
     by_retain(val)
@@ -620,10 +628,10 @@ fn rc_free(val: ptr):
 # mutex
 # ═══════════════════════════════════════
 
-extern fn by_mutex_new(i64) i64
-extern fn by_mutex_lock(i64) i64
-extern fn by_mutex_store(i64, i64)
-extern fn by_mutex_free(i64)
+extern fn by_mutex_new(arg0: i64) i64
+extern fn by_mutex_lock(arg0: i64) i64
+extern fn by_mutex_store(arg0: i64, arg1: i64)
+extern fn by_mutex_free(arg0: i64)
 
 fn mutex_new(val: i64) i64:
     by_mutex_new(val)
@@ -641,16 +649,16 @@ fn mutex_free(m: i64):
 # atomic_i64 / atomic_bool
 # ═══════════════════════════════════════
 
-extern fn by_atomic_i64_new(i64) i64
-extern fn by_atomic_i64_load(i64) i64
-extern fn by_atomic_i64_store(i64, i64)
-extern fn by_atomic_i64_add(i64, i64) i64
-extern fn by_atomic_i64_free(i64)
+extern fn by_atomic_i64_new(arg0: i64) i64
+extern fn by_atomic_i64_load(arg0: i64) i64
+extern fn by_atomic_i64_store(arg0: i64, arg1: i64)
+extern fn by_atomic_i64_add(arg0: i64, arg1: i64) i64
+extern fn by_atomic_i64_free(arg0: i64)
 
-extern fn by_atomic_bool_new(i32) i64
-extern fn by_atomic_bool_load(i64) i32
-extern fn by_atomic_bool_store(i64, i32)
-extern fn by_atomic_bool_free(i64)
+extern fn by_atomic_bool_new(arg0: i32) i64
+extern fn by_atomic_bool_load(arg0: i64) i32
+extern fn by_atomic_bool_store(arg0: i64, arg1: i32)
+extern fn by_atomic_bool_free(arg0: i64)
 
 fn atomic_i64_new(val: i64) i64:
     by_atomic_i64_new(val)
@@ -679,6 +687,19 @@ fn atomic_bool_store(a: i64, val: i32):
 fn atomic_bool_free(a: i64):
     by_atomic_bool_free(a)
 "#;
+
+fn rebase_tokens_after_prefix(tokens: &mut [byc_frontend::token::Token], prefix: &str) {
+    let prefix_chars = prefix.chars().count() + 1;
+    let prefix_lines = prefix.chars().filter(|ch| *ch == '\n').count() + 1;
+    for token in tokens {
+        for position in [&mut token.span.start, &mut token.span.end] {
+            if position.offset >= prefix_chars {
+                position.offset -= prefix_chars;
+                position.line -= prefix_lines;
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Pipeline;
@@ -739,6 +760,16 @@ impl Pipeline {
         if let Ok(exe) = std::env::current_exe()
             && let Some(exe_dir) = exe.parent()
         {
+            // Bundles place std/ beside by; installers place it one level
+            // above bin/ (for example ~/.by/std next to ~/.by/bin/by).
+            if exe_dir.join("std").is_dir() {
+                resolver.add_search_path(exe_dir.to_path_buf());
+            }
+            if let Some(install_root) = exe_dir.parent()
+                && install_root.join("std").is_dir()
+            {
+                resolver.add_search_path(install_root.to_path_buf());
+            }
             // Try exe_dir/../packages/ (dev layout)
             let dev_pkg = exe_dir.join("../packages");
             if dev_pkg.exists() {
@@ -783,35 +814,18 @@ impl Pipeline {
                             }
                         }
                         let mut module_decls = module.program.declarations.clone();
+                        // Imported module declarations are expanded into the
+                        // caller's compilation unit, so only public API may
+                        // cross this boundary.
+                        module_decls.retain(is_public_declaration);
                         // Selective import: filter by names if provided
                         if let Some(ref names) = use_decl.names {
                             if names.len() == 1 && names[0] == "*" {
                                 // Wildcard: import all public names (exclude _protected and __private)
-                                module_decls.retain(|d| {
-                                    let name = match d {
-                                        byc_core::ast::Decl::Function(f) => Some(f.name.as_str()),
-                                        byc_core::ast::Decl::Variable(v) => Some(v.name.as_str()),
-                                        byc_core::ast::Decl::Constant(c) => Some(c.name.as_str()),
-                                        byc_core::ast::Decl::Class(c) => Some(c.name.as_str()),
-                                        byc_core::ast::Decl::Struct(s) => Some(s.name.as_str()),
-                                        byc_core::ast::Decl::Enum(e) => Some(e.name.as_str()),
-                                        byc_core::ast::Decl::TypeAlias(t) => Some(t.name.as_str()),
-                                        _ => None,
-                                    };
-                                    name.is_some_and(|n| !n.starts_with('_'))
-                                });
+                                module_decls.retain(is_public_declaration);
                             } else {
                                 module_decls.retain(|d| {
-                                    let name = match d {
-                                        byc_core::ast::Decl::Function(f) => Some(f.name.as_str()),
-                                        byc_core::ast::Decl::Variable(v) => Some(v.name.as_str()),
-                                        byc_core::ast::Decl::Constant(c) => Some(c.name.as_str()),
-                                        byc_core::ast::Decl::Class(c) => Some(c.name.as_str()),
-                                        byc_core::ast::Decl::Struct(s) => Some(s.name.as_str()),
-                                        byc_core::ast::Decl::Enum(e) => Some(e.name.as_str()),
-                                        byc_core::ast::Decl::TypeAlias(t) => Some(t.name.as_str()),
-                                        _ => None,
-                                    };
+                                    let name = declaration_name(d);
                                     name.is_some_and(|n| names.iter().any(|x| x == n))
                                 });
                             }
@@ -828,12 +842,13 @@ impl Pipeline {
                         // knows the true signatures (selective imports otherwise drop them).
                         for d in &module.program.declarations {
                             if let byc_core::ast::Decl::Function(f) = d
-                                && f.is_extern && !module_decls.iter().any(|m| {
+                                && f.is_extern && f.visibility == byc_core::ast::Visibility::Public && !module_decls.iter().any(|m| {
                                     matches!(m, byc_core::ast::Decl::Function(mf) if mf.name == f.name && mf.is_extern)
                                 }) {
                                     module_decls.push(d.clone());
                                 }
                         }
+                        set_declaration_spans(&mut module_decls, use_decl.span);
                         import_decls.push((i, module_decls));
                     } else {
                         import_decls.push((i, Vec::new()));
@@ -848,7 +863,15 @@ impl Pipeline {
                                 program.links.push(link.clone());
                             }
                         }
-                        import_decls.push((i, module.program.declarations.clone()));
+                        let mut declarations: Vec<_> = module
+                            .program
+                            .declarations
+                            .iter()
+                            .filter(|decl| is_public_declaration(decl))
+                            .cloned()
+                            .collect();
+                        set_declaration_spans(&mut declarations, imp.span);
+                        import_decls.push((i, declarations));
                     } else {
                         import_decls.push((i, Vec::new()));
                     }
@@ -865,7 +888,26 @@ impl Pipeline {
                         // Clone module data to avoid borrow conflicts with resolver
                         let module_decls = module.program.declarations.clone();
                         // Apply alias renaming to the requested declarations
-                        let mut selected: Vec<byc_core::ast::Decl> = module_decls;
+                        let requested = &fi.imported_names;
+                        let mut selected: Vec<byc_core::ast::Decl> = module_decls
+                            .into_iter()
+                            .filter(|decl| {
+                                is_public_declaration(decl)
+                                    && declaration_name(decl)
+                                        .is_some_and(|name| requested.iter().any(|n| n == name))
+                            })
+                            .collect();
+                        for requested_name in requested {
+                            if !selected
+                                .iter()
+                                .any(|decl| declaration_name(decl) == Some(requested_name.as_str()))
+                            {
+                                return Err(format!(
+                                    "'{}' is not a public declaration in module '{}'",
+                                    requested_name, fi.module_name
+                                ));
+                            }
+                        }
                         if let Some(ref alias) = fi.alias
                             && fi.imported_names.len() == 1
                         {
@@ -886,6 +928,7 @@ impl Pipeline {
                                 }
                             }
                         }
+                        set_declaration_spans(&mut selected, fi.span);
                         import_decls.push((i, selected));
                     } else {
                         import_decls.push((i, Vec::new()));
@@ -1075,17 +1118,20 @@ impl Pipeline {
     }
 
     pub fn check_source(source: &str, file_name: &str) -> Result<CheckedOutput, String> {
-        let full_source = if cfg!(test) {
+        let inject_prelude = !cfg!(test) && !source.contains("#by_prelude_already");
+        let full_source = if !inject_prelude {
             source.to_string()
         } else {
-            if source.contains("#by_prelude_already") {
-                source.to_string()
-            } else {
-                format!("{}\n{}", BYLE_PRELUDE, source)
-            }
+            format!("{}\n{}", BYLE_PRELUDE, source)
         };
         let mut lexer = Lexer::new(&full_source);
-        let tokens = lexer.tokenize();
+        let mut tokens = lexer.tokenize();
+        if inject_prelude {
+            // The semantic source map contains the user's file, not the
+            // injected prelude. Rebase user tokens so diagnostics point into
+            // that file rather than at line ~660 of the compiler prelude.
+            rebase_tokens_after_prefix(&mut tokens, BYLE_PRELUDE);
+        }
         let mut parser = Parser::new(tokens);
         let mut program = parser.parse()?;
 
@@ -1359,7 +1405,7 @@ impl Pipeline {
         } else {
             Linker::new()
         };
-        let runtime_lib = Linker::find_runtime_lib();
+        let runtime_lib = Linker::find_runtime_lib_for_target(target);
         linker
             .link(
                 &[&obj_path],
@@ -1377,14 +1423,13 @@ impl Pipeline {
 /// Create a TargetMachine for the host system.
 fn create_target_machine(
     optimization: OptimizationLevel,
+    triple: &TargetTriple,
 ) -> Result<inkwell::targets::TargetMachine, String> {
     Target::initialize_all(&InitializationConfig::default());
-    let triple = TargetMachine::get_default_triple();
-    let target =
-        Target::from_triple(&triple).map_err(|e| format!("Failed to get target: {}", e))?;
+    let target = Target::from_triple(triple).map_err(|e| format!("Failed to get target: {}", e))?;
     target
         .create_target_machine(
-            &triple,
+            triple,
             "generic",
             "",
             optimization,
@@ -1397,10 +1442,12 @@ fn create_target_machine(
 /// Emit a native object file from an LLVM module using TargetMachine.
 /// Run LLVM optimization passes on the module using the new pass manager.
 fn optimize_module<'ctx>(module: &inkwell::module::Module<'ctx>, optimization: OptimizationLevel) {
-    let tm = match create_target_machine(optimization) {
+    let triple = module.get_triple();
+    let tm = match create_target_machine(optimization, &triple) {
         Ok(tm) => tm,
         Err(_) => return,
     };
+    module.set_data_layout(&tm.get_target_data().get_data_layout());
     let opts = PassBuilderOptions::create();
     opts.set_verify_each(false);
     opts.set_debug_logging(false);
@@ -1417,7 +1464,9 @@ fn emit_object(
     path: &Path,
     optimization: OptimizationLevel,
 ) -> Result<(), String> {
-    let target_machine = create_target_machine(optimization)?;
+    let triple = module.get_triple();
+    let target_machine = create_target_machine(optimization, &triple)?;
+    module.set_data_layout(&target_machine.get_target_data().get_data_layout());
     target_machine
         .write_to_file(module, FileType::Object, path)
         .map_err(|e| format!("Failed to emit object file: {}", e))?;
@@ -1459,20 +1508,145 @@ fn rename_decl(decl: &mut byc_core::ast::Decl, new_name: &str) {
     }
 }
 
+/// Imported declarations are analyzed in the caller's source map. Their
+/// parser spans refer to a different file and cannot be rendered accurately
+/// here, so point declaration-level diagnostics at the import site rather
+/// than displaying a misleading line from the consuming source.
+fn set_declaration_spans(declarations: &mut [byc_core::ast::Decl], span: byc_core::span::Span) {
+    use byc_core::ast::Decl;
+    for declaration in declarations {
+        match declaration {
+            Decl::Function(function) => function.span = span,
+            Decl::Variable(variable) => variable.span = span,
+            Decl::Constant(constant) => constant.span = span,
+            Decl::Class(class) => class.span = span,
+            Decl::AbstractClass(class) => class.span = span,
+            Decl::Struct(structure) => structure.span = span,
+            Decl::Enum(enumeration) => enumeration.span = span,
+            Decl::Contract(contract) => contract.span = span,
+            Decl::TypeAlias(alias) => alias.span = span,
+            Decl::Use(_)
+            | Decl::Import(_)
+            | Decl::FromImport(_)
+            | Decl::Link(_, _)
+            | Decl::Expression(_) => {}
+        }
+    }
+}
+
+fn declaration_name(decl: &byc_core::ast::Decl) -> Option<&str> {
+    use byc_core::ast::Decl;
+    match decl {
+        Decl::Function(f) => Some(&f.name),
+        Decl::Variable(v) => Some(&v.name),
+        Decl::Constant(c) => Some(&c.name),
+        Decl::Class(c) => Some(&c.name),
+        Decl::AbstractClass(c) => Some(&c.name),
+        Decl::Struct(s) => Some(&s.name),
+        Decl::Enum(e) => Some(&e.name),
+        Decl::Contract(c) => Some(&c.name),
+        Decl::TypeAlias(t) => Some(&t.name),
+        Decl::Link(_, _)
+        | Decl::Use(_)
+        | Decl::Import(_)
+        | Decl::FromImport(_)
+        | Decl::Expression(_) => None,
+    }
+}
+
+fn is_public_declaration(decl: &byc_core::ast::Decl) -> bool {
+    use byc_core::ast::{Decl, Visibility};
+    match decl {
+        Decl::Function(f) => f.visibility == Visibility::Public,
+        _ => declaration_name(decl).is_some_and(|name| !name.starts_with('_')),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn compile(source: &str) -> Result<MirOutput, String> {
-        Pipeline::mir_source(source, "test.by")
+    #[test]
+    fn injected_prelude_does_not_shift_user_token_spans() {
+        let prefix = "prelude line one\nprelude line two";
+        let source = "fn main() i32:\n    return missing_name\n";
+        let full_source = format!("{prefix}\n{source}");
+        let mut lexer = Lexer::new(&full_source);
+        let mut tokens = lexer.tokenize();
+        rebase_tokens_after_prefix(&mut tokens, prefix);
+        let token = tokens
+            .iter()
+            .find(|token| {
+                token.kind == byc_frontend::token::TokenKind::Identifier("missing_name".into())
+            })
+            .expect("identifier token");
+        assert_eq!(token.span.start.line, 2);
+        assert_eq!(
+            token.span.start.offset,
+            source.find("missing_name").unwrap()
+        );
     }
 
-    #[allow(dead_code)]
-    fn has_move_error(source: &str, fragment: &str) -> bool {
-        match compile(source) {
-            Ok(output) => output.move_errors.iter().any(|e| e.contains(fragment)),
-            Err(_) => false,
+    fn resolve_fixture_import(source: &str) -> Result<Program, String> {
+        let root = std::env::temp_dir().join(format!(
+            "byle-import-visibility-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        std::fs::write(
+            root.join("fixture.by"),
+            "fn visible():\n    pass\n\nfn _protected():\n    pass\n\nfn __secret():\n    pass\n\nclass PublicClass:\n    pass\n\nclass _HiddenClass:\n    pass\n\nenum PublicEnum:\n    Ready\n\nenum _HiddenEnum:\n    Hidden\n\ntype PublicAlias = i32\ntype _HiddenAlias = i64\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let mut lexer = Lexer::new(source);
+        let mut parser = Parser::new(lexer.tokenize());
+        let mut program = parser.parse()?;
+        let main_path = root.join("main.by");
+        let result = Pipeline::resolve_imports(&mut program, main_path.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+        result.map(|()| program)
+    }
+
+    #[test]
+    fn module_import_expansion_exposes_only_public_declarations() {
+        let program = resolve_fixture_import("use fixture\n").unwrap();
+        let names: Vec<&str> = program
+            .declarations
+            .iter()
+            .filter_map(declaration_name)
+            .collect();
+        assert!(names.contains(&"visible"), "{names:?}");
+        assert!(names.contains(&"PublicClass"), "{names:?}");
+        assert!(names.contains(&"PublicEnum"), "{names:?}");
+        assert!(names.contains(&"PublicAlias"), "{names:?}");
+        assert!(!names.contains(&"protected"), "{names:?}");
+        assert!(!names.contains(&"secret"), "{names:?}");
+        assert!(!names.contains(&"_HiddenClass"), "{names:?}");
+        assert!(!names.contains(&"_HiddenEnum"), "{names:?}");
+        assert!(!names.contains(&"_HiddenAlias"), "{names:?}");
+    }
+
+    #[test]
+    fn explicit_import_rejects_non_public_declarations() {
+        let result = resolve_fixture_import("from fixture import secret\n");
+        assert!(result.unwrap_err().contains("not a public declaration"));
+    }
+
+    #[test]
+    fn explicit_import_rejects_non_public_types_and_aliases() {
+        for name in ["_HiddenClass", "_HiddenEnum", "_HiddenAlias"] {
+            let source = format!("from fixture import {name}\n");
+            let result = resolve_fixture_import(&source);
+            assert!(
+                result.unwrap_err().contains("not a public declaration"),
+                "non-public symbol {name} was importable"
+            );
         }
+    }
+
+    fn compile(source: &str) -> Result<MirOutput, String> {
+        Pipeline::mir_source(source, "test.by")
     }
 
     fn compiles_clean(source: &str) -> bool {
@@ -1480,6 +1654,153 @@ mod tests {
             Ok(output) => output.move_errors.is_empty(),
             Err(_) => false,
         }
+    }
+
+    #[test]
+    fn partially_built_struct_drops_owned_fields_before_result_propagation() {
+        std::thread::Builder::new()
+            .name("partial-aggregate-cleanup-mir-test".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let source = r#"
+struct Message:
+    body: str
+    code: i32
+
+fn lookup_code(fail: bool) i32!:
+    if fail:
+        return error("lookup failed")
+    return ok(204)
+
+fn build_message(fail: bool, source: &str) Message!:
+    message = Message {
+        body: source.clone(),
+        code: lookup_code(fail)!
+    }
+    return ok(message)
+"#;
+                let output = compile(source)
+                    .expect("source should pass parsing and semantic checks");
+                assert!(output.move_errors.is_empty(), "{:?}", output.move_errors);
+                let function = output
+                    .module
+                    .functions
+                    .iter()
+                    .find(|function| function.name == "build_message")
+                    .expect("lowered build_message function");
+                let early_error_return_frees_owned_field =
+                    function.basic_blocks.iter().any(|block| {
+                        matches!(
+                            block.terminator,
+                            byc_mir::mir::MirTerminator::Return(
+                                byc_mir::mir::MirValue::Local(_)
+                            )
+                        ) && block.insts.iter().any(|instruction| {
+                            matches!(instruction, byc_mir::mir::MirInst::Call { name, .. } if name == "by_free")
+                        })
+                    });
+                assert!(
+                    early_error_return_frees_owned_field,
+                    "the Result! error return must free the earlier cloned struct field"
+                );
+            })
+            .expect("spawn MIR inspection thread")
+            .join()
+            .expect("MIR inspection thread should pass");
+    }
+
+    #[test]
+    fn class_default_error_drops_previously_evaluated_owned_field() {
+        std::thread::Builder::new()
+            .name("class-default-cleanup-mir-test".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let source = r#"
+fn fail_default_code() i32!:
+    return error("class default failed")
+
+class Message:
+    body: str
+    code: i32 = fail_default_code()!
+
+fn build_message(source: &str) Message!:
+    message = Message { body: source.clone() }
+    return ok(message)
+"#;
+                let output = compile(source)
+                    .expect("source should pass parsing and semantic checks");
+                assert!(output.move_errors.is_empty(), "{:?}", output.move_errors);
+                let function = output
+                    .module
+                    .functions
+                    .iter()
+                    .find(|function| function.name == "build_message")
+                    .expect("lowered build_message function");
+                let error_return_frees_owned_field = function.basic_blocks.iter().any(|block| {
+                    matches!(
+                        block.terminator,
+                        byc_mir::mir::MirTerminator::Return(
+                            byc_mir::mir::MirValue::Local(_)
+                        )
+                    ) && block.insts.iter().any(|instruction| {
+                        matches!(instruction, byc_mir::mir::MirInst::Call { name, .. } if name == "by_free")
+                    })
+                });
+                assert!(
+                    error_return_frees_owned_field,
+                    "the class-default error return must free the earlier cloned field"
+                );
+            })
+            .expect("spawn MIR inspection thread")
+            .join()
+            .expect("class-default MIR inspection thread should pass");
+    }
+
+    #[test]
+    fn owned_field_replacement_emits_cleanup() {
+        let source = "class Holder:\n    value: ^str\n    items: ^[i32]\n    new(^value: str, ^items: [i32]):\n        this.value = value\n        this.items = items\n    fn replace(^next: str, ^next_items: [i32]) i32:\n        this.value = next\n        this.items = next_items\n        return 0\n";
+        let output = compile(source).expect("parse and lower");
+        let function = output
+            .module
+            .functions
+            .iter()
+            .find(|f| f.name == "Holder::replace")
+            .unwrap();
+        assert!(
+            output.move_errors.is_empty(),
+            "{:?}\n{function:#?}",
+            output.move_errors
+        );
+        assert!(
+            function.basic_blocks.iter().any(|block| {
+                block.insts.iter().any(|inst|
+            matches!(inst, byc_mir::mir::MirInst::Call { name, .. } if name == "by_free")
+        )
+            }),
+            "replacement should drop the old owned value: {function:#?}"
+        );
+        assert!(
+            function.basic_blocks.iter().any(|block| {
+                block.insts.iter().any(|inst|
+                    matches!(inst, byc_mir::mir::MirInst::Call { name, .. } if name == "by_list_free")
+                )
+            }),
+            "replacement should release the previous list handle: {function:#?}"
+        );
+        let constructor = output
+            .module
+            .functions
+            .iter()
+            .find(|f| f.name == "Holder::__byle_ctor")
+            .expect("lowered constructor");
+        assert!(
+            constructor.basic_blocks.iter().all(|block| {
+                block.insts.iter().all(|inst|
+                !matches!(inst, byc_mir::mir::MirInst::Call { name, .. } if name == "by_free" || name == "by_list_free")
+            )
+            }),
+            "initializing the field in new must not free uninitialized storage: {constructor:#?}"
+        );
     }
 
     // === Should succeed: no move errors ===

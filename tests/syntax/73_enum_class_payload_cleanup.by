@@ -1,0 +1,37 @@
+class TextBoxBase:
+    value: str
+
+    fn text() str:
+        return this.value.clone()
+
+class TextBox :: TextBoxBase:
+    TextBox(value: str):
+        super(value.clone())
+
+    fn duplicate() str:
+        return this.value.clone()
+
+enum Message:
+    Box(TextBox)
+    Empty
+
+struct Envelope:
+    message: Message
+
+fn make_envelope() Envelope:
+    source = TextBox("class enum payload")
+    message = Message.Box(source)
+    return Envelope { message: message }
+
+fn main():
+    index = 0
+    while index < 25:
+        envelope = make_envelope()
+        match envelope.message:
+            Message.Box(box):
+                if box.value != "class enum payload" or box.text() != "class enum payload" or box.duplicate() != "class enum payload":
+                    print("FAIL: class enum payload was corrupted")
+            Message.Empty:
+                print("FAIL: wrong enum variant")
+        index = index + 1
+    print("PASS: class enum payload survives access and cleanup")

@@ -1,7 +1,6 @@
 use byc_mir::mir::*;
 use byc_mir::ssa::SsaValueId;
 use inkwell::attributes::AttributeLoc;
-use inkwell::types::BasicType;
 use inkwell::values::BasicValue;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::FunctionValue;
@@ -29,6 +28,9 @@ impl<'ctx> Codegen<'ctx> {
         let void_ty = self.context.void_type();
         let i64_ty = self.context.i64_type();
         let i32_ty = self.context.i32_type();
+        let i16_ty = self.context.i16_type();
+        let i8_ty = self.context.i8_type();
+        let f32_ty = self.context.f32_type();
         let f64_ty = self.context.f64_type();
         let ptr_ty = self.context.ptr_type(Default::default());
 
@@ -56,11 +58,36 @@ impl<'ctx> Codegen<'ctx> {
             let ft = i32_ty.fn_type(&params, false);
             self.module.add_function("by_free", ft, None);
         }
+        // void by_result_drop(i32, i64, i32)
+        {
+            let params = [i32_ty.into(), i64_ty.into(), i32_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.module.add_function("by_result_drop", ft, None);
+        }
+        // i64 by_enum_drop_payload(i32, i32, ptr, i32)
+        {
+            let params = [i32_ty.into(), i32_ty.into(), ptr_ty.into(), i32_ty.into()];
+            let ft = i64_ty.fn_type(&params, false);
+            self.module.add_function("by_enum_drop_payload", ft, None);
+        }
+        // i64 by_enum_drop_payload_with(i32, i32, ptr, ptr-to-drop-callback)
+        {
+            let params = [i32_ty.into(), i32_ty.into(), ptr_ty.into(), ptr_ty.into()];
+            let ft = i64_ty.fn_type(&params, false);
+            self.module
+                .add_function("by_enum_drop_payload_with", ft, None);
+        }
         // ptr by_i64_to_str(i64)
         {
             let params = [i64_ty.into()];
             let ft = ptr_ty.fn_type(&params, false);
             self.module.add_function("by_i64_to_str", ft, None);
+        }
+        // ptr by_bool_to_str(i32)
+        {
+            let params = [i32_ty.into()];
+            let ft = ptr_ty.fn_type(&params, false);
+            self.module.add_function("by_bool_to_str", ft, None);
         }
         // ptr by_f64_to_str(f64)
         {
@@ -228,6 +255,28 @@ impl<'ctx> Codegen<'ctx> {
             let ft = i32_ty.fn_type(&params, false);
             self.module.add_function("by_ptr_read_i32", ft, None);
         }
+        for (name, return_type) in [("by_ptr_read_i8", i8_ty), ("by_ptr_read_i16", i16_ty)] {
+            let params = [ptr_ty.into()];
+            self.module
+                .add_function(name, return_type.fn_type(&params, false), None);
+        }
+        {
+            let params = [ptr_ty.into()];
+            self.module
+                .add_function("by_ptr_read_f32", f32_ty.fn_type(&params, false), None);
+        }
+        // i64 by_ptr_read_i64(ptr) — read i64 from memory
+        {
+            let params = [ptr_ty.into()];
+            let ft = i64_ty.fn_type(&params, false);
+            self.module.add_function("by_ptr_read_i64", ft, None);
+        }
+        // f64 by_ptr_read_f64(ptr) — read f64 from memory
+        {
+            let params = [ptr_ty.into()];
+            let ft = f64_ty.fn_type(&params, false);
+            self.module.add_function("by_ptr_read_f64", ft, None);
+        }
         // ptr by_ptr_read_ptr(ptr) — read ptr from memory
         {
             let params = [ptr_ty.into()];
@@ -239,6 +288,28 @@ impl<'ctx> Codegen<'ctx> {
             let params = [ptr_ty.into(), i32_ty.into()];
             let ft = self.context.void_type().fn_type(&params, false);
             self.module.add_function("by_ptr_write_i32", ft, None);
+        }
+        for (name, value_type) in [("by_ptr_write_i8", i8_ty), ("by_ptr_write_i16", i16_ty)] {
+            let params = [ptr_ty.into(), value_type.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.module.add_function(name, ft, None);
+        }
+        {
+            let params = [ptr_ty.into(), f32_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.module.add_function("by_ptr_write_f32", ft, None);
+        }
+        // void by_ptr_write_i64(ptr, i64) — write i64 to memory
+        {
+            let params = [ptr_ty.into(), i64_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.module.add_function("by_ptr_write_i64", ft, None);
+        }
+        // void by_ptr_write_f64(ptr, f64) — write f64 to memory
+        {
+            let params = [ptr_ty.into(), f64_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.module.add_function("by_ptr_write_f64", ft, None);
         }
         // void by_ptr_write_ptr(ptr, ptr) — write pointer to memory
         {
@@ -330,6 +401,30 @@ impl<'ctx> Codegen<'ctx> {
             let ft = void_ty.fn_type(&params, false);
             self.module.add_function("by_list_free", ft, None);
         }
+        // void by_list_free_owned(ptr, i32)
+        {
+            let params = [ptr_ty.into(), i32_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.add_runtime_extern("by_list_free_owned", ft, &[("memory", "readwrite")]);
+        }
+        // void by_list_clear_owned(ptr, i32)
+        {
+            let params = [ptr_ty.into(), i32_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.add_runtime_extern("by_list_clear_owned", ft, &[("memory", "readwrite")]);
+        }
+        // void by_list_free_with(ptr, ptr-to-drop-callback)
+        {
+            let params = [ptr_ty.into(), ptr_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.add_runtime_extern("by_list_free_with", ft, &[("memory", "readwrite")]);
+        }
+        // void by_list_clear_with(ptr, ptr-to-drop-callback)
+        {
+            let params = [ptr_ty.into(), ptr_ty.into()];
+            let ft = void_ty.fn_type(&params, false);
+            self.add_runtime_extern("by_list_clear_with", ft, &[("memory", "readwrite")]);
+        }
         // ptr by_range(i64)
         {
             let params = [i64_ty.into()];
@@ -365,6 +460,18 @@ impl<'ctx> Codegen<'ctx> {
             let params = [ptr_ty.into(), i64_ty.into(), i64_ty.into()];
             let ft = void_ty.fn_type(&params, false);
             self.module.add_function("by_list_set", ft, None);
+        }
+        // bool by_list_set_owned(ptr, i64, ptr, i32)
+        {
+            let params = [ptr_ty.into(), i64_ty.into(), ptr_ty.into(), i32_ty.into()];
+            let ft = self.context.bool_type().fn_type(&params, false);
+            self.add_runtime_extern("by_list_set_owned", ft, &[("memory", "readwrite")]);
+        }
+        // bool by_list_set_with(ptr, i64, ptr, ptr-to-drop-callback)
+        {
+            let params = [ptr_ty.into(), i64_ty.into(), ptr_ty.into(), ptr_ty.into()];
+            let ft = self.context.bool_type().fn_type(&params, false);
+            self.add_runtime_extern("by_list_set_with", ft, &[("memory", "readwrite")]);
         }
         // i64 by_list_len(ptr) — readonly
         {
@@ -635,9 +742,15 @@ impl<'ctx> Codegen<'ctx> {
             let ft = i64_ty.fn_type(&params, false);
             self.module.add_function("by_await_task", ft, None);
         }
-        // i32 by_yield()  — cooperative yield hint
+        // i64 by_task_release(i64) — release an opaque async task handle
         {
-            let ft = i32_ty.fn_type(&[], false);
+            let params = [i64_ty.into()];
+            let ft = i64_ty.fn_type(&params, false);
+            self.module.add_function("by_task_release", ft, None);
+        }
+        // void by_yield() — cooperative yield hint
+        {
+            let ft = void_ty.fn_type(&[], false);
             self.module.add_function("by_yield", ft, None);
         }
         // i64 by_spawn_thread(ptr, i64)  — spawn dedicated OS thread
@@ -2033,11 +2146,12 @@ impl<'ctx> Codegen<'ctx> {
                     BasicValueEnum::IntValue(iv) => iv,
                     _ => return Err("by_list_get: expected i64 index".to_string()),
                 };
-                // Load data pointer (TBAA list_data — doesn't alias with array elements)
-                let zero = i64_ty.const_int(0, false);
+                // ListHeader stores its data pointer at offset zero.
+                // Load data pointer (TBAA list_data — doesn't alias with array elements).
+                let data_offset = i64_ty.const_zero();
                 let data_ptr_ptr = unsafe {
                     self.builder
-                        .build_in_bounds_gep(i8_ty, list_ptr, &[zero], "_dpp")
+                        .build_in_bounds_gep(i8_ty, list_ptr, &[data_offset], "_dpp")
                         .map_err(|e| format!("list_get gep data: {}", e))?
                 };
                 let data_load = self
@@ -2089,10 +2203,10 @@ impl<'ctx> Codegen<'ctx> {
                 self.builder
                     .build_store(len_ptr, new_len)
                     .map_err(|e| format!("pop store len: {}", e))?;
-                let zero = i64_ty.const_int(0, false);
+                let data_offset = i64_ty.const_zero();
                 let data_ptr_ptr = unsafe {
                     self.builder
-                        .build_in_bounds_gep(i8_ty, list_ptr, &[zero], "_dpp")
+                        .build_in_bounds_gep(i8_ty, list_ptr, &[data_offset], "_dpp")
                         .map_err(|e| format!("pop gep data: {}", e))?
                 };
                 let data_load = self

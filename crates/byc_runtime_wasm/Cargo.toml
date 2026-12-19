@@ -6,8 +6,9 @@ authors.workspace = true
 license.workspace = true
 
 [lib]
-crate-type = ["staticlib"]
-test = false
+crate-type = ["staticlib", "rlib"]
+test = true
 doctest = false
 
 [dependencies]
+dlmalloc = { version = "0.2.14", default-features = false, features = ["global"] }

@@ -1,0 +1,10 @@
+final class TextBox:
+    value: str
+
+fn make_box(^value: str) TextBox:
+    return TextBox(value)
+
+fn main():
+    source = "moved into a struct field".clone()
+    box = make_box(source)
+    print(source)

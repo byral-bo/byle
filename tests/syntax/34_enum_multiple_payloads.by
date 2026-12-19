@@ -1,0 +1,17 @@
+enum Message:
+    Pair(i32, i32)
+
+fn main():
+    message = Message.Pair(10, 20)
+    match message:
+        Message.Pair(first, second):
+            if first == 10 and second == 20:
+                print("PASS: enum preserves every payload")
+            else:
+                print("FAIL: enum payload was truncated")
+    total = match message:
+        Message.Pair(first, second): first + second
+    if total == 30:
+        print("PASS: enum expression match preserves every payload")
+    else:
+        print("FAIL: enum expression match truncated a payload")

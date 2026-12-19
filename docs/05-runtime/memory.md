@@ -43,7 +43,7 @@ Libera un bloque de memory previamente asignado with `by_alloc`.
 - Equivalente a `free()` de C
 
 ```by
-extern fn by_free(ptr)
+extern fn by_free(address: ptr)
 by_free(buf) # libera memory
 ```
 

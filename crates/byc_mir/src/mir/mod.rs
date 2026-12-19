@@ -122,6 +122,9 @@ pub enum MirInst {
         name: String,
         args: Vec<MirValue>,
     },
+    /// Ownership-analysis marker: release this local at the current scope end
+    /// if it has not been moved or transferred. BorrowAnalysis removes it.
+    DropIfOwned { local: usize },
     /// Get pointer to array element: dest = ptr + index * sizeof(elem_type).
     /// elem_type determines the pointee type for subsequent Load instructions.
     PtrOffset {
@@ -194,6 +197,7 @@ pub enum MirInst {
         dest: usize,
         handle: usize,
         return_type: MirType,
+        release_handle: bool,
     },
 }
 
@@ -281,11 +285,26 @@ pub fn is_move_type(t: &MirType) -> bool {
         // Treating it as move causes premature by_free when cast to i64.
         // MirType::Bytes => true,
         // Array is NOT heap-allocated — value type on stack. No by_free.
-        // Struct is NOT heap-allocated — it's a value type on the stack.
-        // Excluding it from Move prevents by_free of stack addresses (crash).
+        // Result ownership is conditional on its discriminant and therefore
+        // handled separately by BorrowAnalysis, not as an ordinary Move type.
         MirType::Struct(_, _) => false,
         _ => false,
     }
+}
+
+/// Stable symbol name for compiler-generated aggregate destruction glue.
+pub fn aggregate_drop_glue_name(name: &str) -> String {
+    let encoded = name
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || byte == b'_' {
+                (byte as char).to_string()
+            } else {
+                format!("_x{byte:02x}")
+            }
+        })
+        .collect::<String>();
+    format!("by_drop_aggregate_{encoded}")
 }
 
 /// Top-level MIR module.
@@ -294,6 +313,22 @@ pub struct MirModule {
     pub functions: Vec<MirFunction>,
     pub globals: Vec<(String, MirType, MirConstant)>,
     pub links: Vec<String>,
+    /// Source-level enum payload layouts retained for variant-aware ownership cleanup.
+    pub enum_defs: Vec<MirEnumDef>,
+    /// User aggregate names eligible for recursive ownership cleanup.
+    pub aggregate_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MirEnumDef {
+    pub name: String,
+    pub variants: Vec<MirEnumVariant>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MirEnumVariant {
+    pub name: String,
+    pub payload: Vec<MirType>,
 }
 
 impl Default for MirModule {
@@ -308,6 +343,8 @@ impl MirModule {
             functions: Vec::new(),
             globals: Vec::new(),
             links: Vec::new(),
+            enum_defs: Vec::new(),
+            aggregate_names: Vec::new(),
         }
     }
 }
@@ -465,6 +502,9 @@ impl fmt::Display for MirInst {
                     )
                 }
             }
+            MirInst::DropIfOwned { local } => {
+                write!(f, "  drop_if_owned %{}", local)
+            }
             MirInst::PtrOffset {
                 dest, ptr, index, ..
             } => {
@@ -556,6 +596,7 @@ impl fmt::Display for MirInst {
                 dest,
                 handle,
                 return_type: _,
+                release_handle: _,
             } => {
                 write!(f, "  %{} = async_await %{}", dest, handle)
             }

@@ -1,7 +1,27 @@
 # str — String utilities
 
-> String manipulation methods and utilities.
-> Import: `use std.str`
+> String manipulation wrappers and utilities.
+> Import the wrapper class with `use std.str.{Str}`. Built-in instance methods
+> such as `s.trim()` are a separate surface; see their compiler/runtime status
+> in the syntax reference.
+
+## `Str` wrapper
+
+`std.str` exports a final class with static methods:
+
+```by
+use std.str.{Str}
+
+upper = Str.to_upper("Byle")
+substring = Str.substr("Byle", 1, 3)
+contains = Str.contains("Byle", "yl")
+```
+
+`tests/std_str.by` exercises these wrappers. The runtime currently uses byte
+offsets for `char_at`/`substr` and ASCII-only case conversion and character
+classification; these are not Unicode grapheme operations. Substring ranges
+are clamped to the source length; negative offsets and non-positive counts
+return an empty string through the wrapper.
 
 ## Basic methods
 
@@ -80,7 +100,11 @@ println(result)   # "hello world"
 | `.char_at(idx)` | `fn(idx: i32) i8` | Character at index as byte |
 | `.substr(start, count)` | `fn(start: i32, count: i32) str` | Extract substring |
 | `.chars()` | `fn() [i8]` | All characters as byte list |
-| `.trim()` | `fn() str` | Strip whitespace |
+
+These instance methods are compiler/runtime built-ins and are not the same as
+the `Str` static wrapper class above. Confirm each against the syntax test
+suite before relying on less common methods such as `.find()`, `.split()` or
+`.join()`.
 
 ## str_builder
 

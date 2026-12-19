@@ -1,0 +1,51 @@
+enum OwnedValue:
+    Text(str)
+    Count(i32)
+
+struct InnerEnvelope:
+    value: OwnedValue
+
+struct Envelope:
+    inner: InnerEnvelope
+
+fn make_text_envelope() Envelope:
+    value = OwnedValue.Text("owned enum inside returned aggregate".clone())
+    inner = InnerEnvelope { value: value }
+    return Envelope { inner: inner }
+
+fn make_count_envelope() Envelope:
+    value = OwnedValue.Count(91)
+    inner = InnerEnvelope { value: value }
+    return Envelope { inner: inner }
+
+fn discard_envelope(early: bool) i32:
+    envelope = make_text_envelope()
+    if early:
+        return 1
+    return 2
+
+fn main():
+    if discard_envelope(true) != 1:
+        print("FAIL: aggregate enum cleanup on early return")
+    if discard_envelope(false) != 2:
+        print("FAIL: aggregate enum cleanup on normal return")
+
+    envelope = make_text_envelope()
+    match envelope.inner.value:
+        OwnedValue.Text(text):
+            if text == "owned enum inside returned aggregate":
+                print("PASS: owned enum field survives aggregate return")
+            else:
+                print("FAIL: owned enum field was corrupted")
+        OwnedValue.Count(_):
+            print("FAIL: unexpected enum variant")
+
+    count_envelope = make_count_envelope()
+    match count_envelope.inner.value:
+        OwnedValue.Count(count):
+            if count == 91:
+                print("PASS: scalar enum field survives aggregate return")
+            else:
+                print("FAIL: scalar enum field was corrupted")
+        OwnedValue.Text(_):
+            print("FAIL: unexpected owning enum variant")

@@ -1,0 +1,7 @@
+fn observe(value: &str):
+    print(value)
+
+fn main():
+    callback = observe
+    text = "still owned"
+    callback(&text)

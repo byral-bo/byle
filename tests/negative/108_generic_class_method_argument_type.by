@@ -1,0 +1,9 @@
+class Cell<T>:
+    value: T
+
+    fn set(value: T):
+        return
+
+fn main():
+    cell: Cell<str> = Cell{value: "initial"}
+    cell.set(42)

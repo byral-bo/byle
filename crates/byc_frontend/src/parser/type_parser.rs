@@ -328,9 +328,8 @@ impl Parser {
                 }
             } else {
                 self.expect(TokenKind::RBrace)?;
-                AstType::Generic {
-                    name: "list".to_string(),
-                    args: vec![inner],
+                AstType::List {
+                    inner: Box::new(inner),
                     span: self.span_from(start),
                 }
             };
@@ -387,23 +386,26 @@ impl Parser {
                 self.advance();
                 args.push(self.parse_type()?);
             }
-            // Accept either > or >> (>> is split: first > closes this generic,
-            // the second remains in the token stream for the outer level)
+            // `>>` is also the shift operator in expressions. In a type
+            // context it closes this and the immediately enclosing generic.
             if self.at(TokenKind::Greater) {
                 self.advance();
             } else if self.at(TokenKind::GreaterGreater) {
-                self.advance(); // Consume >>
-            // The remaining > from >> is lost — user must use space: list<i32> >
+                let closer = self.tokens[self.pos].clone();
+                self.tokens[self.pos].kind = TokenKind::Greater;
+                let mut outer_closer = closer;
+                outer_closer.kind = TokenKind::Greater;
+                self.tokens.insert(self.pos + 1, outer_closer);
+                self.advance();
             } else {
                 return Err("expected '>' after generic type arguments".to_string());
             }
-            // If we consumed a >> (GreaterGreater) inside generic type args,
-            // the next outer level check for > will see whatever follows.
-            // For nested generics like list<i32>>, the >> is split as: first > closes list,
-            // the second > remains for the outer level. But since >> is a single token,
-            // we consumed both. To handle this properly, we'd need to push back a > token.
-            // For now, use spaces: list<i32> > works, list<i32>> doesn't.
-            if name == "set" && args.len() == 1 {
+            if name == "list" && args.len() == 1 {
+                AstType::List {
+                    inner: Box::new(args.into_iter().next().unwrap()),
+                    span: self.span_from(start),
+                }
+            } else if name == "set" && args.len() == 1 {
                 AstType::Set {
                     inner: Box::new(args.into_iter().next().unwrap()),
                     span: self.span_from(start),

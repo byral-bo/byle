@@ -1,0 +1,7 @@
+fn first(...values: i32) i32:
+    return values[0]
+
+fn main():
+    callback = first
+    result = callback(7)
+    print(result)

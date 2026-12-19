@@ -10,6 +10,8 @@ pub enum SymKind {
         type_: Option<Type>,
         is_mutable: bool,
         is_auto: bool,
+        borrowed_from_this_field: bool,
+        borrowed_value: bool,
     },
     Constant(Type),
     Function(FunctionDecl),
@@ -40,6 +42,8 @@ impl Symbol {
                 type_,
                 is_mutable,
                 is_auto: false,
+                borrowed_from_this_field: false,
+                borrowed_value: false,
             },
         }
     }
@@ -51,6 +55,8 @@ impl Symbol {
                 type_,
                 is_mutable: false,
                 is_auto: true,
+                borrowed_from_this_field: false,
+                borrowed_value: false,
             },
         }
     }
@@ -300,6 +306,27 @@ impl SymbolTable {
         for scope in self.scopes.iter().rev() {
             if let Some(sym) = scope.get(name) {
                 return Some(sym);
+            }
+        }
+        None
+    }
+
+    /// Return the index of the innermost scope that defines `name`.
+    pub fn lookup_scope_index(&self, name: &str) -> Option<usize> {
+        self.scopes
+            .iter()
+            .rposition(|scope| scope.contains_key(name))
+    }
+
+    /// Return the number of active lexical scopes.
+    pub fn scope_count(&self) -> usize {
+        self.scopes.len()
+    }
+
+    pub fn lookup_mut(&mut self, name: &str) -> Option<&mut Symbol> {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(symbol) = scope.get_mut(name) {
+                return Some(symbol);
             }
         }
         None

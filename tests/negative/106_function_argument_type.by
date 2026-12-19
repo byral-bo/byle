@@ -1,0 +1,5 @@
+fn needs_i32(value: i32) i32:
+    return value
+
+fn main():
+    needs_i32("not an integer")

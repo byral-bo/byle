@@ -1,0 +1,36 @@
+use std.path.{Path}
+
+fn main() i32:
+    path := Path.new("alpha/beta")
+    joined := Path.join(path, "child.by")
+    if Path.dirname(path) != "alpha" or Path.basename(path) != "beta":
+        return 1
+    if Path.extension(path) != "" or Path.to_str(joined) != "alpha/beta/child.by":
+        return 2
+    if Path.basename(path) != "beta":
+        return 3
+    Path.free(joined)
+    Path.free(path)
+
+    if Path.join(0, "child") != 0:
+        return 4
+    Path.free(0)
+
+    empty := Path.new("")
+    if empty == 0 or Path.dirname(empty) != "" or Path.basename(empty) != "" or Path.extension(empty) != "":
+        Path.free(empty)
+        return 5
+    Path.free(empty)
+
+    dotfile := Path.new(".env")
+    if Path.basename(dotfile) != ".env" or Path.extension(dotfile) != "":
+        Path.free(dotfile)
+        return 6
+    Path.free(dotfile)
+
+    archive := Path.new("backup.tar.gz")
+    if Path.extension(archive) != "gz":
+        Path.free(archive)
+        return 7
+    Path.free(archive)
+    return 0

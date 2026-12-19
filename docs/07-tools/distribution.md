@@ -1,7 +1,7 @@
 # Distribution — Multi-Platform Install
 
-**Status:** Release procedure
-**Date:** 2026-07-09
+**Status:** Implemented release workflow; platform coverage is limited to the listed bundles.
+**Last reviewed:** 2026-12-07
 **Documentaci&oacute;n relacionada:**
 - [`docs/10-design/rfc/0002-ui-architecture.md`](../10-design/rfc/0002-ui-architecture.md) — UI framework roadmap
 - [`docs/02-getting-started/installation.md`](../02-getting-started/installation.md) — Instalaci&oacute;n desde c&oacute;digo fuente
@@ -10,14 +10,17 @@
 
 ## 1. Objetivo
 
-Que cualquier persona pueda instalar Byle en **cualquier sistema operativo y arquitectura**
-con **un solo comando**, y que al hacerlo reciba:
+Distribuir bundles del compilador y módulos estándar por plataforma. No todas
+las arquitecturas y sistemas operativos están publicados, y la instalación
+desde bundle no elimina las dependencias nativas que requiere el toolchain para
+enlazar programas.
 
 - El compilador `by` (o `by.exe`) para su plataforma
-- El runtime `libbyc_runtime.a` para su plataforma
+- La biblioteca estática de runtime de su plataforma
 - Configuraci&oacute;n autom&aacute;tica del PATH
 
-Sin necesidad de tener Rust, LLVM, ni ning&uacute;n otro requisito previo instalado.
+No se requiere Rust para ejecutar `by`; para compilar programas nativos se
+requiere un toolchain del sistema compatible.
 
 ### 1.1 Plataformas objetivo
 
@@ -26,7 +29,7 @@ Sin necesidad de tener Rust, LLVM, ni ning&uacute;n otro requisito previo instal
 | macOS | ARM64 (Apple Silicon) | `aarch64-apple-darwin` | `by-macos-arm64.tar.gz` |
 | Linux | ARM64 | `aarch64-unknown-linux-gnu` | `by-linux-arm64.tar.gz` |
 | Linux | x86_64 | `x86_64-unknown-linux-gnu` | `by-linux-x64.tar.gz` |
-| Windows | x86_64 | `x86_64-pc-windows-gnu` | `by-windows-x64.zip` |
+| Windows | x86_64 | `x86_64-pc-windows-msvc` (bundle oficial) | `by-windows-x64.zip` |
 
 ---
 
@@ -37,47 +40,50 @@ Sin necesidad de tener Rust, LLVM, ni ning&uacute;n otro requisito previo instal
 El usuario ejecuta un solo comando:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh | sh
 ```
 
-El script:
+El script `scripts/install.sh`:
 
 1. Detecta SO y arquitectura (`uname -s` + `uname -m`)
+   - macOS requiere Apple Silicon; Intel se rechaza con un mensaje explícito.
 2. Descarga el bundle correcto desde GitHub Releases
-3. Extrae `by` y `libbyc_runtime.a`
-4. Instala en `~/.by/bin/by` + `~/.by/lib/libbyc_runtime.a`
-5. Si hay permisos de sudo, pregunta y puede instalar en `/usr/local/`
-6. Agrega `~/.by/bin` al PATH en `.zshrc` / `.bashrc`
-7. Muestra mensaje de &eacute;xito
+3. Descarga y verifica el checksum SHA-256; rechaza bundles sin checksum válido.
+4. Extrae en un directorio temporal privado creado con `mktemp`.
+5. Instala bajo `BY_PREFIX`, o elige `/usr/local` si está disponible y `~/.by`
+   en caso contrario.
+6. Copia el binario, runtime estático si está presente, `std/` y dylibs
+   incluidos. En macOS firma ad-hoc y configura las rutas de dylibs; avisa que
+   el artefacto no está notarizado y que se elimina quarantine para ejecutarlo.
+7. Intenta configurar PATH mediante `/etc/paths.d`; usa un archivo de shell
+   como alternativa.
 
-Si el usuario ya tiene Byle, el script detecta la versi&oacute;n actual y pregunta si desea actualizar.
+El instalador reemplaza archivos existentes sin preguntar. Usa `BY_VERSION`
+para elegir versión y `BY_PREFIX` para elegir el directorio de instalación.
 
 ### 2.2 Windows
 
 El usuario ejecuta en PowerShell:
 
 ```powershell
-iwr -Uri "https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1" | iex
+iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 ```
 
 El script:
 
-1. Detecta arquitectura (x64 o ARM64)
+1. Detecta arquitectura x64 (Windows ARM64 no está soportado por este instalador)
 2. Descarga el ZIP correcto desde GitHub Releases
-3. Extrae `by.exe` y `libbyc_runtime.a`
-4. Instala en `%USERPROFILE%\.by\bin\by.exe` + `%USERPROFILE%\.by\lib\libbyc_runtime.a`
-5. Agrega `%USERPROFILE%\.by\bin` al PATH de usuario
-6. Muestra mensaje de &eacute;xito
+3. Descarga y verifica el checksum SHA-256 del ZIP.
+4. Instala `by.exe`, el runtime MSVC cuando está en el bundle y `std/` bajo el
+   prefijo (`BY_PREFIX` o `-Prefix`; por defecto `%USERPROFILE%\.by`).
+5. Agrega `bin` al PATH del usuario y comprueba `by.exe --version`.
 
 ### 2.3 Descarga directa (avanzado)
 
 Usuarios avanzados pueden descargar manualmente desde GitHub Releases:
 
-```
-https://github.com/kyal-tech/byle/releases/download/v0.8.9/by-macos-arm64.tar.gz
-https://github.com/kyal-tech/byle/releases/download/v0.8.9/by-windows-x64.zip
-...
-```
+Consulta [GitHub Releases](https://github.com/byral-bo/byle/releases) para
+descargar el bundle y su checksum. Verifícalo antes de extraerlo.
 
 ---
 
@@ -89,133 +95,57 @@ https://github.com/kyal-tech/byle/releases/download/v0.8.9/by-windows-x64.zip
 by-macos-arm64.tar.gz
   by                    # Binario compilado (executable)
   libbyc_runtime.a      # Runtime est&aacute;tico
+  std/                   # Módulos estándar .by
+  lib/                   # dylibs macOS, cuando aplican
   LICENSE               # Licencia MIT
 ```
+
+El tarball conserva `by` y `lib/` como hermanos, así que las dylibs del bundle
+usan `@executable_path/lib/<nombre>`. Al instalar, `install.sh` mueve el
+ejecutable a `bin/by` y reescribe la ruta a `@executable_path/../lib/<nombre>`.
+El smoke test debe probar tanto el archivo extraído sin reubicar como la
+instalación, ya que cada disposición requiere una ruta relativa distinta.
 
 ### 3.2 Windows (.zip)
 
 ```
 by-windows-x64.zip
   by.exe                # Binario compilado (executable)
-  libbyc_runtime.a      # Runtime est&aacute;tico
+  byc_runtime.lib       # Runtime est&aacute;tico MSVC (nombre emitido por el target)
+  std/                   # Módulos estándar .by
   LICENSE               # Licencia MIT
 ```
 
 ---
 
-## 4. Script de instalaci&oacute;n: `install.sh`
+## 4. Instalador POSIX: `scripts/install.sh`
 
-### 4.1 Detecci&oacute;n de plataforma
+El script acepta `BY_VERSION` (por defecto `latest`) y `BY_PREFIX` (instalación
+personalizada). Sin prefijo explícito, selecciona `/usr/local` si puede
+escribirlo o usar `sudo -n`; si no, instala en `$HOME/.by`. Comprueba el
+checksum antes de extraer, usa un directorio temporal privado y configura PATH
+mediante `/etc/paths.d` o el archivo de shell disponible. No pregunta antes de
+reemplazar una instalación existente.
 
-```bash
-detect_platform() {
-    local os arch
-
-    case "$(uname -s)" in
-        Darwin) os="macos" ;;
-        Linux)  os="linux" ;;
-        *)      echo "Unsupported OS: $(uname -s)"; exit 1 ;;
-    esac
-
-    case "$(uname -m)" in
-        arm64|aarch64) arch="arm64" ;;
-        x86_64|amd64)  arch="x64" ;;
-        *)      echo "Unsupported arch: $(uname -m)"; exit 1 ;;
-    esac
-
-    echo "${os}-${arch}"
-}
+```sh
+BY_VERSION=v0.8.9 BY_PREFIX="$HOME/.by" \
+  sh scripts/install.sh
 ```
 
-### 4.2 Flujo completo
-
-```bash
-#!/bin/bash
-set -eu
-
-REPO="kyal-tech/byle"
-VERSION="v0.8.9"
-PLATFORM=$(detect_platform)
-
-# Preguntar si requiere sudo (solo para /usr/local/)
-if [ -w /usr/local/bin ]; then
-    INSTALL_PREFIX="/usr/local"
-    USE_SUDO=false
-else
-    echo "Install to /usr/local requires sudo."
-    echo "Install to ~/.by/ instead? [Y/n]"
-    read -r answer
-    if [ "$answer" != "n" ]; then
-        INSTALL_PREFIX="$HOME/.by"
-        USE_SUDO=false
-    else
-        echo "Please run with sudo or install manually."
-        exit 1
-    fi
-fi
-
-# Descargar bundle
-BUNDLE="by-${PLATFORM}.tar.gz"
-URL="https://github.com/$REPO/releases/download/$VERSION/$BUNDLE"
-
-echo "Downloading Byle $VERSION for $PLATFORM..."
-curl -fsSL "$URL" -o "/tmp/$BUNDLE"
-
-# Extraer
-tar xzf "/tmp/$BUNDLE" -C /tmp/
-
-# Instalar
-mkdir -p "$INSTALL_PREFIX/bin" "$INSTALL_PREFIX/lib/by"
-cp /tmp/by "$INSTALL_PREFIX/bin/by"
-cp /tmp/libbyc_runtime.a "$INSTALL_PREFIX/lib/by/libbyc_runtime.a"
-chmod +x "$INSTALL_PREFIX/bin/by"
-
-# Agregar al PATH
-# ...
-
-echo "✅ Byle $VERSION installed to $INSTALL_PREFIX"
-```
-
-### 4.3 Parámetros adicionales
+El instalador siempre intenta configurar PATH; `BY_NO_MODIFY_PATH` no está
+implementado.
 
 | Variable | Efecto |
 |----------|--------|
-| `BY_VERSION=v0.8.9` | Instalar versión específica |
-| `BY_PREFIX=/custom/path` | Directorio de instalación |
-| `BY_NO_MODIFY_PATH=1` | No modificar PATH automáticamente |
+| `BY_VERSION=v0.8.9` | Instala una versión específica (incluido el prefijo `v`). |
+| `BY_PREFIX=/custom/path` | Instala en el prefijo personalizado. |
 
----
+## 5. Instalador Windows: `scripts/install.ps1`
 
-## 5. Script de instalación: `install.ps1`
-
-```powershell
-# install.ps1
-param(
-    [string]$Version = "v0.8.9",
-    [string]$Prefix = "$env:USERPROFILE\.by"
-)
-
-$arch = if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "arm64" }
-$bundle = "by-windows-$arch.zip"
-$url = "https://github.com/kyal-tech/byle/releases/download/$Version/$bundle"
-
-Write-Host "Downloading Byle $Version for Windows..."
-Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\$bundle"
-
-Expand-Archive "$env:TEMP\$bundle" -DestinationPath $Prefix
-
-# Add to PATH
-$userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-if ($userPath -notlike "*$Prefix\bin*") {
-    [Environment]::SetEnvironmentVariable(
-        "PATH", "$userPath;$Prefix\bin", "User"
-    )
-}
-
-Write-Host "✅ Byle $Version installed to $Prefix"
-```
-
----
+Acepta `-Version` / `-Prefix`, o las variables `BY_VERSION` / `BY_PREFIX`.
+Verifica el checksum, extrae el ZIP en `%TEMP%`, instala el ejecutable, runtime
+si está incluido y `std/`, agrega `bin` al PATH de usuario y comprueba la
+versión ejecutando el binario. Solo admite Windows x64 en el estado actual.
 
 ## 6. Build/Release script: `scripts/build-release.sh`
 
@@ -226,6 +156,9 @@ Write-Host "✅ Byle $Version installed to $Prefix"
 - En el host nativo compila `by` y `byc_runtime`, crea el bundle y verifica su SHA-256.
 - En targets no nativos puede compilar el runtime con `cargo-zigbuild`, pero omite el bundle completo porque `by` depende de las librerías LLVM nativas del host.
 - Un fallo real de compilación termina el script con error; los targets no instalados se reportan como omitidos.
+- El comando termina con error si no produjo ningún bundle; un resultado donde todos los targets se omitieron no cuenta como release generado.
+- `scripts/archive_release.py` normaliza orden, timestamps y metadata de propietario de los archivos tar.gz/ZIP, y conserva si un archivo es ejecutable. `scripts/test_archive_release.py`, también ejecutado por la compuerta pre-release, verifica igualdad byte a byte tras cambiar mtimes de entrada. Esto cubre el empaquetado con la misma versión de las herramientas de compresión y los mismos permisos de entrada; no garantiza la reproducibilidad del binario entre toolchains ni entre versiones de zlib.
+- `scripts/test_installer.py`, también parte de la compuerta, simula una descarga válida y otra con checksum incorrecto, comprueba instalación con `BY_PREFIX` aislado y protege rutas de sistema no elegidas por el usuario.
 
 La forma recomendada de generar releases completos es el workflow nativo de GitHub Actions (`.github/workflows/release.yml`). El script local se ejecuta así:
 
@@ -233,8 +166,21 @@ La forma recomendada de generar releases completos es el workflow nativo de GitH
 ./scripts/build-release.sh
 ```
 
-Los bundles publicados contienen `by`, `libbyc_runtime.a`, `LICENSE` y su
-archivo `.sha256`. El instalador rechaza bundles que no tengan checksum.
+`SOURCE_DATE_EPOCH` permite fijar otro timestamp normalizado para todos los
+miembros; por defecto se usa `0` para que el resultado no dependa del reloj del
+runner.
+
+`BY_TARGETS` permite limitar una ejecución local a una lista separada por
+espacios de triples Rust, por ejemplo `BY_TARGETS=aarch64-apple-darwin` para
+reconstruir solo el bundle nativo ARM64. Si se omite, se procesa la matriz
+completa configurada en el script.
+
+Los bundles contienen el compilador, la biblioteca estática del runtime con el
+nombre apropiado al target (`libbyc_runtime.a` en Unix; `byc_runtime.lib` en
+Windows MSVC), `LICENSE` y `std/`; macOS puede añadir dylibs en `lib/`. Cada
+bundle incluye un checksum `.sha256`.
+Los checksums verifican integridad del artefacto descargado; la normalización
+de metadata hace reproducible el archivo para bytes de entrada idénticos.
 
 ### 6.2 Toolchains necesarias
 
@@ -244,77 +190,64 @@ archivo `.sha256`. El instalador rechaza bundles que no tengan checksum.
 | `x86_64-apple-darwin` | Rust target | `rustup target add x86_64-apple-darwin` |
 | `x86_64-unknown-linux-gnu` | Rust target + Zig | `rustup target add ...` + `cargo install cargo-zigbuild` + Zig |
 | `aarch64-unknown-linux-gnu` | Rust target + Zig | `rustup target add ...` + `cargo install cargo-zigbuild` + Zig |
-| `x86_64-pc-windows-gnu` | Rust target + Zig | `rustup target add ...` + `cargo install cargo-zigbuild` + Zig |
+| `x86_64-pc-windows-gnu` | MinGW GCC + runtime GNU compatible | Solo para builds locales con esa toolchain; desde otro host se rechaza el cross-link |
+
+El bundle oficial de Windows usa MSVC y se construye en el runner Windows
+nativo del workflow de release. El target GNU del script local es una ruta
+distinta; no genera ni sustituye el bundle oficial MSVC.
 
 ---
 
 ## 7. Target triples del compilador
 
-El soporte de target explícito está implementado en el backend, pipeline y CLI.
-Esta sección documenta el diseño vigente y las limitaciones de distribución;
-los bundles completos no nativos se construyen en CI con runners nativos.
+El pipeline expone un target explícito y fija el triple/layout del módulo. La
+generación de objetos con triple no nativo no basta para probar un ejecutable
+cruzado: además hacen falta linker, sysroot, bibliotecas runtime y ABI
+compatibles. En macOS ARM64 se verificó el formato de salida de cruces a macOS
+x86_64 y Linux x86_64/ARM64, sin ejecutar esos binarios. Windows cruzado se
+rechaza si no hay un toolchain/ABI respaldado; los bundles oficiales se
+generan y prueban en runners nativos.
 
 ### 7.1 Flag `--target` en `by build`
 
-El compilador debe aceptar un target triple opcional:
+`by build` acepta un target triple explícito:
 
 ```bash
-by build app.by                          # usa target del host
-by build --target wasm32 app.by          # WebAssembly
-by build --target x86_64-pc-windows-gnu  # Windows cross
+by build app.by
+by build tests/wasm_smoke.by --target wasm32-unknown-unknown
 ```
 
-### 7.2 codegen.rs — Target triple configurable
+### 7.2 Estado de linkers y runtimes por target
 
-Implementación por defecto:
+El linker de host selecciona `clang`/`cc` según el sistema anfitrión. Para
+WASM se selecciona `WASM_LD` o una variante versionada de `wasm-ld`; esa ruta
+se compila, valida y ejecuta en Node mediante `scripts/test-wasm.sh`. Linux
+x86_64/ARM64 usa Zig (con `-lunwind`) o un GCC del target; en macOS, `clang`
+puede enlazar las arquitecturas Apple compatibles si están disponibles el SDK y
+el runtime correcto. Windows GNU/MSVC cruzado desde otro host se rechaza con un
+diagnóstico específico. Los cruces verificados aquí solo prueban el formato y
+la arquitectura del binario; no reemplazan pruebas en runners nativos.
 
-```rust
-let triple = inkwell::targets::TargetMachine::get_default_triple();
-module.set_triple(&triple);
-```
+### 7.3 Búsqueda de runtime
 
-Cuando se proporciona un target explícito se usa:
-
-```rust
-let triple = self.target_triple.clone()
-    .unwrap_or_else(|| inkwell::targets::TargetMachine::get_default_triple());
-module.set_triple(&triple);
-```
-
-### 7.3 linker.rs — Linker por target
-
-El linker selecciona la estrategia según el target triple:
-
-| Triplete | Linker |
-|----------|--------|
-| `aarch64-apple-darwin` | `clang -arch arm64` |
-| `x86_64-apple-darwin` | `clang -arch x86_64` |
-| `x86_64-unknown-linux-gnu` | `x86_64-linux-gnu-gcc` |
-| `aarch64-unknown-linux-gnu` | `aarch64-linux-gnu-gcc` |
-| `x86_64-pc-windows-gnu` | `x86_64-w64-mingw32-gcc` |
-| `wasm32-unknown-unknown` | `wasm-ld` |
-
-### 7.4 linker.rs — Búsqueda de runtime
-
-El compilador busca el runtime del host en las ubicaciones instaladas (`/usr/local/lib`,
-`~/.by/lib` y rutas relativas al binario). Los bundles de CI son autocontenidos;
-no se instala una colección de runtimes cruzados en el host. Para añadir soporte
-de runtimes por target en una futura instalación multi-target, la ruta prevista es:
-
-```
-~/.by/lib/targets/<triple>/libbyc_runtime.a
-```
+El compilador busca el runtime nativo junto al ejecutable, en su `../lib/`, y
+en ubicaciones del workspace/directorio de trabajo. Para WASM busca
+`libbyc_runtime_wasm.a` en rutas de runtime WASM del bundle/workspace. Los
+bundles de distribución son por plataforma; no incluyen una matriz de runtimes
+cruzados.
 
 ---
 
 ## 8. Estructura de directorios instalada
 
 ```
-~/.by/                          # (o /usr/local/lib/by/)
+~/.by/                          # (o /usr/local/)
   bin/
     by                          # Compilador
   lib/
     libbyc_runtime.a            # Runtime de la plataforma
+  std/
+    io.by                       # Módulos estándar importables (`use std.io`)
 ```
 
 ---
@@ -325,7 +258,7 @@ de runtimes por target en una futura instalación multi-target, la ruta prevista
 |--------|-------------|
 | **HTTPS** | Todas las descargas via HTTPS desde GitHub |
 | **Checksums** | Cada release incluye SHA-256 del bundle |
-| **Firma macOS** | Firma ad-hoc del binario y dylibs cuando aplica |
+| **Firma macOS** | Firma ad-hoc del binario y dylibs cuando aplica; no es Developer ID ni notarización. `install.sh` advierte y elimina quarantine para permitir ejecutar el preview, lo que no equivale a validar la identidad del desarrollador. |
 | **Verificación** | `install.sh` exige y verifica el checksum antes de instalar |
 | **Minimal** | Solo se descarga lo necesario para la plataforma |
 

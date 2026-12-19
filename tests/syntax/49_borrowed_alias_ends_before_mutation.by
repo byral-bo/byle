@@ -1,0 +1,5 @@
+fn main() i32:
+    groups: ^[[str]] = [["old".clone()]]
+    borrowed_group: ^[str] = groups[0]
+    groups[0] = ["new".clone()]
+    return 0

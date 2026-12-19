@@ -22,14 +22,18 @@ impl Optimizer {
         self.inline_small_functions(module);
         for func in &mut module.functions {
             self.constant_fold(func);
-            // Compute move_locals: locals with Move-type allocas
+            // Preserve stores that transfer either a Move value or a struct
+            // aggregate. BorrowAnalysis runs after this optimizer and needs
+            // initialized aggregate owners (including Option wrappers) to
+            // remain visible until it inserts their cleanup.
             let move_locals: HashSet<usize> = func
                 .basic_blocks
                 .iter()
                 .flat_map(|b| b.insts.iter())
                 .filter_map(|inst| {
                     if let MirInst::Alloca { dest, type_, .. } = inst {
-                        if crate::mir::is_move_type(type_) {
+                        if crate::mir::is_move_type(type_) || matches!(type_, MirType::Struct(_, _))
+                        {
                             Some(*dest)
                         } else {
                             None
@@ -108,6 +112,7 @@ impl Optimizer {
                         MirInst::UnaryOp { dest, .. } => Some(*dest),
                         MirInst::Cast { dest, .. } => Some(*dest),
                         MirInst::Call { dest, .. } => *dest,
+                        MirInst::DropIfOwned { local } => Some(*local),
                         MirInst::PtrOffset { dest, .. } => Some(*dest),
                         MirInst::PtrStore { dest, .. } => Some(*dest),
                         MirInst::FieldPtr { dest, .. } => Some(*dest),
@@ -246,6 +251,11 @@ impl Optimizer {
                     *arg = Self::map_value(arg, map);
                 }
             }
+            MirInst::DropIfOwned { local } => {
+                if let Some(new_local) = map.get(local) {
+                    *local = *new_local;
+                }
+            }
             MirInst::Cast { dest, value, .. } => {
                 if let Some(new_dest) = map.get(dest) {
                     *dest = *new_dest;
@@ -332,11 +342,7 @@ impl Optimizer {
                 }
                 *arg = Self::map_value(arg, map);
             }
-            MirInst::AsyncAwait {
-                dest,
-                handle,
-                return_type: _,
-            } => {
+            MirInst::AsyncAwait { dest, handle, .. } => {
                 if let Some(new_dest) = map.get(dest) {
                     *dest = *new_dest;
                 }
@@ -750,6 +756,9 @@ impl Optimizer {
                             Self::collect_value_refs(arg, &mut used);
                         }
                     }
+                    MirInst::DropIfOwned { local } => {
+                        used.insert(*local);
+                    }
                     MirInst::PtrOffset {
                         dest, ptr, index, ..
                     } => {
@@ -813,11 +822,7 @@ impl Optimizer {
                         used.insert(*dest);
                         Self::collect_value_refs(arg, &mut used);
                     }
-                    MirInst::AsyncAwait {
-                        dest,
-                        handle,
-                        return_type: _,
-                    } => {
+                    MirInst::AsyncAwait { dest, handle, .. } => {
                         used.insert(*dest);
                         used.insert(*handle);
                     }
@@ -952,24 +957,6 @@ fn eval_const_binary_op(op: &MirBinaryOp, left: &MirConstant, right: &MirConstan
     }
 }
 
-/// Extract the destination local from an instruction (for GVN).
-fn dest_of(inst: &MirInst) -> Option<usize> {
-    match inst {
-        MirInst::Store { dest, .. } => Some(*dest),
-        MirInst::BinaryOp { dest, .. } => Some(*dest),
-        MirInst::UnaryOp { dest, .. } => Some(*dest),
-        MirInst::Cast { dest, .. } => Some(*dest),
-        MirInst::Call { dest, .. } => *dest,
-        MirInst::PtrOffset { dest, .. } => Some(*dest),
-        MirInst::PtrStore { dest, .. } => Some(*dest),
-        MirInst::FieldPtr { dest, .. } => Some(*dest),
-        MirInst::FnAddr { dest, .. } => Some(*dest),
-        MirInst::AsyncSpawn { dest, .. } => Some(*dest),
-        MirInst::AsyncAwait { dest, .. } => Some(*dest),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1092,5 +1079,65 @@ mod tests {
         } else {
             panic!("expected a Store instruction");
         }
+    }
+
+    #[test]
+    fn dce_keeps_store_of_owned_option_until_borrow_analysis() {
+        let option_type = MirType::Struct(
+            "Option__OwnedItem".into(),
+            vec![
+                ("disc".into(), MirType::I32),
+                ("payload".into(), MirType::I64),
+            ],
+        );
+        let mut function = MirFunction::new("discard_option");
+        function.return_type = MirType::Void;
+        function.local_count = 2;
+        function.basic_blocks.push(MirBasicBlock {
+            label: "entry".into(),
+            insts: vec![
+                MirInst::Alloca {
+                    dest: 0,
+                    type_: option_type.clone(),
+                    name: "_option_result".into(),
+                },
+                MirInst::Call {
+                    dest: Some(0),
+                    name: "make_owned_option".into(),
+                    args: vec![],
+                },
+                MirInst::Alloca {
+                    dest: 1,
+                    type_: option_type,
+                    name: "item".into(),
+                },
+                MirInst::Store {
+                    dest: 1,
+                    value: MirValue::Local(0),
+                },
+            ],
+            terminator: MirTerminator::Return(MirValue::Constant(MirConstant::Void)),
+        });
+        let mut module = MirModule {
+            functions: vec![function],
+            ..MirModule::new()
+        };
+
+        Optimizer::new().optimize(&mut module);
+
+        assert!(
+            module.functions[0].basic_blocks[0]
+                .insts
+                .iter()
+                .any(|inst| {
+                    matches!(
+                        inst,
+                        MirInst::Store {
+                            dest: 1,
+                            value: MirValue::Local(0)
+                        }
+                    )
+                })
+        );
     }
 }

@@ -1,161 +1,73 @@
-# MIR (Mid-Level IR)
+# MIR (Mid-Level Intermediate Representation)
 
-> Translation del AST tipado a una representscion de bajo nivel with instruccionis simples.
-> Crate: `byc_mir/src/lower.rs` (7740 lines).
+MIR es la representación intermedia tipada que usa Byle entre el AST/HIR y los
+backends. Su definición vigente está en
+[`crates/byc_mir/src/mir/mod.rs`](../../crates/byc_mir/src/mir/mod.rs); este
+documento explica el propósito y no sustituye las definiciones del código.
 
-## Responsabilidad
+## Pipeline
 
-El MIR lowering transforma AST en una representscion intermedia de bajo nivel
-que opera with instruccionis similaris a una maquina virtual: alloca, load, store,
-call, branch, etc. Esta is fase more grande y compleja del compiler.
+El driver sigue este orden para producir MIR listo para backend:
 
-## Typis MIR
-
-```rust
- enum MirType {
- I1, I8, I16, I32, I64, // Signed integers
- F32, F64, // Floating point
- Bool, Char, // Boolean, character
- Str, // String pointer
- Void, Ptr(Box<MirType>), // Void, typed pointer
- Array(Box<MirType>, usize), // [T, N]
- List(Box<MirType>), // {T}
- Dict(Box<MirType>, Box<MirType>), // {K: V}
- Struct(String, Vec<(String, MirType)>), // Named struct
-}
+```text
+parseo → análisis semántico → desugaring HIR → lowering MIR
+       → optimizaciones MIR → BorrowAnalysis → backend
 ```
 
-## Instruccionis MIR
+La secuencia se implementa en
+[`crates/byc_driver/src/pipeline/mod.rs`](../../crates/byc_driver/src/pipeline/mod.rs).
+MIR usa funciones compuestas por bloques básicos; cada bloque contiene
+instrucciones y termina en `Return`, `Br`, `CondBr` o `Unreachable`.
 
-```rust
- enum MirInst {
- // Memory
- Alloca { dest: usize, type_: MirType },
- Load { dest: usize, src: usize },
- Store { dest: usize, value: MirValue },
- 
- // Operations
- BinaryOp { dest: usize, op: MirBinaryOp, left: MirValue, right: MirValue },
- UnaryOp { dest: usize, op: MirUnaryOp, operand: MirValue },
- Cast { dest: usize, value: MirValue, to_type: MirType },
- 
- // Control flow
- Call { dest: Option<usize>, name: String, args: Vec<MirValue> },
- 
- // Struct/Array access
- FieldPtr { dest: usize, ptr: usize, field_index: usize, struct_type: Box<MirType> },
- ArrayElemPtr { dest: usize, ptr: usize, index: MirValue, arr_type: Box<MirType>, elem_type: Box<MirType> },
- 
- // Pointers
- PtrOffset { dest: usize, ptr: usize, index: MirValue },
- PtrStore { dest: usize, ptr: usize, index: MirValue, value: MirValue },
- 
- // Functions
- FnAddr { dest: usize, name: String },
- CallIndirect { dest: Option<usize>, fn_ptr: MirValue, args: Vec<MirValue> },
- 
- // Async
- AsyncSpawn { dest: usize, fn_name: String, arg: MirValue },
- AsyncAwait { dest: usize, handle: MirValue },
- 
- // Memory copy
- Memcpy { dest_ptr_local: usize, src_alloca_local: usize, struct_type: Box<MirType> },
-}
-```
+## Tipos e instrucciones
 
-## Lowering: example concreto
+`MirType` incluye enteros con y sin signo, `f32`/`f64`, `bool`, `char`, `str`,
+`void`, punteros, arrays, listas, structs, diccionarios, sets, colas, stacks,
+deques, linked lists, slices, cajas, canales y `bytes`.
+
+`MirInst` representa asignación/locales (`Alloca`, `Load`, `Store`), operaciones
+aritméticas y casts, llamadas directas e indirectas, acceso a campos/arrays,
+offsets y stores por puntero, `Memcpy`, direcciones de función, slices y
+operaciones async. `DropIfOwned` es un marcador interno que solo consume
+`BorrowAnalysis`; no es una instrucción de runtime ni debe llegar a SSA o LLVM.
+
+No todas estas formas implican las mismas reglas de ownership. La clasificación
+real está en [`is_move_type`](../../crates/byc_mir/src/mir/mod.rs); el análisis
+de aliases, movimientos y liberación se describe en
+[`borrow-analysis.md`](borrow-analysis.md). La conversión SSA es una etapa del
+backend y rechaza marcadores de ownership no resueltos.
+
+## Ejemplo
+
+Fuente Byle:
 
 ```by
 fn add(a: i32, b: i32) i32:
- a + b
+    return a + b
 ```
 
-Se traduce a MIR:
+Esquema conceptual del MIR (los identificadores locales y temporales concretos
+pueden variar según optimizaciones):
 
-```rust
-// Alloca for parameters y resultado
-Alloca { dest: 0, type: I32 } // a (param)
-Alloca { dest: 1, type: I32 } // b (param)
-Alloca { dest: 2, type: I32 } // resultado temporal
-
-// Guardar parameters
-Store { dest: 0, value: Param(0) } // a
-Store { dest: 1, value: Param(1) } // b
-
-// a + b
-Load { dest: 3, src: 0 } // cargar a
-Load { dest: 4, src: 1 } // cargar b
-BinaryOp { dest: 5, op: Add, left: Local(3), right: Local(4) }
-Store { dest: 2, value: Local(5) }
-
-// return a + b
-Load { dest: 6, src: 2 }
-Return { value: Local(6) }
+```text
+entry:
+  %a = load param[0]
+  %b = load param[1]
+  %sum = add %a, %b
+  ret %sum
 ```
 
-## Lowering de estructuras de control
+El volcado real puede inspeccionarse con `by mir <archivo.by>`.
 
-### If/Else
+## Evidencia y alcance
 
-```by
-if x > 0:
- println("pos")
-else:
- println("neg")
-```
+Los tests de `crates/byc_mir/` comprueban optimizaciones y ownership MIR. Los
+programas E2E de `tests/syntax/` y `scripts/test-by.sh` verifican el pipeline
+completo para los casos cubiertos; no implican que todas las combinaciones MIR
+o targets estén verificadas.
 
-```
- BinaryOp { cond, Gt, x, 0 }
- CondBr { cond, true_block: "bb1", false_block: "bb2" }
-bb1:
- Call { "by_println", ["pos"] }
- Br "bb3"
-bb2:
- Call { "by_println", ["neg"] }
- Br "bb3"
-bb3:
- ...
-```
+## Relacionados
 
-### While
-
-```by
-while i < n:
- ...
-```
-
-```
- Br "bb_check"
-bb_check:
- Load i; Load n; BinaryOp Lt
- CondBr { cond, true_block: "bb_body", false_block: "bb_done" }
-bb_body:
- ...
- i += 1
- Br "bb_check"
-bb_done:
- ...
-```
-
-## Manejo de typis especiales
-
-### ^T (mutable)
-
-El marcador `^` is puramente semantico. En MIR, `^T` se resuelve al type base `T`.
-No genera code diferente.
-
-### &T (borrow)
-
-Los borrows se pasan as direccionis de alloca directamente, without generar Load.
-El code gen genera GEP about alloca original en vez de about una copia.
-
-### str (Move type)
-
-Los strings se manejan as pointers a heap. El borrow analysis inserta
-llamadas a `by_free` cuando un string sale de scope.
-
-## See also
-
-- `borrow-analysis.md` — Analysis de ownership post-MIR
-- `ssa.md` — Transformation SSA post-MIR
-- `codegen.md` — Translation de MIR a LLVM IR
+- [`borrow-analysis.md`](borrow-analysis.md)
+- [`ssa.md`](ssa.md)
+- [`codegen.md`](codegen.md)

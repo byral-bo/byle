@@ -9,6 +9,7 @@ use lsp_server::{Connection, Message, Notification, Request, Response};
 use lsp_types::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 /// BYLE Language Server — provides diagnostics, completion, hover, and
 /// go-to-definition via the Language Server Protocol.
@@ -465,16 +466,20 @@ impl LanguageServer {
         match self.resolve_and_analyze(uri, &source) {
             Some((_program, analyzer, _file_name)) => {
                 for diag in analyzer.reporter().diagnostics() {
-                    let range = diag.span.as_ref().map(span_to_range).unwrap_or(Range {
-                        start: Position {
-                            line: 0,
-                            character: 0,
-                        },
-                        end: Position {
-                            line: 0,
-                            character: 0,
-                        },
-                    });
+                    let range = diag
+                        .span
+                        .as_ref()
+                        .map(|span| span_to_range(&source, span))
+                        .unwrap_or(Range {
+                            start: Position {
+                                line: 0,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: 0,
+                                character: 0,
+                            },
+                        });
                     let severity = match diag.severity {
                         byc_core::diagnostic::Severity::Error => Some(DiagnosticSeverity::ERROR),
                         byc_core::diagnostic::Severity::Warning => {
@@ -643,8 +648,11 @@ impl LanguageServer {
                         hints.push(InlayHint {
                             position: Position {
                                 line: v.span.start.line.saturating_sub(1) as u32,
-                                character: v.span.start.column.saturating_sub(1) as u32
-                                    + v.name.len() as u32,
+                                character: scalar_column_to_utf16(
+                                    &source,
+                                    v.span.start.line,
+                                    v.span.start.column,
+                                ) + v.name.encode_utf16().count() as u32,
                             },
                             label: InlayHintLabel::String(format!(": {}", t)),
                             kind: Some(InlayHintKind::TYPE),
@@ -660,14 +668,14 @@ impl LanguageServer {
                     if f.return_type.is_none()
                         && let Some(rt) = fn_return_types.get(&f.name)
                     {
-                        let _params_end_col = f.span.start.column.saturating_sub(1)
-                            + f.name.len()
-                            + (if f.type_params.is_empty() { 1 } else { 0 });
                         hints.push(InlayHint {
                             position: Position {
                                 line: f.span.start.line.saturating_sub(1) as u32,
-                                character: f.span.start.column.saturating_sub(1) as u32
-                                    + f.name.len() as u32
+                                character: scalar_column_to_utf16(
+                                    &source,
+                                    f.span.start.line,
+                                    f.span.start.column,
+                                ) + f.name.encode_utf16().count() as u32
                                     + 3,
                             },
                             label: InlayHintLabel::String(format!(" -> {}", rt)),
@@ -722,7 +730,7 @@ impl LanguageServer {
         for decl in &program.declarations {
             if let Decl::Function(f) = decl {
                 if f.is_test {
-                    let range = span_to_range(&f.span);
+                    let range = span_to_range(&source, &f.span);
                     lenses.push(CodeLens {
                         range,
                         command: Some(Command {
@@ -737,7 +745,7 @@ impl LanguageServer {
                     });
                 }
                 if f.is_bench {
-                    let range = span_to_range(&f.span);
+                    let range = span_to_range(&source, &f.span);
                     lenses.push(CodeLens {
                         range,
                         command: Some(Command {
@@ -1347,12 +1355,13 @@ impl LanguageServer {
                 if chars.is_empty() {
                     return None;
                 }
-                let anchor = if col == 0 {
+                let cursor = utf16_column_to_char_index(l, col);
+                let anchor = if cursor == 0 {
                     0
-                } else if col >= chars.len() {
+                } else if cursor >= chars.len() {
                     chars.len() - 1
                 } else {
-                    col - 1
+                    cursor - 1
                 };
                 if !chars[anchor].is_alphanumeric() && chars[anchor] != '_' {
                     return None;
@@ -1368,11 +1377,15 @@ impl LanguageServer {
                 return Some(Range {
                     start: Position {
                         line: line as u32,
-                        character: start as u32,
+                        character: chars[..start]
+                            .iter()
+                            .map(|ch| ch.len_utf16())
+                            .sum::<usize>() as u32,
                     },
                     end: Position {
                         line: line as u32,
-                        character: end as u32,
+                        character: chars[..end].iter().map(|ch| ch.len_utf16()).sum::<usize>()
+                            as u32,
                     },
                 });
             }
@@ -1387,9 +1400,13 @@ impl LanguageServer {
                 if chars.is_empty() {
                     return String::new();
                 }
-                // LSP `col` is the gap between characters; the character the
-                // user just typed sits at chars[col-1].  Anchor on that.
-                let anchor = if col == 0 { 0 } else { col - 1 };
+                // LSP columns use UTF-16 units; lexer columns count Unicode
+                // scalar values. Convert before indexing this character list.
+                let cursor = utf16_column_to_char_index(l, col);
+                let anchor = if cursor == 0 { 0 } else { cursor - 1 };
+                if anchor >= chars.len() {
+                    return String::new();
+                }
                 if !chars[anchor].is_alphanumeric() && chars[anchor] != '_' {
                     return String::new();
                 }
@@ -1426,7 +1443,8 @@ impl LanguageServer {
         for (i, l) in source.lines().enumerate() {
             if i == line && col > 0 {
                 let chars: Vec<char> = l.chars().collect();
-                if col - 1 < chars.len() && chars[col - 1] == '.' {
+                let cursor = utf16_column_to_char_index(l, col);
+                if cursor > 0 && cursor - 1 < chars.len() && chars[cursor - 1] == '.' {
                     return true;
                 }
             }
@@ -1443,7 +1461,7 @@ impl LanguageServer {
                 if col == 0 {
                     return String::new();
                 }
-                let dot_idx = col.saturating_sub(1);
+                let dot_idx = utf16_column_to_char_index(l, col).saturating_sub(1);
                 if dot_idx >= chars.len() || chars[dot_idx] != '.' {
                     return String::new();
                 }
@@ -1887,16 +1905,10 @@ impl LanguageServer {
             Expr::Ternary { then_expr, .. } => Self::infer_type_from_expr(then_expr),
             Expr::List { .. } => Some("list".to_string()),
             Expr::Dictionary { .. } => Some("dict".to_string()),
-            Expr::Index { target, .. } => {
-                // For list[i], infer element type
-                let target_type = Self::infer_type_from_expr(target);
-                if target_type.as_deref() == Some("list") || target_type.as_deref() == Some("dict")
-                {
-                    Some("i64".to_string()) // default to i64 for list/dict elements
-                } else {
-                    Some("i64".to_string())
-                }
-            }
+            // Element types are not retained by this lightweight expression
+            // inference; keep its established fallback until symbol-aware
+            // collection inference is available.
+            Expr::Index { .. } => Some("i64".to_string()),
             Expr::OptionalChain { target, .. } => Self::infer_type_from_expr(target),
             Expr::StringInterp { .. } => Some("str".to_string()),
             Expr::Async { .. } | Expr::AsyncBlock { .. } => Some("i64".to_string()), // task handle
@@ -2172,7 +2184,7 @@ impl LanguageServer {
                 .map(|(span, _)| {
                     let loc = Location {
                         uri: lsp_types::Url::parse(&uri).unwrap(),
-                        range: span_to_range(&span),
+                        range: span_to_range(&source, &span),
                     };
                     GotoDefinitionResponse::Scalar(loc)
                 });
@@ -2185,15 +2197,16 @@ impl LanguageServer {
                 let project_root =
                     crate::package::find_project_root(std::path::Path::new(file_path));
                 if let Some(root) = project_root {
-                    self.find_definition_in_dependencies(&root, &word)
-                        .map(|(path, span)| {
+                    self.find_definition_in_dependencies(&root, &word).map(
+                        |(path, span, dep_source)| {
                             let dep_uri = format!("file://{}", path.display());
                             let loc = Location {
                                 uri: lsp_types::Url::parse(&dep_uri).unwrap(),
-                                range: span_to_range(&span),
+                                range: span_to_range(&dep_source, &span),
                             };
                             GotoDefinitionResponse::Scalar(loc)
-                        })
+                        },
+                    )
                 } else {
                     None
                 }
@@ -2234,7 +2247,7 @@ impl LanguageServer {
         &self,
         project_root: &std::path::Path,
         name: &str,
-    ) -> Option<(std::path::PathBuf, Span)> {
+    ) -> Option<(std::path::PathBuf, Span, String)> {
         use std::fs;
 
         let lock_path = project_root.join("by.lock");
@@ -2266,7 +2279,7 @@ impl LanguageServer {
                     Err(_) => continue,
                 };
                 if let Some((span, _)) = self.find_definition_in_source(&dep_source, name) {
-                    return Some((dep_file, span));
+                    return Some((dep_file, span, dep_source));
                 }
             }
         }
@@ -2392,7 +2405,7 @@ impl LanguageServer {
             {
                 locations.push(Location {
                     uri: uri.clone(),
-                    range: span_to_range(&tok.span),
+                    range: span_to_range(source, &tok.span),
                 });
             }
         }
@@ -2643,7 +2656,7 @@ impl LanguageServer {
                         M_DECLARATION | modifier,
                     ));
                     if let Some(ref t) = v.type_ {
-                        Self::walk_semantic_type(t, &mut semantic_tokens, symbols);
+                        Self::walk_semantic_type(t, &mut semantic_tokens);
                     }
                     Self::walk_semantic_expr(&v.value, &mut semantic_tokens, symbols);
                 }
@@ -2675,7 +2688,7 @@ impl LanguageServer {
                                     T_PROPERTY,
                                     M_DECLARATION,
                                 ));
-                                Self::walk_semantic_type(&f.type_, &mut semantic_tokens, symbols);
+                                Self::walk_semantic_type(&f.type_, &mut semantic_tokens);
                             }
                             ClassMember::Method(m) => {
                                 semantic_tokens.push((
@@ -2742,7 +2755,7 @@ impl LanguageServer {
                             T_PROPERTY,
                             M_DECLARATION,
                         ));
-                        Self::walk_semantic_type(&f.type_, &mut semantic_tokens, symbols);
+                        Self::walk_semantic_type(&f.type_, &mut semantic_tokens);
                     }
                 }
                 Decl::Enum(e) => {
@@ -2792,9 +2805,10 @@ impl LanguageServer {
         let mut prev_line: usize = 0;
         let mut prev_col: usize = 0;
         // Spans from the lexer are 1-indexed; LSP positions are 0-indexed.
-        for (line, col, len, ty, mods) in &semantic_tokens {
+        for (line, col, _len, ty, mods) in &semantic_tokens {
             let line0 = line.saturating_sub(1);
-            let col0 = col.saturating_sub(1);
+            let col0 = scalar_column_to_utf16(&source, *line, *col) as usize;
+            let token_len = identifier_length_to_utf16(&source, *line, *col);
             let d_line = if data.is_empty() {
                 line0 as u32
             } else {
@@ -2808,7 +2822,7 @@ impl LanguageServer {
             data.push(SemanticToken {
                 delta_line: d_line,
                 delta_start: d_start,
-                length: *len as u32,
+                length: token_len as u32,
                 token_type: *ty,
                 token_modifiers_bitset: *mods,
             });
@@ -2834,16 +2848,11 @@ impl LanguageServer {
         let result = if word.is_empty() {
             None
         } else {
-            Some(PrepareRenameResponse::RangeWithPlaceholder {
-                range: Range {
-                    start: Position {
-                        line: pos.line,
-                        character: (pos.character as usize).saturating_sub(word.len()) as u32,
-                    },
-                    end: pos,
-                },
-                placeholder: word,
-            })
+            self.word_range(&source, pos.line as usize, pos.character as usize)
+                .map(|range| PrepareRenameResponse::RangeWithPlaceholder {
+                    range,
+                    placeholder: word,
+                })
         };
         let resp = Response::new_ok(req.id, serde_json::to_value(result).unwrap());
         let _ = self.connection.sender.send(Message::Response(resp));
@@ -2871,7 +2880,7 @@ impl LanguageServer {
                             && id == &word
                         {
                             edits.push(TextEdit {
-                                range: span_to_range(&tok.span),
+                                range: span_to_range(doc_source, &tok.span),
                                 new_text: new_name.clone(),
                             });
                         }
@@ -2911,6 +2920,8 @@ impl LanguageServer {
                     Decl::TypeAlias(t) => (t.name.clone(), SymbolKind::TYPE_PARAMETER, t.span),
                     _ => continue,
                 };
+                // lsp-types 0.95 still requires this legacy field in the
+                // struct literal; `None` is omitted from the LSP JSON payload.
                 #[allow(deprecated)]
                 symbols.push(SymbolInformation {
                     name,
@@ -2919,7 +2930,7 @@ impl LanguageServer {
                     deprecated: None,
                     location: Location {
                         uri: url.clone(),
-                        range: span_to_range(&span),
+                        range: span_to_range(source, &span),
                     },
                     container_name: None,
                 });
@@ -2954,7 +2965,7 @@ impl LanguageServer {
                         M_DECLARATION | modifier,
                     ));
                     if let Some(ref t) = vd.type_ {
-                        Self::walk_semantic_type(t, tokens, symbols);
+                        Self::walk_semantic_type(t, tokens);
                     }
                     Self::walk_semantic_expr(&vd.value, tokens, symbols);
                 }
@@ -3235,11 +3246,7 @@ impl LanguageServer {
         }
     }
 
-    fn walk_semantic_type(
-        ast_type: &AstType,
-        tokens: &mut Vec<(usize, usize, usize, u32, u32)>,
-        symbols: &SymbolTable,
-    ) {
+    fn walk_semantic_type(ast_type: &AstType, tokens: &mut Vec<(usize, usize, usize, u32, u32)>) {
         const T_TYPE: u32 = 1;
         match ast_type {
             AstType::Primitive { name, span } => {
@@ -3251,57 +3258,57 @@ impl LanguageServer {
             AstType::Generic { name, args, span } => {
                 tokens.push((span.start.line, span.start.column, name.len(), T_TYPE, 0));
                 for p in args {
-                    Self::walk_semantic_type(p, tokens, symbols);
+                    Self::walk_semantic_type(p, tokens);
                 }
             }
             AstType::Optional { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Error { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Dict { key, value, .. } => {
-                Self::walk_semantic_type(key, tokens, symbols);
-                Self::walk_semantic_type(value, tokens, symbols);
+                Self::walk_semantic_type(key, tokens);
+                Self::walk_semantic_type(value, tokens);
             }
             AstType::FnPtr {
                 params, return_, ..
             } => {
                 for p in params {
-                    Self::walk_semantic_type(p, tokens, symbols);
+                    Self::walk_semantic_type(p, tokens);
                 }
-                Self::walk_semantic_type(return_, tokens, symbols);
+                Self::walk_semantic_type(return_, tokens);
             }
             AstType::Mutable { inner, .. } | AstType::Borrow { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Ptr { .. } => {}
             AstType::Set { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Queue { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Stack { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Deque { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::LinkedList { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::List { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Array { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Slice { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Chan { inner, .. } => {
-                Self::walk_semantic_type(inner, tokens, symbols);
+                Self::walk_semantic_type(inner, tokens);
             }
             AstType::Bytes { .. } => {}
         }
@@ -3309,17 +3316,44 @@ impl LanguageServer {
 }
 
 /// Convert BYLE Span (1-indexed) to LSP Range (0-indexed).
-fn span_to_range(span: &Span) -> Range {
+fn span_to_range(source: &str, span: &Span) -> Range {
     Range {
         start: Position {
             line: span.start.line.saturating_sub(1) as u32,
-            character: span.start.column.saturating_sub(1) as u32,
+            character: scalar_column_to_utf16(source, span.start.line, span.start.column),
         },
         end: Position {
             line: span.end.line.saturating_sub(1) as u32,
-            character: span.end.column.saturating_sub(1) as u32,
+            character: scalar_column_to_utf16(source, span.end.line, span.end.column),
         },
     }
+}
+
+fn scalar_column_to_utf16(source: &str, line: usize, column: usize) -> u32 {
+    source
+        .lines()
+        .nth(line.saturating_sub(1))
+        .map(|text| {
+            text.chars()
+                .take(column.saturating_sub(1))
+                .map(char::len_utf16)
+                .sum::<usize>() as u32
+        })
+        .unwrap_or(0)
+}
+
+fn identifier_length_to_utf16(source: &str, line: usize, column: usize) -> usize {
+    source
+        .lines()
+        .nth(line.saturating_sub(1))
+        .map(|text| {
+            text.chars()
+                .skip(column.saturating_sub(1))
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .map(char::len_utf16)
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 /// Apply an LSP range-based text change to a source string.
@@ -3342,26 +3376,48 @@ fn apply_range_change(source: &str, range: &Range, new_text: &str) -> String {
     result
 }
 
-/// Convert a 0-indexed line/character position to a byte offset in the source.
+/// Convert a 0-indexed LSP UTF-16 position to a UTF-8 byte offset.
 fn offset_from_position(source: &str, line: usize, character: usize) -> usize {
-    let mut current_line = 0usize;
-    let mut offset = 0usize;
-    let bytes = source.as_bytes();
-    while current_line < line && offset < bytes.len() {
-        if bytes[offset] == b'\n' {
-            current_line += 1;
+    let mut line_start = 0;
+    for _ in 0..line {
+        let Some(newline) = source[line_start..].find('\n') else {
+            return source.len();
+        };
+        line_start += newline + 1;
+    }
+    let line_end = source[line_start..]
+        .find('\n')
+        .map(|offset| line_start + offset)
+        .unwrap_or(source.len());
+    let text = &source[line_start..line_end];
+    let mut units = 0;
+    for (offset, ch) in text.char_indices() {
+        let width = ch.len_utf16();
+        if units + width > character {
+            return line_start + offset;
         }
-        offset += 1;
+        units += width;
+        if units == character {
+            return line_start + offset + ch.len_utf8();
+        }
     }
-    // Now at start of target line; advance by `character` bytes
-    let line_start = offset;
-    let end = bytes.len().min(line_start + character);
-    // Don't go past end of line
-    let mut col_offset = line_start;
-    while col_offset < end && col_offset < bytes.len() && bytes[col_offset] != b'\n' {
-        col_offset += 1;
+    line_end
+}
+
+fn utf16_column_to_char_index(line: &str, column: usize) -> usize {
+    let mut units = 0;
+    let mut chars = 0;
+    for ch in line.chars() {
+        if units + ch.len_utf16() > column {
+            break;
+        }
+        units += ch.len_utf16();
+        chars += 1;
+        if units == column {
+            break;
+        }
     }
-    col_offset
+    chars
 }
 
 /// Convert a byte span (`Range<usize>`) from TOML errors to an LSP range.
@@ -3372,19 +3428,19 @@ fn byte_span_to_range(source: &str, span: &std::ops::Range<usize>) -> Option<Ran
         return None;
     }
     let start_line = bytes[..span.start].iter().filter(|&&b| b == b'\n').count() as u32;
-    let start_col = bytes[..span.start]
+    let start_line_start = bytes[..span.start]
         .iter()
-        .rev()
-        .take_while(|&&b| b != b'\n')
-        .count() as u32;
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |index| index + 1);
+    let start_col = source[start_line_start..span.start].encode_utf16().count() as u32;
 
     let end = span.end.min(bytes.len());
     let end_line = bytes[..end].iter().filter(|&&b| b == b'\n').count() as u32;
-    let end_col = bytes[..end]
+    let end_line_start = bytes[..end]
         .iter()
-        .rev()
-        .take_while(|&&b| b != b'\n')
-        .count() as u32;
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |index| index + 1);
+    let end_col = source[end_line_start..end].encode_utf16().count() as u32;
 
     Some(Range {
         start: Position {
@@ -3396,4 +3452,81 @@ fn byte_span_to_range(source: &str, span: &std::ops::Range<usize>) -> Option<Ran
             character: end_col,
         },
     })
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+
+    #[test]
+    fn lsp_utf16_positions_map_to_utf8_offsets_without_splitting_scalars() {
+        let source = "a😀b\nnext";
+        assert_eq!(offset_from_position(source, 0, 0), 0);
+        assert_eq!(offset_from_position(source, 0, 1), 1);
+        assert_eq!(offset_from_position(source, 0, 2), 1);
+        assert_eq!(offset_from_position(source, 0, 3), 5);
+        assert_eq!(offset_from_position(source, 0, 4), 6);
+        assert_eq!(offset_from_position(source, 1, 2), 9);
+    }
+
+    #[test]
+    fn compiler_spans_convert_scalar_columns_to_lsp_utf16() {
+        let source = "a😀b";
+        let span = Span {
+            start: byc_core::span::Position {
+                line: 1,
+                column: 3,
+                offset: 5,
+            },
+            end: byc_core::span::Position {
+                line: 1,
+                column: 4,
+                offset: 6,
+            },
+            file_id: 0,
+        };
+        let range = span_to_range(source, &span);
+        assert_eq!(range.start.character, 3);
+        assert_eq!(range.end.character, 4);
+    }
+
+    #[test]
+    fn manifest_byte_spans_convert_to_utf16_columns() {
+        let source = "😀x";
+        let range = byte_span_to_range(source, &(4..5)).unwrap();
+        assert_eq!(range.start.character, 2);
+        assert_eq!(range.end.character, 3);
+    }
+
+    #[test]
+    fn ranged_edits_use_utf16_coordinates_and_preserve_unicode() {
+        let source = "a😀b";
+        let range = Range {
+            start: Position {
+                line: 0,
+                character: 3,
+            },
+            end: Position {
+                line: 0,
+                character: 4,
+            },
+        };
+        assert_eq!(apply_range_change(source, &range, "c"), "a😀c");
+    }
+
+    #[test]
+    fn cursor_columns_convert_between_utf16_and_scalar_indices() {
+        let line = "a😀b";
+        assert_eq!(utf16_column_to_char_index(line, 0), 0);
+        assert_eq!(utf16_column_to_char_index(line, 1), 1);
+        assert_eq!(utf16_column_to_char_index(line, 2), 1);
+        assert_eq!(utf16_column_to_char_index(line, 3), 2);
+        assert_eq!(utf16_column_to_char_index(line, 4), 3);
+    }
+
+    #[test]
+    fn semantic_token_identifier_width_is_measured_in_utf16() {
+        assert_eq!(identifier_length_to_utf16("😀𝒙name = 1", 1, 2), 6);
+        assert_eq!(scalar_column_to_utf16("😀name", 1, 2), 2);
+    }
 }

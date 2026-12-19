@@ -32,6 +32,9 @@ impl SemanticAnalyzer {
     }
 
     pub fn analyze(&mut self, program: &Program) {
+        let mut normalized_program = program.clone();
+        byc_core::ast::normalize_contract_only_bases(&mut normalized_program.declarations);
+        let program = &normalized_program;
         // Phase 1: Register contracts
         for decl in &program.declarations {
             if let Decl::Contract(c) = decl {
@@ -43,20 +46,30 @@ impl SemanticAnalyzer {
         self.type_checker.check_program(program);
 
         // Phase 3: Contract validation
-        let classes: Vec<&byc_core::ast::ClassDecl> = program
+        let classes: Vec<byc_core::ast::ClassDecl> = program
             .declarations
             .iter()
-            .filter_map(|d| {
-                if let Decl::Class(c) = d {
-                    Some(c)
-                } else {
-                    None
-                }
+            .filter_map(|decl| match decl {
+                Decl::Class(class) => Some(class.clone()),
+                Decl::AbstractClass(class) => Some(byc_core::ast::ClassDecl {
+                    name: class.name.clone(),
+                    is_final: false,
+                    type_params: class.type_params.clone(),
+                    parent: class.parent.clone(),
+                    contracts: class.contracts.clone(),
+                    members: class.members.clone(),
+                    span: class.span,
+                }),
+                _ => None,
             })
             .collect();
         if !classes.is_empty() {
+            for class in &classes {
+                self.contract_checker.register_class(class);
+            }
+            let class_refs: Vec<&byc_core::ast::ClassDecl> = classes.iter().collect();
             self.contract_checker
-                .check_all_classes(&classes, &mut self.type_checker.reporter);
+                .check_all_classes(&class_refs, &mut self.type_checker.reporter);
         }
     }
 

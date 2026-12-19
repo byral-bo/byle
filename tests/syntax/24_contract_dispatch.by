@@ -1,0 +1,40 @@
+contract Measurable:
+    fn scaled(factor: i32) i32
+    fn label() str
+
+class Metric :: Measurable:
+    value: i32
+
+    fn scaled(factor: i32) i32:
+        return this.value * factor
+
+    fn label() str:
+        return "metric"
+
+class OtherMetric :: Measurable:
+    value: i32
+
+    fn scaled(factor: i32) i32:
+        return this.value + factor
+
+    fn label() str:
+        return "other"
+
+fn scaled_value(value: Measurable, factor: i32) i32:
+    result = value.scaled(factor)
+    return result
+
+fn measure_label(value: Measurable) str:
+    return value.label()
+
+fn main():
+    first = Metric(21)
+    if scaled_value(first, 2) != 42:
+        print("FAIL: contract dispatch lost method argument or receiver")
+    if measure_label(first) != "metric":
+        print("FAIL: first contract method slot dispatched incorrectly")
+    second = OtherMetric(7)
+    if scaled_value(second, 3) != 10:
+        print("FAIL: contract dispatch did not select the concrete implementation")
+    if measure_label(second) != "other":
+        print("FAIL: second contract method slot dispatched incorrectly")

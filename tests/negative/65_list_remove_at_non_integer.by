@@ -1,0 +1,4 @@
+fn main() i32:
+    values: ^[str] = ["value".clone()]
+    values.remove_at("zero")
+    return 0

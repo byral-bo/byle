@@ -1,0 +1,9 @@
+fn retain_address(address: ptr):
+    saved: ptr = address
+
+fn pass_to_byle(value: &str):
+    retain_address(value as ptr)
+
+fn main():
+    text = "temporary"
+    pass_to_byle(text)

@@ -1,79 +1,40 @@
-# testing — Test assertions
+# testing — aserciones de runtime
 
-> Assertions and testing framework.
-> Import: `use std.testing`
-
-## Assertions
-
-```by
-use std.testing
-
-#[test]
-fn test_addition():
-    assert.eq(2 + 2, 4)
-
-#[test]
-fn test_string():
-    assert.eq("hello", "hello")
-    assert.ne("hello", "world")
-
-#[test]
-fn test_conditions():
-    assert.is_true(condition)
-    assert.is_false(condition)
-```
-
-## Comparison
+`std.testing` exporta la clase final `Assert`; solo aporta aserciones, no
+registra/discover casos ni proporciona fixtures. Por separado, el comando
+`by test` busca funciones `#[test]` en `tests/` y las ejecuta. Los E2E de este
+repositorio se integran con `scripts/test-by.sh`.
 
 ```by
-assert.eq(a, b)     # a == b
-assert.ne(a, b)     # a != b
-assert.gt(a, b)     # a > b
-assert.lt(a, b)     # a < b
-assert.gte(a, b)    # a >= b
-assert.lte(a, b)    # a <= b
+use std.testing.{Assert}
+
+fn main():
+    Assert.true(2 + 2 == 4)
+    Assert.eq(42, 42)
+    Assert.ne(1, 2)
+    Assert.str_eq("byle", "byle")
 ```
 
-## Functions
+## API implementada
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `assert.is_true(cond)` | `fn(cond: bool)` | Assert condition is true |
-| `assert.is_false(cond)` | `fn(cond: bool)` | Assert condition is false |
-| `assert.eq(a, b)` | `fn(a: T, b: T)` | Assert a == b |
-| `assert.ne(a, b)` | `fn(a: T, b: T)` | Assert a != b |
-| `assert.gt(a, b)` | `fn(a: T, b: T)` | Assert a > b |
-| `assert.lt(a, b)` | `fn(a: T, b: T)` | Assert a < b |
-| `assert.gte(a, b)` | `fn(a: T, b: T)` | Assert a >= b |
-| `assert.lte(a, b)` | `fn(a: T, b: T)` | Assert a <= b |
-| `assert.near(a, b, epsilon)` | `fn(a: f64, b: f64, eps: f64)` | Assert float near |
+| Método | Firma | Comportamiento |
+|---|---|---|
+| `Assert.true(cond)` | `bool -> void` | Aborta si la condición es falsa. |
+| `Assert.eq(a, b)` | `i64, i64 -> void` | Aborta si los enteros difieren. |
+| `Assert.ne(a, b)` | `i64, i64 -> void` | Aborta si los enteros son iguales. |
+| `Assert.str_eq(a, b)` | `&str, &str -> void` | Aborta si las cadenas difieren. |
 
-## Running tests
+Las tres comparaciones delegan al runtime nativo `by_assert*`; ante fallo
+terminan el proceso, no devuelven un valor de error recuperable. `eq`/`ne`
+reciben `i64`, por lo que no son genéricas y no comparan strings. Para strings
+se debe usar `str_eq`. No existen `is_true`, `is_false`, `gt`, `lt`, `gte`,
+`lte`, `near` ni la sintaxis `assert.eq(...)` que aparece en ejemplos antiguos.
 
-```bash
-by test
-```
+El compilador también reconoce, sin importar `std.testing`, los builtins
+`assert(cond)`, `assert_eq(i64, i64)`, `assert_ne(i64, i64)` y
+`assert_str(&str, &str)`. Delegan a las mismas aserciones nativas; los nombres
+con guion bajo no son métodos de `Assert`.
 
-## Example
-
-```by
-use std.testing
-
-fn sum_list(items: &[i32]) i32:
-    result: ^i32 = 0
-    for val in items:
-        result = result + val
-    result
-
-#[test]
-fn test_sum_list():
-    assert.eq(sum_list([1, 2, 3]), 6)
-
-#[test]
-fn test_sum_empty():
-    assert.eq(sum_list([]), 0)
-
-#[test]
-fn test_sum_single():
-    assert.eq(sum_list([42]), 42)
-```
+La cobertura E2E actual está en [`tests/std_testing.by`](../../tests/std_testing.by)
+y el fallo deliberado en
+[`tests/runtime-fail/testing_assert_false.by`](../../tests/runtime-fail/testing_assert_false.by).

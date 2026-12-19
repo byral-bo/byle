@@ -1,14 +1,57 @@
 @link "c"
-extern fn by_json_parse(ptr) ptr
-extern fn by_json_stringify(ptr) ptr
-extern fn by_json_stringify_str(ptr) ptr
+extern fn by_json_value_parse(arg0: ptr) ptr
+extern fn by_json_value_stringify(arg0: ptr) ptr
+extern fn by_json_value_pretty(arg0: ptr) ptr
+extern fn by_json_value_free(arg0: ptr)
+extern fn by_json_value_kind(arg0: ptr) i32
+extern fn by_json_value_len(arg0: ptr) i64
+extern fn by_json_value_get(arg0: ptr, arg1: ptr) ptr
+extern fn by_json_value_at(arg0: ptr, arg1: i64) ptr
+extern fn by_json_value_as_i64(arg0: ptr) i64
+extern fn by_json_value_as_u64(arg0: ptr) u64
+extern fn by_json_value_as_f64(arg0: ptr) f64
+extern fn by_json_value_as_bool(arg0: ptr) i32
+extern fn by_json_value_as_string(arg0: ptr) ptr
 
 final class Json:
     static fn parse(s: &str) i64:
-        by_json_parse(s as ptr) as i64
+        by_json_value_parse(s as ptr) as i64
 
     static fn stringify(obj: i64) str:
-        by_json_stringify(obj as ptr) as str
+        by_json_value_stringify(obj as ptr) as str
 
     static fn pretty(obj: i64) str:
-        by_json_stringify_str(obj as ptr) as str
+        by_json_value_pretty(obj as ptr) as str
+
+    static fn kind(value: i64) i32:
+        by_json_value_kind(value as ptr)
+
+    static fn len(value: i64) i64:
+        by_json_value_len(value as ptr)
+
+    static fn get(value: i64, key: &str) i64:
+        by_json_value_get(value as ptr, key as ptr) as i64
+
+    static fn at(value: i64, index: i64) i64:
+        by_json_value_at(value as ptr, index) as i64
+
+    static fn as_i64(value: i64) i64:
+        by_json_value_as_i64(value as ptr)
+
+    static fn as_u64(value: i64) u64:
+        by_json_value_as_u64(value as ptr)
+
+    static fn as_f64(value: i64) f64:
+        by_json_value_as_f64(value as ptr)
+
+    static fn as_bool(value: i64) i32:
+        by_json_value_as_bool(value as ptr)
+
+    static fn as_str(value: i64) str:
+        raw = by_json_value_as_string(value as ptr) as i64
+        if raw == 0:
+            return ""
+        (raw as ptr) as str
+
+    static fn free(obj: i64):
+        by_json_value_free(obj as ptr)

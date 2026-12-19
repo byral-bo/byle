@@ -1,0 +1,53 @@
+struct OwnedItem:
+    name: str
+
+struct Holder:
+    item: OwnedItem?
+
+class ClassHolder:
+    item: OwnedItem?
+
+struct NestedHolder:
+    item: Option<Option<OwnedItem>>
+
+fn main() i32:
+    holder = Holder { item: none }
+    holder.item = some(OwnedItem { name: "field".clone() })
+    extracted = holder.item.unwrap()
+    if extracted.name != "field":
+        return 1
+
+    discarded = Holder {
+        item: some(OwnedItem { name: "scope-exit".clone() })
+    }
+    if discarded.item.is_none():
+        return 2
+
+    class_holder = ClassHolder {
+        item: some(OwnedItem { name: "class-field".clone() })
+    }
+    class_extracted = class_holder.item.unwrap()
+    if class_extracted.name != "class-field":
+        return 3
+
+    class_discarded = ClassHolder {
+        item: some(OwnedItem { name: "class-scope-exit".clone() })
+    }
+    if class_discarded.item.is_none():
+        return 4
+
+    nested: Option<Option<OwnedItem>> = some(some(OwnedItem { name: "nested".clone() }))
+    nested_extracted = nested.unwrap().unwrap()
+    if nested_extracted.name != "nested":
+        return 5
+
+    nested_discarded: Option<Option<OwnedItem>> = some(some(OwnedItem { name: "nested-drop".clone() }))
+    if nested_discarded.is_none():
+        return 6
+
+    nested_holder = NestedHolder {
+        item: some(some(OwnedItem { name: "nested-field-drop".clone() }))
+    }
+    if nested_holder.item.is_none():
+        return 7
+    return 0

@@ -1,72 +1,45 @@
-# Ecosystem Architecture
+# Arquitectura de Byle
 
-Byle is not just a programming language. It is a complete software development platform.
+Esta página separa la arquitectura implementada de las direcciones de diseño.
+No afirma que las capas experimentales o propuestas estén listas para uso.
 
-## Layered architecture
+## Implementación actual
 
-Each layer only knows the layer immediately below it. This guaranteis scalability, maintainability, and portability.
+Byle es un compilador y runtime escritos principalmente en Rust. El compilador
+transforma archivos `.by` mediante lexer/parser, HIR, análisis semántico, MIR,
+análisis de ownership, backend LLVM y linker. El CLI `by` coordina las
+operaciones que se ofrecen a los usuarios. El runtime nativo y el runtime WASM
+son implementaciones distintas; la cobertura de uno no demuestra paridad con
+el otro.
 
-```
-Applications (KYOS...)
- │ 📅 Aspirational — without fecha
-Byle UI (widgets)
- │ 📅 Aspirational — without fecha
-Byle Scene (scene graph, layout)
- │ 📅 Aspirational — without fecha
-Byle Graphics (canvas, GPU)
- │ 📅 Aspirational — without fecha
-Byle Windowing (windows, events)
- │ 📅 Aspirational — without fecha
- │
-Byle Platform (FS, net, threads, audio)
- │ 🔜 En desarrollo — FS + time implementeds
-Byle Runtime (memory, strings, collections)
- │ ✅ Completo
-Byle Language (compiler)
- │ ✅ Completo
-```
+El detalle de crates y el flujo real están en la
+[arquitectura actual del compilador](../06-compiler/architecture-current.md).
+La guía del repositorio resume los comandos y límites conocidos en
+[`AGENTS.md`](../../AGENTS.md). La sintaxis y sus garantías verificadas se
+describen en la [referencia del lenguaje](../15-byle-syntax-reference.md) y la
+[matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md).
 
-> **Note:** Las capas superioris (Windowing, Graphics, Scene, UI, Applications) are **aspirationalonales**.
-> El foco current is **compiler**, **runtime** y **typis nativos**.
-> Packagis backend (HTTP, SQLite, Postgres) se manhave as packages.
+## Principios de evolución
 
-## Language layer
+- Mantener límites claros entre frontend, semántica, MIR, backend, runtime,
+  plataforma y herramientas; una regla debe tener una capa propietaria.
+- Diseñar Byle con identidad propia. La legibilidad puede inspirarse en
+  lenguajes de alto nivel y el control de recursos en lenguajes de sistemas,
+  pero una semejanza sintáctica no implica igual semántica ni garantías.
+- Evaluar cada cambio por claridad de lectura, consistencia, coste de
+  implementación, diagnósticos, seguridad de memoria, ABI y evolución futura.
+- Para cambios incompatibles o decisiones semánticas de largo alcance, escribir
+  una propuesta/RFC antes de implementar; registrar la decisión y sus efectos
+  de migración. No congelar una sintaxis solo porque ya existe si la evidencia
+  muestra que es ambigua o difícil de evolucionar.
+- Actualizar referencia, pruebas positivas y negativas, y matriz de evidencia
+  junto con el cambio de implementación.
 
-The compiler transforms `.by` source code into native binaries. It has no knowledge of UI, windows, GPUs, or operating systems. Its only responsibility is generating machine code.
+## Ecosistema y propuestas
 
-## Runtime layer
-
-Language servicis that do not depend on the operating system: memory allocation, strings, lists, dictionaries, panic handling.
-
-> ⏸️ **Runtime rewrite en Byle:** Pausada. El file `crates/byc_runtime/src/string.by` existe with 18 functions pero no se usa. Se reactivara cuando Byle se use en proyectos reales.
-
-## Platform layer
-
-Every interaction with the operating system gois through Byle Platform, which definis platform-independent APIs: file system, networking, threads, audio, sensors, etc.
-
-> 🔜 **Status:** FS (file I/O) y Time implementeds en `byc_platform` crate. Networking, threads, env, audio pendientes.
-
-## Windowing layer — 📅 Aspirational
-
-Window management, keyboard and mouse events, clipboard, drag & drop. Separated from graphics because not all programs need windows.
-
-## Graphics layer — 📅 Aspirational
-
-2D/3D rendering: canvas, text, images, shadows, shaders, textures. Dois not create windows or read filis — only renders.
-
-## Scene layer — 📅 Aspirational
-
-Scene graph, layout engine, event dispatch, hit testing, animation scheduling. Dois not render — only organizis the visual hierarchy.
-
-## UI layer — 📅 Aspirational
-
-Reusable components: buttons, text boxes, lists, tables, dialogs, menus. Contains no platform-specific logic.
-
-## Platform adapters
-
-Each operating system implements Byle Platform interfacis independently:
-- Linux, macOS, Windows, Android, iOS, Web (WASM), KYOS
-
-## Package manager
-
-The package manager is a horizontal service that appliis to all layers equally. It dois not belong to any specific layer.
+UI, gráficos, ventanas, aplicaciones y soporte de plataformas adicionales son
+áreas separadas del compilador central. Su presencia en documentación o en un
+crate experimental no demuestra que estén listas para producción. Las
+decisiones de arquitectura de plataforma se registran en
+[`ADR-0001`](../10-design/adr/0001-layered-architecture.md); las RFC y los
+roadmaps son propuestas o dirección, no evidencia de funciones publicadas.

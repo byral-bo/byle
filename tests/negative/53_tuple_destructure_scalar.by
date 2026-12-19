@@ -1,0 +1,5 @@
+fn scalar() i32:
+    return 7
+
+fn main():
+    first, second = scalar()

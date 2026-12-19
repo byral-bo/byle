@@ -1,0 +1,9 @@
+class Cell<T: Copy>:
+    value: T
+
+    fn identity<U: Copy>(value: U) U:
+        return value
+
+fn main():
+    cell: Cell<i32> = Cell{value: 7}
+    result = cell.identity([9])

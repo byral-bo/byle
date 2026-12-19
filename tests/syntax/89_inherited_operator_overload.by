@@ -1,0 +1,48 @@
+class OperatorBase:
+    values: [i32]
+
+    OperatorBase():
+        this.values = [17]
+
+    fn op_add(this, other: OperatorBase) i64:
+        return this.values[0] + other.values[0]
+
+    fn op_eq(this, other: OperatorBase) bool:
+        return false
+
+    fn op_neg(this) i32:
+        return 7
+
+    fn op_index(this, index: i32) i64:
+        return this.values[index]
+
+    fn op_index_set(this, index: i32, value: i32) void:
+        this.values[index] = value
+
+class OperatorChild :: OperatorBase:
+    fn marker(this) i32:
+        return 0
+
+    fn op_neg(this) i32:
+        return 8
+
+class OperatorLeaf :: OperatorChild:
+    fn leaf(this) i32:
+        return 1
+
+fn main() i32:
+    base = OperatorBase()
+    if -base != 7:
+        return 1
+    leaf = OperatorLeaf()
+    if -leaf != 8:
+        return 2
+    other = OperatorBase()
+    if leaf + other != 34 or leaf == other:
+        return 3
+    if leaf[0] != 17:
+        return 4
+    leaf[0] = 42
+    if leaf[0] != 42:
+        return 5
+    return 0

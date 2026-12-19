@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod tests {
+mod parser_tests {
     use crate::lexer::Lexer;
     use crate::parser::Parser;
     use byc_core::ast::*;
@@ -9,6 +9,26 @@ mod tests {
         let tokens = lexer.tokenize();
         let mut parser = Parser::new(tokens);
         parser.parse()
+    }
+
+    fn initializer(source: &str) -> Expr {
+        let mut lexer = Lexer::new(source);
+        let tokens = lexer.tokenize();
+        let mut parser = Parser::new(tokens);
+        parser.parse_expr().unwrap()
+    }
+
+    fn binary(expression: &Expr) -> (BinaryOp, &Expr, &Expr) {
+        let Expr::Binary {
+            left,
+            operator,
+            right,
+            ..
+        } = expression
+        else {
+            panic!("expected binary expression, got {expression:?}")
+        };
+        (*operator, left, right)
     }
     // -----------------------------------------------------------------------
     // Declarations
@@ -86,6 +106,37 @@ abs class Animal:
 ";
         let p = parse(source).unwrap();
         assert_eq!(p.declarations.len(), 1);
+        let Decl::AbstractClass(class) = &p.declarations[0] else {
+            panic!("expected an abstract class");
+        };
+        let ClassMember::Method(method) = &class.members[0] else {
+            panic!("expected an abstract method");
+        };
+        assert!(matches!(
+            method.params.first().map(|param| &param.type_),
+            Some(AstType::User { name, .. }) if name == "Animal"
+        ));
+    }
+
+    #[test]
+    fn implicit_receiver_uses_the_generic_declaring_class_type() {
+        let program =
+            parse("class Box<T: Copy>:\n    fn get() T:\n        return this.value\n").unwrap();
+        let Decl::Class(class) = &program.declarations[0] else {
+            panic!("expected a class declaration");
+        };
+        let ClassMember::Method(method) = &class.members[0] else {
+            panic!("expected a class method");
+        };
+        assert!(matches!(
+            method.params.first().map(|param| &param.type_),
+            Some(AstType::Generic { name, args, .. })
+                if name == "Box" && matches!(args.first(), Some(AstType::User { name, .. }) if name == "T")
+        ));
+        assert!(matches!(
+            class.type_params.first().and_then(|parameter| parameter.constraint.as_ref()),
+            Some(AstType::User { name, .. }) if name == "Copy"
+        ));
     }
 
     #[test]
@@ -122,9 +173,84 @@ contract Drawable:
     }
 
     #[test]
+    fn class_colon_colon_syntax_parses_a_contract_name() {
+        let p = parse(
+            "contract Drawable:\n    fn draw()\n\nclass Circle :: Drawable:\n    fn draw():\n        pass\n",
+        )
+        .unwrap();
+        let Decl::Class(circle) = p.declarations.last().unwrap() else {
+            panic!("expected class declaration");
+        };
+        assert_eq!(circle.parent, None);
+        assert_eq!(circle.contracts, ["Drawable"]);
+    }
+
+    #[test]
+    fn class_can_combine_parent_and_contract_list() {
+        let p = parse("class Circle :: Shape, Drawable, Serializable:\n    pass\n").unwrap();
+        let Decl::Class(circle) = &p.declarations[0] else {
+            panic!("expected class declaration");
+        };
+        assert_eq!(circle.parent.as_deref(), Some("Shape"));
+        assert_eq!(circle.contracts, ["Drawable", "Serializable"]);
+    }
+
+    #[test]
+    fn class_contracts_require_colon_colon_syntax() {
+        assert!(
+            parse(
+                "contract Drawable:\n    fn draw()\n\nclass Circle implements Drawable:\n    pass\n"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn inheritance_bases_are_simple_names_without_type_arguments() {
+        let error =
+            parse("class Base<T>:\n    pass\n\nclass Child :: Base<i32>:\n    pass\n").unwrap_err();
+        assert!(error.contains("generic class or contract bases are not supported yet"));
+    }
+
+    #[test]
+    fn empty_inheritance_marker_requires_a_class_or_contract_name() {
+        let error = parse("class Empty :: :\n    pass\n").unwrap_err();
+        assert!(error.contains("expected a class or contract name after '::'"));
+    }
+
+    #[test]
+    fn inheritance_list_rejects_trailing_comma_and_duplicate_bases() {
+        let trailing_comma = parse("class Empty :: Drawable,:\n    pass\n").unwrap_err();
+        assert!(trailing_comma.contains("expected a base name after ','"));
+
+        let duplicate = parse("class Repeated :: Drawable, Drawable:\n    pass\n").unwrap_err();
+        assert!(duplicate.contains("duplicate base 'Drawable'"));
+    }
+
+    #[test]
     fn test_type_alias() {
         let p = parse("type Age = i32\n").unwrap();
         assert_eq!(p.declarations.len(), 1);
+    }
+
+    #[test]
+    fn test_nested_generic_types_without_whitespace() {
+        let p = parse("fn accept(value: Outer<Middle<Inner<i32>>>):\n    pass\n").unwrap();
+        assert_eq!(p.declarations.len(), 1);
+    }
+
+    #[test]
+    fn legacy_list_type_spellings_normalize_to_list_ast() {
+        let p = parse("fn square(a: [i32], b: {i32}, c: list<i32>):\n    pass\n").unwrap();
+        let Decl::Function(function) = &p.declarations[0] else {
+            panic!("expected a function declaration");
+        };
+        assert!(
+            function
+                .params
+                .iter()
+                .all(|parameter| matches!(parameter.type_, AstType::List { .. }))
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -259,6 +385,116 @@ fn test():\n\
     }
 
     #[test]
+    fn binary_precedence_orders_all_operator_groups() {
+        let expression = initializer("a + b * c ** d");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::Add);
+        let (op, _, right) = binary(right);
+        assert_eq!(op, BinaryOp::Mul);
+        let (op, _, _) = binary(right);
+        assert_eq!(op, BinaryOp::Pow);
+
+        let expression = initializer("a or b and c");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::Or);
+        assert_eq!(binary(right).0, BinaryOp::And);
+
+        let expression = initializer("a == b < c");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::Eq);
+        assert_eq!(binary(right).0, BinaryOp::Lt);
+
+        let expression = initializer("a | b ^ c & d << e + f * g");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::BitOr);
+        let (op, _, right) = binary(right);
+        assert_eq!(op, BinaryOp::BitXor);
+        let (op, _, right) = binary(right);
+        assert_eq!(op, BinaryOp::BitAnd);
+        let (op, _, right) = binary(right);
+        assert_eq!(op, BinaryOp::Shl);
+        let (op, _, right) = binary(right);
+        assert_eq!(op, BinaryOp::Add);
+        assert_eq!(binary(right).0, BinaryOp::Mul);
+
+        let expression = initializer("a + b as i32");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::Add);
+        assert_eq!(binary(right).0, BinaryOp::As);
+
+        let expression = initializer("a ?? b and c");
+        let (op, left, _) = binary(&expression);
+        assert_eq!(op, BinaryOp::And);
+        assert!(matches!(left, Expr::NullCoalesce { .. }));
+
+        let expression = initializer("a or b ? c : d");
+        let Expr::Ternary { cond, .. } = expression else {
+            panic!("expected ternary expression")
+        };
+        assert_eq!(binary(&cond).0, BinaryOp::Or);
+
+        let expression = initializer("a ? b : c ? d : e");
+        let Expr::Ternary { else_expr, .. } = expression else {
+            panic!("expected ternary expression")
+        };
+        assert!(matches!(else_expr.as_ref(), Expr::Ternary { .. }));
+
+        let expression = initializer("a ?? b ?? c");
+        let Expr::NullCoalesce { left, .. } = expression else {
+            panic!("expected null-coalescing expression")
+        };
+        assert!(matches!(left.as_ref(), Expr::NullCoalesce { .. }));
+
+        let expression = initializer("a..b or c");
+        let (op, left, _) = binary(&expression);
+        assert_eq!(op, BinaryOp::Or);
+        assert_eq!(binary(left).0, BinaryOp::Range);
+    }
+
+    #[test]
+    fn arithmetic_and_assignment_associativity_is_explicit() {
+        let expression = initializer("a - b - c");
+        let (op, left, _) = binary(&expression);
+        assert_eq!(op, BinaryOp::Sub);
+        assert_eq!(binary(left).0, BinaryOp::Sub);
+
+        let expression = initializer("a ** b ** c");
+        let (op, _, right) = binary(&expression);
+        assert_eq!(op, BinaryOp::Pow);
+        assert_eq!(binary(right).0, BinaryOp::Pow);
+
+        for (operator, expected) in [
+            ("=", BinaryOp::Assign),
+            ("+=", BinaryOp::AddAssign),
+            ("-=", BinaryOp::SubAssign),
+            ("*=", BinaryOp::MulAssign),
+            ("/=", BinaryOp::DivAssign),
+            ("%=", BinaryOp::RemAssign),
+            ("&=", BinaryOp::BitAndAssign),
+            ("|=", BinaryOp::BitOrAssign),
+            ("^=", BinaryOp::BitXorAssign),
+            ("<<=", BinaryOp::ShlAssign),
+            (">>=", BinaryOp::ShrAssign),
+        ] {
+            let expression = initializer(&format!("a {operator} b {operator} c"));
+            let (op, _, right) = binary(&expression);
+            assert_eq!(op, expected, "operator {operator}");
+            assert_eq!(binary(right).0, expected, "operator {operator}");
+        }
+
+        let expression = initializer("-a ** b");
+        let (op, left, _) = binary(&expression);
+        assert_eq!(op, BinaryOp::Pow);
+        assert!(matches!(
+            left,
+            Expr::Unary {
+                operator: UnaryOp::Neg,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn test_function_call() {
         let source = "\
 fn test():\n\
@@ -317,7 +553,7 @@ fn test():\n\
         let source = "fn f():\n    match 1:\n        1 | 2:\n            0\n";
         match parse(source) {
             Ok(p) => assert!(
-                p.declarations.len() >= 1,
+                !p.declarations.is_empty(),
                 "expected 1+ decls, got {}",
                 p.declarations.len()
             ),
@@ -330,7 +566,7 @@ fn test():\n\
         let source = "fn f():\n    result = match 1:\n        1 | 2:\n            0\n";
         match parse(source) {
             Ok(p) => assert!(
-                p.declarations.len() >= 1,
+                !p.declarations.is_empty(),
                 "expected 1+ decls, got {}",
                 p.declarations.len()
             ),
@@ -374,6 +610,32 @@ fn test():\n\
     fn test_error_unexpected_declaration() {
         let result = parse("if x:\n    y\n");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn string_interpolation_requires_a_closing_brace() {
+        let result = parse("fn main():\n    name = \"Byle\"\n    message = \"hello {name\"\n");
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .contains("unterminated string interpolation")
+        );
+    }
+
+    #[test]
+    fn unicode_char_literal_preserves_its_full_codepoint() {
+        let program = parse("letter = 'λ'\n").unwrap();
+        let Decl::Variable(letter) = &program.declarations[0] else {
+            panic!("expected top-level variable declaration");
+        };
+        assert!(matches!(
+            letter.value.as_ref(),
+            Expr::Literal {
+                value: Literal::Char(codepoint),
+                ..
+            } if *codepoint == 'λ' as i32
+        ));
     }
 
     // -----------------------------------------------------------------------

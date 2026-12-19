@@ -1,6 +1,60 @@
 use crate::mir::*;
 use byc_core::ast::*;
 
+fn option_heap_size(ty: &MirType) -> u64 {
+    match ty {
+        MirType::I1 | MirType::I8 | MirType::U8 | MirType::Bool => 1,
+        MirType::I16 | MirType::U16 => 2,
+        MirType::I32 | MirType::U32 | MirType::F32 | MirType::Char => 4,
+        MirType::I64 | MirType::U64 | MirType::F64 | MirType::Str | MirType::Ptr(_) => 8,
+        MirType::Array(element, count) => option_heap_size(element).saturating_mul(*count as u64),
+        MirType::Slice(_) => 16,
+        MirType::Struct(_, fields) if !fields.is_empty() => fields
+            .iter()
+            .fold(0_u64, |size, (_, field)| {
+                size.saturating_add(option_heap_size(field))
+                    .saturating_add(7)
+            })
+            .max(64),
+        _ => 64,
+    }
+}
+
+fn option_field_needs_drop(ty: &MirType) -> bool {
+    is_move_type(ty)
+        || matches!(ty, MirType::Struct(_, fields) if fields.iter().any(|(_, field)| option_field_needs_drop(field)))
+}
+
+fn zero_option_owned_fields(ctx: &mut LowerCtx, base: usize, ty: &MirType) {
+    let MirType::Struct(_, fields) = ty else {
+        return;
+    };
+    for (index, (_, field_type)) in fields.iter().enumerate() {
+        if !option_field_needs_drop(field_type) {
+            continue;
+        }
+        let field = ctx.alloc_local(
+            "_option_move_field",
+            MirType::Ptr(Box::new(field_type.clone())),
+        );
+        ctx.current_block.insts.push(MirInst::FieldPtr {
+            dest: field,
+            ptr: base,
+            field_index: index,
+            struct_type: Box::new(ty.clone()),
+        });
+        if matches!(field_type, MirType::Struct(_, _)) {
+            zero_option_owned_fields(ctx, field, field_type);
+        } else {
+            ctx.current_block.insts.push(MirInst::Store {
+                dest: field,
+                value: MirValue::Constant(MirConstant::Null),
+            });
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct LowerCtx {
     pub(crate) next_local: usize,
     pub(crate) locals: std::collections::HashMap<String, usize>,
@@ -11,18 +65,23 @@ pub struct LowerCtx {
     pub(crate) local_types: std::collections::HashMap<usize, MirType>,
     pub(crate) break_targets: Vec<String>,
     pub(crate) continue_targets: Vec<String>,
+    pub(crate) loop_defer_depths: Vec<usize>,
     pub(crate) struct_defs: std::collections::HashMap<String, Vec<(String, MirType)>>,
     pub(crate) tail_if_as_return: bool,
     pub(crate) match_result_local: Option<usize>,
     pub(crate) is_fallible: bool,
     pub(crate) return_type: MirType,
-    pub(crate) deferred_exprs: Vec<Box<Expr>>,
+    pub(crate) deferred_exprs: Vec<Expr>,
+    pub(crate) scoped_block_value: Option<usize>,
     pub(crate) break_flag_local: Option<usize>,
     pub(crate) if_result_alloca: Option<usize>,
     pub(crate) last_stmt_was_if: bool,
     /// Locals that are mutable borrow parameters (^&T) — reads/writes
     /// must go through a pointer (double-load / store-through-ptr).
     pub(crate) ref_param_locals: std::collections::HashSet<usize>,
+    pub(crate) super_parent: Option<String>,
+    /// Current class method; `new` initializes fields rather than replacing them.
+    pub(crate) current_method_name: Option<String>,
 }
 
 impl LowerCtx {
@@ -37,16 +96,20 @@ impl LowerCtx {
             local_types: std::collections::HashMap::new(),
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
+            loop_defer_depths: Vec::new(),
             struct_defs: std::collections::HashMap::new(),
             tail_if_as_return: false,
             match_result_local: None,
             is_fallible: false,
             return_type: MirType::Void,
             deferred_exprs: Vec::new(),
+            scoped_block_value: None,
             break_flag_local: None,
             if_result_alloca: None,
             last_stmt_was_if: false,
             ref_param_locals: std::collections::HashSet::new(),
+            super_parent: None,
+            current_method_name: None,
         }
     }
 
@@ -95,8 +158,8 @@ impl LowerCtx {
         if var_is_option && !val_is_option {
             return self.wrap_plain_as_option(val_local, val_type, var_type);
         }
-        let var_is_result = matches!(&var_type, MirType::Struct(n, _) if n == "Result");
-        let val_is_result = matches!(&val_type, MirType::Struct(n, _) if n == "Result");
+        let var_is_result = matches!(&var_type, MirType::Struct(n, _) if n.starts_with("Result"));
+        let val_is_result = matches!(&val_type, MirType::Struct(n, _) if n.starts_with("Result"));
         if var_is_result && !val_is_result {
             return self.wrap_plain_as_result(val_local, val_type, var_type);
         }
@@ -135,7 +198,24 @@ impl LowerCtx {
             field_index: 1,
             struct_type: Box::new(var_type.clone()),
         });
-        let widened = if val_type != MirType::I64 {
+        let widened = if let MirType::Struct(_, _) = &val_type {
+            let heap = self.alloc_local("_option_heap", MirType::I64);
+            self.current_block.insts.push(MirInst::Call {
+                dest: Some(heap),
+                name: "by_alloc".to_string(),
+                args: vec![MirValue::Constant(MirConstant::I64(
+                    option_heap_size(&val_type).min(i64::MAX as u64) as i64,
+                ))],
+            });
+            self.current_block.insts.push(MirInst::Memcpy {
+                dest_ptr_local: heap,
+                src_alloca_local: val_local,
+                struct_type: Box::new(val_type.clone()),
+            });
+            let owner = super::expr::aggregate_storage_source(self, val_local);
+            zero_option_owned_fields(self, owner, &val_type);
+            MirValue::Local(heap)
+        } else if val_type != MirType::I64 {
             let cast = self.alloc_local("_wpv", MirType::I64);
             self.current_block.insts.push(MirInst::Cast {
                 dest: cast,
@@ -201,7 +281,7 @@ impl LowerCtx {
         if self.is_fallible {
             if let MirValue::Local(id) = &value
                 && let Some(MirType::Struct(name, _)) = self.local_types.get(id)
-                && name == "Result"
+                && name.starts_with("Result")
             {
                 self.finish_block(MirTerminator::Return(value));
                 return;
@@ -261,6 +341,15 @@ impl LowerCtx {
                     && n.starts_with("Option__")
                 {
                     self.finish_block(MirTerminator::Return(value));
+                    return;
+                }
+                if let MirValue::Local(id) = &value
+                    && let Some(MirType::Struct(_, _)) = self.local_types.get(id)
+                {
+                    let value_type = self.local_types[id].clone();
+                    let wrapped =
+                        self.wrap_plain_as_option(*id, value_type, self.return_type.clone());
+                    self.finish_block(MirTerminator::Return(wrapped));
                     return;
                 }
                 // Wrap plain value: disc = 1 (Some), payload widened to I64.

@@ -1,0 +1,70 @@
+class Parent:
+    first: i32
+    second: i32
+    third: i32
+
+    Parent(first: i32, second: i32 = first + 2, third: i32 = second + 3):
+        this.first = first
+        this.second = second
+        this.third = third
+
+class Child :: Parent:
+    Child(value: i32):
+        super(value)
+
+class ParentWithBehavior:
+    first: i32
+    second: i32
+    third: i32
+
+    ParentWithBehavior(first: i32, second: i32 = first + 2, third: i32 = second + 3):
+        this.first = first
+        this.second = second
+        this.third = third
+        print("parent behavior ran")
+
+class ChildWithBehavior :: ParentWithBehavior:
+    ChildWithBehavior(value: i32):
+        super(value)
+
+class Calculator:
+    offset: i32 = 3
+
+    fn total(first: i32, second: i32 = first + 2, third: i32 = second + this.offset) i32:
+        return first + second + third + this.offset
+
+class StaticCalculator:
+    static fn total(first: i32, second: i32 = first + 2) i32:
+        return first + second
+
+class ParentMethod:
+    fn total(first: i32, second: i32 = first + 2) i32:
+        return first + second
+
+class ChildMethod :: ParentMethod:
+    fn via_parent(first: i32) i32:
+        return super.total(first)
+
+fn total(first: i32, second: i32 = first + 2, third: i32 = second + 3) i32:
+    return first + second + third
+
+fn main():
+    first = 100
+    calculator = Calculator()
+    if total(4) == 19 and total(4, 9) == 25 and calculator.total(4) == 22 and StaticCalculator.total(4) == 10:
+        child_method = ChildMethod()
+        if child_method.via_parent(4) == 10:
+            print("PASS: static and super method defaults are evaluated")
+        else:
+            print("FAIL: super method default was not evaluated")
+        child = Child(4)
+        if child.first == 4 and child.second == 6 and child.third == 9:
+            other = ChildWithBehavior(4)
+            if other.first == 4 and other.second == 6 and other.third == 9:
+                print("PASS: defaults evaluate with earlier parameter values")
+            else:
+                print("FAIL: behavioral parent constructor lost default parameters")
+        else:
+            print("FAIL: parent constructor defaults lost earlier parameters")
+    else:
+        print("FAIL: function defaults lost earlier parameters")

@@ -6,7 +6,7 @@
 |---------|-------------|
 | `by build <file>` | Compile to native binary |
 | `by run <file>` | Compile and execute |
-| `by check <file>` | Type-check only |
+| `by check <file>` | Parse, type-check and validate MIR ownership without code generation or linking |
 | `by parse <file>` | Parse and dump AST |
 | `by mir <file>` | Dump MIR |
 | `by fmt [file]` | Format source code |

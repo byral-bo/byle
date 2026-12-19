@@ -1,0 +1,16 @@
+class User:
+    age: i32
+
+class TypedBox<T: Copy>:
+    value: T
+    enabled: bool
+
+    TypedBox(value: T, enabled: bool):
+        this.value = value
+        this.enabled = enabled
+
+fn main():
+    user = User("not an integer")
+    box = TypedBox(7, "not a boolean")
+    print(user.age.to_str())
+    print(box.enabled)

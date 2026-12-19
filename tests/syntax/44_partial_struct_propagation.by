@@ -1,0 +1,30 @@
+struct Message:
+    body: str
+    code: i32
+
+fn lookup_code(fail: bool) i32!:
+    if fail:
+        return error("lookup failed")
+    return ok(204)
+
+fn build_message(fail: bool, source: &str) Message!:
+    message = Message {
+        body: source.clone(),
+        code: lookup_code(fail)!
+    }
+    return ok(message)
+
+fn main():
+    match build_message(true, "partial"):
+        ok(_):
+            print("FAIL: field propagation error became success")
+        error(message):
+            if message != "lookup failed":
+                print("FAIL: field propagation changed the error payload")
+
+    match build_message(false, "complete"):
+        ok(message):
+            if message.body != "complete" or message.code != 204:
+                print("FAIL: completed struct literal fields changed")
+        error(_):
+            print("FAIL: completed struct literal became an error")

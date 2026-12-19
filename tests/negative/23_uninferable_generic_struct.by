@@ -1,0 +1,5 @@
+struct Phantom<T>:
+    id: i32
+
+fn main():
+    phantom = Phantom { id: 7 }

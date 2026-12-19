@@ -1,41 +1,38 @@
-# Keywords
+# Palabras reservadas
 
-> Reserved words in Byle. Cannot be used as identifiers.
+Esta lista describe palabras reconocidas por el lexer actual. La reserva léxica
+no implica que una construcción esté completamente implementada en análisis
+semántico o backend.
 
+```text
+fn class final abstract abs struct enum contract
+if elif else while for in loop match
+return break continue defer guard unsafe
+async await const static
+true false none null
+ok error
+use import from as is super
+get set
+and or not
 ```
-fn class final abstract enum
-contract type if elif else
-while for in match return
-break continue defer guard unsafe
-async await static true false
-none error ok and or
-not is as this import
-from
-```
 
-## Notes
+`none` representa ausencia opcional y `null` un puntero nulo; no son
+intercambiables. `super.method()` despacha al método del padre inmediato.
 
-| Keyword | Usage |
-|---------|-------|
-| `none` | Null value for `T?` |
-| `error` | Return error in `T!` |
-| `ok` | Return success in `T!` |
-| `this` | Current object reference (in methods) |
-| `is` | Type check (`x is Type`) |
-| `as` | Explicit cast (`x as T`) |
-| `static` | Static method (`static fn name`) |
+Los nombres de tipos como `i32`, `str`, `bool`, `ptr` y `bytes` son
+identificadores, no keywords especiales del lexer.
 
-## Non-keywords
+## No son palabras reservadas
 
-| Word | Reaare |
-|------|--------|
-| `` | Dois not exist. Python-style: `_name` = protected, `__name` = private |
-| `let` / `var` | Do not exist. Use `name = value` |
-| `mut` | Dois not exist. Use `^T` for mutable |
-| `const` | Dois not exist. Use `NAME := value` for constants |
-| `self` | Dois not exist. Use `this.field` for fields |
+`let`, `var` y `mut` no son palabras reservadas ni formas de declaración
+admitidas. Las variables se escriben `name = value` y la mutabilidad se indica
+con `^T`. `public`, `private` y `protected` no son modificadores: la
+convención actual usa prefijos `_` y `__`, cuyo enforcement está incompleto.
+`self` puede aparecer como identificador, pero la convención documentada es
+`this`.
 
-## See also
+## Nota sobre `const`
 
-- `identifiers.md` — Identifier rules
-- `tokens.md` — All token categories
+`const` se reconoce para funciones constantes en los puntos soportados por el
+parser. Para declarar una constante ordinaria se usa `NAME := value`; no usar
+`const NAME = value` como sintaxis de variable.

@@ -1,7 +1,8 @@
 use super::*;
 
 fn is_ref_param(p: &Parameter) -> bool {
-    p.mode == ParamMode::MutableBorrow || matches!(&p.type_, AstType::Mutable { .. })
+    p.mode == ParamMode::MutableBorrow
+        || matches!(&p.type_, AstType::Borrow { .. } | AstType::Mutable { .. })
 }
 
 /// User structs/classes/enums are passed by POINTER by the backend ABI, so the
@@ -9,10 +10,221 @@ fn is_ref_param(p: &Parameter) -> bool {
 /// binding them by value type-puns the pointer bits as the struct value.
 /// Option/Result keep by-value semantics (payload conventions).
 fn is_ptr_struct_param(base: &MirType) -> bool {
-    matches!(base, MirType::Struct(n, _) if !n.starts_with("Option__") && n != "Result")
+    matches!(base, MirType::Struct(n, _) if !n.starts_with("Option__") && !n.starts_with("Result"))
+}
+
+fn positional_constructor_fields(constructor: &FunctionDecl) -> Option<Vec<String>> {
+    if constructor.body.as_ref()?.statements.len() != constructor.params.len() {
+        return None;
+    }
+    constructor
+        .body
+        .as_ref()?
+        .statements
+        .iter()
+        .zip(&constructor.params)
+        .map(|(statement, parameter)| {
+            let Stmt::Expression(Expr::Assignment {
+                target,
+                value,
+                operator: None,
+                ..
+            }) = statement
+            else {
+                return None;
+            };
+            let Expr::PropertyAccess {
+                object, property, ..
+            } = target.as_ref()
+            else {
+                return None;
+            };
+            let Expr::Identifier { name: receiver, .. } = object.as_ref() else {
+                return None;
+            };
+            let Expr::Identifier { name: source, .. } = value.as_ref() else {
+                return None;
+            };
+            (receiver == "this" && source == &parameter.name).then(|| property.clone())
+        })
+        .collect()
 }
 
 impl super::Lowerer {
+    pub(crate) fn lower_parent_initializer(
+        &self,
+        mut ctx: LowerCtx,
+        class_name: &str,
+        body: &Block,
+    ) -> LowerCtx {
+        let Some(parent_name) = self
+            .class_parent_map
+            .borrow()
+            .get(class_name)
+            .cloned()
+            .flatten()
+        else {
+            return ctx;
+        };
+        let constructor = self
+            .function_decls
+            .borrow()
+            .get(&format!("{parent_name}::__byle_ctor"))
+            .cloned();
+        let Some(constructor) = constructor else {
+            return ctx;
+        };
+        let explicit_super_args = body.statements.iter().find_map(|statement| {
+            let Stmt::Expression(Expr::FunctionCall {
+                target, arguments, ..
+            }) = statement
+            else {
+                return None;
+            };
+            matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__")
+                .then_some(arguments.as_slice())
+        });
+        if explicit_super_args.is_none()
+            && constructor
+                .params
+                .iter()
+                .any(|parameter| parameter.default.is_none())
+        {
+            // The semantic checker reports a missing required super call.
+            return ctx;
+        }
+
+        // A positional field-copy parent constructor has no behavior beyond
+        // assigning its parameters. Lower those assignments directly into the
+        // child storage so owned values transfer into their final fields once.
+        if let Some(fields) = positional_constructor_fields(&constructor) {
+            let supplied = explicit_super_args.unwrap_or(&[]);
+            let mut values = Vec::with_capacity(constructor.params.len());
+            for (index, parameter) in constructor.params.iter().enumerate() {
+                let value = if let Some(argument) = supplied.get(index) {
+                    ctx = self.lower_expr(ctx, argument);
+                    ctx.next_local - 1
+                } else if let Some(default) = &parameter.default {
+                    let mut saved_bindings = Vec::new();
+                    for (prior, value) in constructor.params[..index].iter().zip(&values) {
+                        let MirValue::Local(local) = value else {
+                            continue;
+                        };
+                        let previous = ctx.locals.insert(prior.name.clone(), *local);
+                        saved_bindings.push((prior.name.clone(), previous));
+                    }
+                    ctx = self.lower_expr(ctx, default);
+                    let value = ctx.next_local - 1;
+                    for (name, previous) in saved_bindings.into_iter().rev() {
+                        if let Some(local) = previous {
+                            ctx.locals.insert(name, local);
+                        } else {
+                            ctx.locals.remove(&name);
+                        }
+                    }
+                    value
+                } else {
+                    return ctx;
+                };
+                values.push(MirValue::Local(value));
+            }
+
+            let mut saved_bindings = Vec::new();
+            for (parameter, value) in constructor.params.iter().zip(&values) {
+                let MirValue::Local(local) = value else {
+                    continue;
+                };
+                let previous = ctx.locals.insert(parameter.name.clone(), *local);
+                saved_bindings.push((parameter.name.clone(), previous));
+            }
+            for (field, parameter) in fields.into_iter().zip(&constructor.params) {
+                let statement = Stmt::Expression(Expr::Assignment {
+                    target: Box::new(Expr::PropertyAccess {
+                        object: Box::new(Expr::Identifier {
+                            name: "this".into(),
+                            span: constructor.span,
+                        }),
+                        property: field,
+                        span: constructor.span,
+                    }),
+                    operator: None,
+                    value: Box::new(Expr::Identifier {
+                        name: parameter.name.clone(),
+                        span: constructor.span,
+                    }),
+                    span: constructor.span,
+                });
+                ctx = self.lower_stmt(ctx, &statement);
+            }
+            for (name, previous) in saved_bindings.into_iter().rev() {
+                if let Some(local) = previous {
+                    ctx.locals.insert(name, local);
+                } else {
+                    ctx.locals.remove(&name);
+                }
+            }
+            return ctx;
+        }
+
+        let Some(&this_local) = ctx.locals.get("this") else {
+            return ctx;
+        };
+        let this_type = ctx
+            .local_types
+            .get(&this_local)
+            .cloned()
+            .unwrap_or(MirType::I8);
+        let this_arg = if matches!(this_type, MirType::Ptr(_)) {
+            this_local
+        } else {
+            let pointer =
+                ctx.alloc_local("_parent_this", MirType::Ptr(Box::new(this_type.clone())));
+            ctx.current_block.insts.push(MirInst::AddressOf {
+                dest: pointer,
+                local_id: this_local,
+            });
+            pointer
+        };
+        let supplied = explicit_super_args.unwrap_or(&[]);
+        let mut args = Vec::with_capacity(constructor.params.len());
+        for argument in supplied {
+            ctx = self.lower_expr(ctx, argument);
+            args.push(MirValue::Local(ctx.next_local - 1));
+        }
+        for (index, parameter) in constructor.params.iter().enumerate().skip(args.len()) {
+            let Some(default) = &parameter.default else {
+                return ctx;
+            };
+            let mut saved_bindings = Vec::new();
+            for (prior, value) in constructor.params[..index].iter().zip(&args) {
+                let MirValue::Local(local) = value else {
+                    continue;
+                };
+                let previous = ctx.locals.insert(prior.name.clone(), *local);
+                saved_bindings.push((prior.name.clone(), previous));
+            }
+            ctx = self.lower_expr(ctx, default);
+            args.push(MirValue::Local(ctx.next_local - 1));
+            for (name, previous) in saved_bindings.into_iter().rev() {
+                if let Some(local) = previous {
+                    ctx.locals.insert(name, local);
+                } else {
+                    ctx.locals.remove(&name);
+                }
+            }
+        }
+        ctx.current_block.insts.push(MirInst::Call {
+            dest: None,
+            name: format!("{parent_name}::__byle_init"),
+            args: {
+                let mut parent_args = vec![MirValue::Local(this_arg)];
+                parent_args.extend(args);
+                parent_args
+            },
+        });
+        ctx
+    }
+
     pub(crate) fn collect_class_fields(
         c: &ClassDecl,
         program: &Program,
@@ -24,10 +236,15 @@ impl super::Lowerer {
                 fields.extend(parent_fields.clone());
             } else {
                 for decl in &program.declarations {
-                    if let Decl::Class(pc) = decl
-                        && &pc.name == parent_name
-                    {
-                        fields.extend(Self::collect_class_fields(pc, program, struct_defs));
+                    let parent_class = match decl {
+                        Decl::Class(parent) if &parent.name == parent_name => Some(parent.clone()),
+                        Decl::AbstractClass(parent) if &parent.name == parent_name => {
+                            Some(super::abstract_class_as_class(parent))
+                        }
+                        _ => None,
+                    };
+                    if let Some(parent) = parent_class {
+                        fields.extend(Self::collect_class_fields(&parent, program, struct_defs));
                         break;
                     }
                 }
@@ -35,7 +252,12 @@ impl super::Lowerer {
         }
         for m in &c.members {
             if let ClassMember::Field(f) = m {
-                fields.push((f.name.clone(), ast_type_to_mir(&f.type_, Some(struct_defs))));
+                let lowered = (f.name.clone(), ast_type_to_mir(&f.type_, Some(struct_defs)));
+                if let Some(inherited) = fields.iter_mut().find(|(name, _)| name == &f.name) {
+                    *inherited = lowered;
+                } else {
+                    fields.push(lowered);
+                }
             }
         }
         fields
@@ -81,17 +303,22 @@ impl super::Lowerer {
             .collect();
         let param_count = real_params.len();
 
+        // The semantic checker rejects this case. Keep the lowerer defensive:
+        // the runtime ABI accepts one i64 argument, so emitting a wrapper here
+        // would silently discard every async argument after the first.
+        if param_count > 1 {
+            return None;
+        }
+
         // === 1. Generate the async body function ===
         let mut body_func = MirFunction::new(&body_fn_name);
-        body_func.params = vec![MirType::I64]; // receives args_ptr as i64
+        body_func.params = vec![MirType::I64]; // receives the single argument as i64
         body_func.return_type = MirType::I64;
 
         let mut cctx = LowerCtx::new();
         cctx.struct_defs = struct_defs.clone();
 
-        if param_count == 0 {
-            // No params — ignore the arg
-        } else if param_count == 1 {
+        if param_count == 1 {
             // Single param: pass value directly as i64
             let ptype = ast_type_to_mir(&real_params[0].type_, Some(&struct_defs));
             let raw_val = cctx.alloc_local("_arg0", ptype.clone());
@@ -114,7 +341,11 @@ impl super::Lowerer {
 
         // Lower the body statements
         let last_is_tail = match body.statements.last() {
-            Some(Stmt::Expression(e)) => !matches!(e, Expr::Assignment { .. }),
+            Some(Stmt::Expression(e)) => {
+                !matches!(e, Expr::Assignment { .. })
+                    && !matches!(e, Expr::FunctionCall { target, .. }
+                        if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__"))
+            }
             _ => false,
         };
         let stmt_count = body.statements.len();
@@ -183,44 +414,34 @@ impl super::Lowerer {
         }
 
         let dest = ctx.alloc_local("_async_h", MirType::I64);
-        if param_count <= 1 {
-            // Single param or no param: pass value directly (or 0)
-            let arg_val = if param_count == 1 {
-                let pname = &real_params[0].name;
-                if let Some(&local) = ctx.locals.get(pname) {
-                    let ptype = ast_type_to_mir(&real_params[0].type_, Some(&ctx.struct_defs));
-                    if ptype != MirType::I64 {
-                        let widened = ctx.alloc_local("_pw", MirType::I64);
-                        ctx.current_block.insts.push(MirInst::Cast {
-                            dest: widened,
-                            value: MirValue::Local(local),
-                            to_type: MirType::I64,
-                        });
-                        MirValue::Local(widened)
-                    } else {
-                        MirValue::Local(local)
-                    }
+        // Zero-argument functions pass the ABI's sentinel value; a single
+        // argument is widened to the runtime's i64 callback ABI.
+        let arg_val = if param_count == 1 {
+            let pname = &real_params[0].name;
+            if let Some(&local) = ctx.locals.get(pname) {
+                let ptype = ast_type_to_mir(&real_params[0].type_, Some(&ctx.struct_defs));
+                if ptype != MirType::I64 {
+                    let widened = ctx.alloc_local("_pw", MirType::I64);
+                    ctx.current_block.insts.push(MirInst::Cast {
+                        dest: widened,
+                        value: MirValue::Local(local),
+                        to_type: MirType::I64,
+                    });
+                    MirValue::Local(widened)
                 } else {
-                    MirValue::Constant(MirConstant::I64(0))
+                    MirValue::Local(local)
                 }
             } else {
                 MirValue::Constant(MirConstant::I64(0))
-            };
-            ctx.current_block.insts.push(MirInst::AsyncSpawn {
-                dest,
-                function_name: body_fn_name,
-                arg: arg_val,
-            });
+            }
         } else {
-            // Multiple params: pack into heap-allocated array
-            // which is TODO for multi-param case
-            // For now just pass 0 (params will be lost)
-            ctx.current_block.insts.push(MirInst::AsyncSpawn {
-                dest,
-                function_name: body_fn_name,
-                arg: MirValue::Constant(MirConstant::I64(0)),
-            });
-        }
+            MirValue::Constant(MirConstant::I64(0))
+        };
+        ctx.current_block.insts.push(MirInst::AsyncSpawn {
+            dest,
+            function_name: body_fn_name,
+            arg: arg_val,
+        });
         ctx.emit_return(MirValue::Local(dest));
         wrapper.local_count = ctx.next_local;
         wrapper.basic_blocks = ctx.blocks;
@@ -309,7 +530,11 @@ impl super::Lowerer {
 
         // Lower body statements
         let last_is_tail = match body.statements.last() {
-            Some(Stmt::Expression(e)) => !matches!(e, Expr::Assignment { .. }),
+            Some(Stmt::Expression(e)) => {
+                !matches!(e, Expr::Assignment { .. })
+                    && !matches!(e, Expr::FunctionCall { target, .. }
+                        if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__"))
+            }
             _ => false,
         };
         let last_is_if_tail = matches!(body.statements.last(), Some(Stmt::If(_)));
@@ -508,6 +733,77 @@ impl super::Lowerer {
         }
     }
 
+    /// Specialize and lower a generic class constructor for one concrete class
+    /// instantiation. The constructor owns the temporary `this` allocation and
+    /// returns the completed aggregate, matching the regular constructor ABI.
+    pub(crate) fn lower_generic_class_constructor(
+        &self,
+        constructor: &Constructor,
+        concrete_name: &str,
+        type_subst: &std::collections::HashMap<String, MirType>,
+    ) -> Option<MirFunction> {
+        let template = FunctionDecl {
+            name: "__generic_constructor_template".into(),
+            type_params: Vec::new(),
+            params: constructor.params.clone(),
+            return_type: None,
+            is_async: false,
+            is_const: false,
+            is_static: false,
+            is_abstract: false,
+            is_extern: false,
+            is_test: false,
+            is_bench: false,
+            visibility: Visibility::Public,
+            body: Some(constructor.body.clone()),
+            span: constructor.span,
+        };
+        let specialized = clone_and_specialize_function(&template, type_subst);
+        let struct_defs = self.struct_defs.borrow().clone();
+        let concrete_fields = struct_defs.get(concrete_name)?.clone();
+        let this_type = MirType::Struct(concrete_name.to_owned(), concrete_fields);
+        let mut function = MirFunction::new(format!("{concrete_name}::__byle_ctor"));
+        function.params = specialized
+            .params
+            .iter()
+            .map(|param| ast_type_to_mir(&param.type_, Some(&struct_defs)))
+            .collect();
+        function.param_modes = specialized.params.iter().map(|param| param.mode).collect();
+        function.return_type = this_type.clone();
+
+        let mut ctx = LowerCtx::new();
+        ctx.struct_defs = struct_defs;
+        ctx.current_method_name = Some("__byle_ctor".into());
+        let this_local = ctx.alloc_local("this", this_type.clone());
+        ctx.locals.insert("this".into(), this_local);
+        ctx.locals.insert("self".into(), this_local);
+        for (index, param) in specialized.params.iter().enumerate() {
+            let local_type = ast_type_to_mir(&param.type_, Some(&ctx.struct_defs));
+            let local = ctx.alloc_local(&param.name, local_type);
+            ctx.current_block.insts.push(MirInst::Store {
+                dest: local,
+                value: MirValue::Param(index),
+            });
+            ctx.locals.insert(param.name.clone(), local);
+        }
+
+        let body = specialized.body.as_ref()?;
+        for statement in &body.statements {
+            ctx = self.lower_stmt(ctx, statement);
+        }
+        if ctx.current_block.terminator == MirTerminator::Unreachable {
+            let result = ctx.alloc_local("_ctor_result", this_type);
+            ctx.current_block.insts.push(MirInst::Load {
+                dest: result,
+                src: this_local,
+            });
+            ctx.emit_return(MirValue::Local(result));
+        }
+        function.local_count = ctx.next_local;
+        function.basic_blocks = ctx.blocks;
+        Some(function)
+    }
+
     /// Lower a class method. Like `lower_function`, but the method's MIR
     /// signature prepends an implicit `this` parameter of type
     /// `MirType::Struct(class_name, fields)` so the body can reference `this`
@@ -524,6 +820,13 @@ impl super::Lowerer {
         // Static methods don't get a `this` parameter; instance methods do.
         let mut ctx = LowerCtx::new();
         ctx.struct_defs = struct_defs.clone();
+        ctx.current_method_name = Some(m.name.clone());
+        ctx.super_parent = self
+            .class_parent_map
+            .borrow()
+            .get(class_name)
+            .cloned()
+            .flatten();
         if is_static {
             // Static method: no `this`, just explicit params
             let mut params: Vec<MirType> = Vec::new();
@@ -634,9 +937,17 @@ impl super::Lowerer {
             }
         }
 
+        if m.name == "__byle_init" {
+            ctx = self.lower_parent_initializer(ctx, class_name, body);
+        }
+
         // Lower body statements
         let last_is_tail = match body.statements.last() {
-            Some(Stmt::Expression(e)) => !matches!(e, Expr::Assignment { .. }),
+            Some(Stmt::Expression(e)) => {
+                !matches!(e, Expr::Assignment { .. })
+                    && !matches!(e, Expr::FunctionCall { target, .. }
+                        if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__"))
+            }
             _ => false,
         };
         let last_is_if_tail = matches!(body.statements.last(), Some(Stmt::If(_)));
@@ -649,6 +960,15 @@ impl super::Lowerer {
             None
         };
         for (i, stmt) in body.statements.iter().enumerate() {
+            if m.name == "__byle_init"
+                && matches!(
+                    stmt,
+                    Stmt::Expression(Expr::FunctionCall { target, .. })
+                        if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__")
+                )
+            {
+                continue;
+            }
             // Only the TAIL match produces the function result — mid-function
             // statement matches must not write into (or fall through into)
             // the tail match's result local.

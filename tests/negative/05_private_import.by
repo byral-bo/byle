@@ -1,0 +1,4 @@
+from tests.fixtures.visibility import __private_answer
+
+fn main():
+    pass

@@ -1,0 +1,13 @@
+fn return_owned(^value: str) str:
+    return value
+
+fn relay_owned(^value: str) str:
+    return return_owned(value)
+
+fn main():
+    original = "ownership survives the return".clone()
+    returned = relay_owned(original)
+    if returned == "ownership survives the return":
+        print("PASS: returned moved parameter remains valid")
+    else:
+        print("FAIL: returned moved parameter was corrupted")

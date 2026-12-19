@@ -11,6 +11,12 @@ use byc_mir::ssa::{SsaFunction, SsaInst, SsaValueId};
 
 impl<'ctx> Codegen<'ctx> {
     pub fn compile(&mut self, mir_module: &MirModule) -> Result<(), String> {
+        self.enum_defs = mir_module
+            .enum_defs
+            .iter()
+            .cloned()
+            .map(|definition| (definition.name.clone(), definition))
+            .collect();
         self.init_tbaa();
         self.declare_runtime_externs();
         for func in &mir_module.functions {
@@ -30,6 +36,12 @@ impl<'ctx> Codegen<'ctx> {
     // ===================================================================
 
     pub fn compile_with_ssa(&mut self, mir_module: &MirModule) -> Result<(), String> {
+        self.enum_defs = mir_module
+            .enum_defs
+            .iter()
+            .cloned()
+            .map(|definition| (definition.name.clone(), definition))
+            .collect();
         self.init_tbaa();
         let result = byc_mir::ssa::convert_module(mir_module);
         let ssa_fns = result.ssa_functions;
@@ -64,7 +76,6 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     pub(crate) fn declare_ssa_function(&mut self, func: &SsaFunction) -> Result<(), String> {
-        let ret_type = self.llvm_type(&func.return_type);
         let ptr_ty = self.context.ptr_type(Default::default());
         let param_types: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = func
             .params
@@ -81,15 +92,15 @@ impl<'ctx> Codegen<'ctx> {
         let fn_name = if self.is_freestanding {
             &func.name
         } else if func.name == "main"
-            && func.params.len() == 1
-            && matches!(&func.params[0], MirType::List(_))
+            && (func.return_type == MirType::Void
+                || (func.params.len() == 1 && matches!(&func.params[0], MirType::List(_))))
         {
             self.needs_main_wrapper = true;
             "byle_main"
         } else {
             &func.name
         };
-        let fn_type = ret_type.fn_type(&param_types, false);
+        let fn_type = self.llvm_function_type(&func.return_type, &param_types, false);
         // If function was already declared (e.g. from prelude extern fn),
         // reuse the existing declaration so the body fills it in.
         // This allows Byle runtime code to define prelude-declared extern fns.
@@ -98,31 +109,13 @@ impl<'ctx> Codegen<'ctx> {
         } else {
             self.module.add_function(fn_name, fn_type, None)
         };
-        // Parameter attributes: noundef on all, noalias on pointer types
+        // Keep this consistent with the non-SSA backend: MIR does not carry
+        // enough borrow-mode information to prove pointer parameters disjoint.
         let noundef_kind = Attribute::get_named_enum_kind_id("noundef");
-        let noalias_kind = Attribute::get_named_enum_kind_id("noalias");
-        for (i, ptype) in func.params.iter().enumerate() {
+        for i in 0..func.params.len() {
             let idx = i as u32;
             if noundef_kind > 0 {
                 let attr = self.context.create_enum_attribute(noundef_kind, 0);
-                fn_value.add_attribute(AttributeLoc::Param(idx), attr);
-            }
-            if noalias_kind > 0
-                && matches!(
-                    ptype,
-                    MirType::Struct(_, _)
-                        | MirType::Slice(_)
-                        | MirType::Str
-                        | MirType::List(_)
-                        | MirType::Dict(_, _)
-                        | MirType::Set(_)
-                        | MirType::Queue(_)
-                        | MirType::Stack(_)
-                        | MirType::Ptr(_)
-                        | MirType::Box(_)
-                )
-            {
-                let attr = self.context.create_enum_attribute(noalias_kind, 0);
                 fn_value.add_attribute(AttributeLoc::Param(idx), attr);
             }
         }
@@ -141,8 +134,8 @@ impl<'ctx> Codegen<'ctx> {
         let fn_name = if self.is_freestanding {
             &func.name
         } else if func.name == "main"
-            && func.params.len() == 1
-            && matches!(&func.params[0], MirType::List(_))
+            && (func.return_type == MirType::Void
+                || (func.params.len() == 1 && matches!(&func.params[0], MirType::List(_))))
         {
             "byle_main"
         } else {
@@ -430,7 +423,13 @@ impl<'ctx> Codegen<'ctx> {
                                 if let Some(ptr) = self.alloca_map.get(*dest).and_then(|p| *p) {
                                     let val = if let Some(dest_type) = self.alloca_types.get(dest) {
                                         if val.get_type() != *dest_type {
-                                            self.ssa_cast(val, dest_type).unwrap_or(val)
+                                            self.ssa_cast(
+                                                val,
+                                                dest_type,
+                                                func.values.get(*value).map(|v| &v.type_),
+                                                None,
+                                            )
+                                            .unwrap_or(val)
                                         } else {
                                             val
                                         }
@@ -463,20 +462,43 @@ impl<'ctx> Codegen<'ctx> {
                                     let ft = self.field_ptr_types.get(src).cloned();
                                     let lt = ft
                                         .or_else(|| {
-                                            let t = func.values.get(*dest).map(|sv| {
-                                                eprintln!(
-                                                    "DBG Load fallback: dest={} sv_type={}",
-                                                    dest, sv.type_
-                                                );
-                                                self.llvm_type(&sv.type_)
-                                            });
-                                            if t.is_some() {
-                                                eprintln!("DBG Load fallback FOUND");
-                                            }
-                                            t
+                                            func.values
+                                                .get(*dest)
+                                                .map(|sv| self.llvm_type(&sv.type_))
                                         })
                                         .or_else(|| self.alloca_types.get(src).copied())
                                         .unwrap_or(self.context.i64_type().as_basic_type_enum());
+                                    // Preserve the address when loading an aggregate field.
+                                    // A subsequent FieldPtr must project from the field's
+                                    // storage, not from an SSA struct value with no alloca.
+                                    if matches!(lt, BasicTypeEnum::StructType(_))
+                                        && let Some(mir_dest) =
+                                            func.block_local_map.get(bi).and_then(|locals| {
+                                                locals.iter().find_map(|(local, value)| {
+                                                    (*value == *dest).then_some(*local)
+                                                })
+                                            })
+                                    {
+                                        while self.field_ptr_allocas.len() <= mir_dest {
+                                            self.field_ptr_allocas.push(None);
+                                        }
+                                        let aggregate_ptr_slot =
+                                            if let Some(slot) = self.field_ptr_allocas[mir_dest] {
+                                                slot
+                                            } else {
+                                                let slot = self
+                                                    .builder
+                                                    .build_alloca(ptr_ty, "_ssa_aggregate_field")
+                                                    .map_err(|e| {
+                                                        format!("aggregate field slot: {e}")
+                                                    })?;
+                                                self.field_ptr_allocas[mir_dest] = Some(slot);
+                                                slot
+                                            };
+                                        self.builder
+                                            .build_store(aggregate_ptr_slot, gep)
+                                            .map_err(|e| format!("aggregate field address: {e}"))?;
+                                    }
                                     Some(
                                         self.builder
                                             .build_load(lt, gep.into_pointer_value(), "")
@@ -733,7 +755,33 @@ impl<'ctx> Codegen<'ctx> {
                         } => {
                             let val = ssa_read!(*value);
                             let target = self.llvm_type(to_type);
-                            let result = self.ssa_cast(val, &target)?;
+                            let result = if matches!(to_type, MirType::Struct(_, _))
+                                && let BasicValueEnum::IntValue(handle) = val
+                                && let BasicTypeEnum::StructType(_) = target
+                            {
+                                if handle.get_zero_extended_constant() == Some(0) {
+                                    // Optional absence is encoded as the all-zero
+                                    // aggregate; it is not a pointer to load from.
+                                    target.const_zero().as_basic_value_enum()
+                                } else {
+                                    // List access returns aggregate addresses as i64
+                                    // handles; materialize the pointed struct.
+                                    let aggregate_ptr = self
+                                        .builder
+                                        .build_int_to_ptr(handle, ptr_ty, "_ssa_list_aggregate_ptr")
+                                        .map_err(|e| format!("list aggregate pointer: {e}"))?;
+                                    self.builder
+                                        .build_load(target, aggregate_ptr, "_ssa_list_aggregate")
+                                        .map_err(|e| format!("list aggregate load: {e}"))?
+                                }
+                            } else {
+                                self.ssa_cast(
+                                    val,
+                                    &target,
+                                    func.values.get(*value).map(|v| &v.type_),
+                                    Some(to_type),
+                                )?
+                            };
                             block_vals[bi].insert(*dest, result);
                         }
                         SsaInst::FnAddr { dest, name } => {
@@ -764,13 +812,12 @@ impl<'ctx> Codegen<'ctx> {
                                 }
                                 _ => raw_val.into_pointer_value(),
                             };
-                            let llvm_ret = self.llvm_type(ret_type);
                             let llvm_params: Vec<inkwell::types::BasicMetadataTypeEnum> =
                                 param_types
                                     .iter()
                                     .map(|p| self.llvm_type(p).into())
                                     .collect();
-                            let fn_ty = llvm_ret.fn_type(&llvm_params, false);
+                            let fn_ty = self.llvm_function_type(ret_type, &llvm_params, false);
                             let llvm_args: Vec<inkwell::values::BasicMetadataValueEnum> = args
                                 .iter()
                                 .map(|a| {
@@ -778,11 +825,10 @@ impl<'ctx> Codegen<'ctx> {
                                     v.into()
                                 })
                                 .collect();
-                            let call_res = unsafe {
-                                self.builder
-                                    .build_indirect_call(fn_ty, fn_ptr, &llvm_args, "_sicl")
-                                    .map_err(|e| format!("ssaic: {}", e))?
-                            };
+                            let call_res = self
+                                .builder
+                                .build_indirect_call(fn_ty, fn_ptr, &llvm_args, "_sicl")
+                                .map_err(|e| format!("ssaic: {}", e))?;
                             if let Some(d) = dest
                                 && let inkwell::values::ValueKind::Basic(rv) =
                                     call_res.try_as_basic_value()
@@ -822,6 +868,7 @@ impl<'ctx> Codegen<'ctx> {
                             dest,
                             handle,
                             return_type,
+                            release_handle,
                         } => {
                             let handle_val = ssa_read!(*handle);
                             let join_fn = self
@@ -834,6 +881,15 @@ impl<'ctx> Codegen<'ctx> {
                                 .builder
                                 .build_call(join_fn, &args_m, "_ssaaw")
                                 .map_err(|e| format!("ssaaw: {}", e))?;
+                            if *release_handle {
+                                let release_fn = self
+                                    .module
+                                    .get_function("by_task_release")
+                                    .ok_or_else(|| "no by_task_release".to_string())?;
+                                self.builder
+                                    .build_call(release_fn, &args_m, "_ssaar")
+                                    .map_err(|e| format!("ssa release: {}", e))?;
+                            }
                             if let inkwell::values::ValueKind::Basic(rv) =
                                 call_res.try_as_basic_value()
                             {
@@ -872,7 +928,7 @@ impl<'ctx> Codegen<'ctx> {
                                     .builder
                                     .build_pointer_cast(
                                         ptr_val,
-                                        elem_llvm.ptr_type(Default::default()),
+                                        self.context.ptr_type(Default::default()),
                                         "_ssgcast",
                                     )
                                     .map_err(|e| format!("ssgcast: {}", e))?;
@@ -931,8 +987,12 @@ impl<'ctx> Codegen<'ctx> {
                             field_index,
                             struct_type,
                         } => {
-                            let base_ptr =
-                                self.alloca_map.get(*ptr).and_then(|p| *p).or_else(|| {
+                            let base_ptr = self
+                                .field_ptr_allocas
+                                .get(*ptr)
+                                .and_then(|p| *p)
+                                .or_else(|| self.alloca_map.get(*ptr).and_then(|p| *p))
+                                .or_else(|| {
                                     let val = block_vals
                                         .get(bi)
                                         .and_then(|m| {
@@ -945,7 +1005,10 @@ impl<'ctx> Codegen<'ctx> {
                                     match val.copied() {
                                         Some(BasicValueEnum::StructValue(sv)) => {
                                             let st = sv.get_type();
-                                            self.builder.build_alloca(st, "_stmp").ok()
+                                            let temporary =
+                                                self.builder.build_alloca(st, "_stmp").ok()?;
+                                            self.builder.build_store(temporary, sv).ok()?;
+                                            Some(temporary)
                                         }
                                         _ => None,
                                     }
@@ -954,6 +1017,8 @@ impl<'ctx> Codegen<'ctx> {
                                 && let Some(fpa) =
                                     self.field_ptr_allocas.get(*dest).and_then(|p| *p)
                             {
+                                let is_chained_field_ptr =
+                                    self.field_ptr_allocas.get(*ptr).and_then(|p| *p).is_some();
                                 let st = self.llvm_type(struct_type);
                                 if let BasicTypeEnum::StructType(s) = st {
                                     let fts = s.get_field_types();
@@ -966,8 +1031,28 @@ impl<'ctx> Codegen<'ctx> {
                                     .context
                                     .i32_type()
                                     .const_int(*field_index as u64, false);
+                                // A chained field access stores the preceding GEP in a pointer slot.
+                                let gep = if is_chained_field_ptr {
+                                    let stored_base = self
+                                        .builder
+                                        .build_load(
+                                            self.context.ptr_type(Default::default()),
+                                            base,
+                                            "_ss_chain_base",
+                                        )
+                                        .map_err(|e| format!("ss chain base: {}", e))?;
+                                    unsafe {
+                                        self.builder
+                                            .build_in_bounds_gep(
+                                                st,
+                                                stored_base.into_pointer_value(),
+                                                &[zero, idx_v],
+                                                "_ss_chain_gep",
+                                            )
+                                            .map_err(|e| format!("ss chain gep: {}", e))?
+                                    }
                                 // Check if the alloca stores a pointer to the struct (Ptr(Struct) closure param)
-                                let gep = if self.ref_param_struct_types.contains_key(ptr) {
+                                } else if self.ref_param_struct_types.contains_key(ptr) {
                                     // Ref param: load pointer from alloca, GEP on struct
                                     let struct_ptr = self
                                         .builder
@@ -1187,23 +1272,44 @@ impl<'ctx> Codegen<'ctx> {
                             src_alloca_local,
                             struct_type,
                         } => {
-                            if let Some(dp) = self.alloca_map.get(*dest_ptr_local).and_then(|p| *p)
-                                && let Some(sp) =
-                                    self.alloca_map.get(*src_alloca_local).and_then(|p| *p)
-                            {
-                                let st = self.llvm_type(struct_type);
-                                let src_val = self
+                            let sp = self
+                                .alloca_map
+                                .get(*src_alloca_local)
+                                .and_then(|p| *p)
+                                .ok_or_else(|| {
+                                    format!("memcpy source local {src_alloca_local} has no alloca")
+                                })?;
+                            let st = self.llvm_type(struct_type);
+                            let src_val = self
+                                .builder
+                                .build_load(st, sp, "_ssmc")
+                                .map_err(|e| format!("ssmcld: {e}"))?;
+                            let dest_value = func
+                                .block_local_map
+                                .get(bi)
+                                .and_then(|locals| locals.get(dest_ptr_local))
+                                .map(|id| ssa_read!(*id))
+                                .or_else(|| alloca_current.get(dest_ptr_local).copied())
+                                .ok_or_else(|| {
+                                    format!(
+                                        "memcpy destination local {dest_ptr_local} has no SSA value"
+                                    )
+                                })?;
+                            let dst_ptr = match dest_value {
+                                BasicValueEnum::PointerValue(ptr) => ptr,
+                                BasicValueEnum::IntValue(address) => self
                                     .builder
-                                    .build_load(st, sp, "_ssmc")
-                                    .map_err(|e| format!("ssmcld: {}", e))?;
-                                let dst_gep = self
-                                    .builder
-                                    .build_load(ptr_ty, dp, "_ssmd")
-                                    .map_err(|e| format!("ssmcds: {}", e))?;
-                                self.builder
-                                    .build_store(dst_gep.into_pointer_value(), src_val)
-                                    .map_err(|e| format!("ssmcst: {}", e))?;
-                            }
+                                    .build_int_to_ptr(address, ptr_ty, "_ssmd")
+                                    .map_err(|e| format!("ssmcds: {e}"))?,
+                                other => {
+                                    return Err(format!(
+                                        "memcpy destination local {dest_ptr_local} has invalid type {other:?}"
+                                    ));
+                                }
+                            };
+                            self.builder
+                                .build_store(dst_ptr, src_val)
+                                .map_err(|e| format!("ssmcst: {e}"))?;
                         }
                         SsaInst::SliceMake {
                             dest,
@@ -1216,16 +1322,14 @@ impl<'ctx> Codegen<'ctx> {
                             let slice_type = self.llvm_type(&MirType::Slice(elem_type.clone()));
                             if let BasicTypeEnum::StructType(st) = slice_type {
                                 let undef = st.get_undef();
-                                let sv = unsafe {
-                                    self.builder
-                                        .build_insert_value(undef, ptr_val, 0, "_smi0")
-                                        .map_err(|e| format!("smi0: {}", e))?
-                                };
-                                let sv = unsafe {
-                                    self.builder
-                                        .build_insert_value(sv, len_val, 1, "_smi1")
-                                        .map_err(|e| format!("smi1: {}", e))?
-                                };
+                                let sv = self
+                                    .builder
+                                    .build_insert_value(undef, ptr_val, 0, "_smi0")
+                                    .map_err(|e| format!("smi0: {}", e))?;
+                                let sv = self
+                                    .builder
+                                    .build_insert_value(sv, len_val, 1, "_smi1")
+                                    .map_err(|e| format!("smi1: {}", e))?;
                                 let bv = sv.as_basic_value_enum();
                                 block_vals[bi].insert(*dest, bv);
                             }
@@ -1236,6 +1340,12 @@ impl<'ctx> Codegen<'ctx> {
                 // Terminator
                 match &block.terminator {
                     MirTerminator::Return(val) => {
+                        if fn_value.get_type().get_return_type().is_none() {
+                            self.builder
+                                .build_return(None)
+                                .map_err(|e| format!("ssa void ret: {}", e))?;
+                            continue;
+                        }
                         let ret = resolve_mir!(val);
                         // Auto-cast return value if it doesn't match function return type
                         let ret_ty = fn_value.get_type().get_return_type();
@@ -1466,7 +1576,14 @@ impl<'ctx> Codegen<'ctx> {
                                 if let Some(term) = pred_bb.get_terminator() {
                                     self.builder.position_before(&term);
                                 }
-                                val = self.ssa_cast(val, &phi_type).unwrap_or(val);
+                                val = self
+                                    .ssa_cast(
+                                        val,
+                                        &phi_type,
+                                        func.values.get(val_id).map(|v| &v.type_),
+                                        Some(&phi.type_),
+                                    )
+                                    .unwrap_or(val);
                             }
                             incomings.push((val, pred_bb));
                         }

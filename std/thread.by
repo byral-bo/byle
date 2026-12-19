@@ -1,7 +1,7 @@
 @link "c"
-extern fn by_spawn_thread(ptr, i64) i64
-extern fn by_join_thread(i64) i64
-extern fn by_parallel_for(ptr, i64, i64) i64
+extern fn by_spawn_thread(arg0: ptr, arg1: i64) i64
+extern fn by_join_thread(arg0: i64) i64
+extern fn by_parallel_for(arg0: ptr, arg1: i64, arg2: i64) i64
 
 final class Thread:
     static fn spawn(fn_ptr: ptr, arg: i64) i64:

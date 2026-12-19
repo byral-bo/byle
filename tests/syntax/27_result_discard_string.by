@@ -1,0 +1,12 @@
+fn fallible_error() i32!:
+    return error("discarded error payload")
+
+fn fallible_success_string() str!:
+    return ok("discarded success payload")
+
+fn main():
+    fallible_error()
+    fallible_success_string()
+
+    discarded_error = fallible_error()
+    discarded_success = fallible_success_string()

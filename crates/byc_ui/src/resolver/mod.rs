@@ -175,7 +175,8 @@ fn attr_value(val: &crate::ast::AttrValue) -> String {
 }
 
 fn check_custom_tag(tag: &str, tags: &mut Vec<String>) {
-    if crate::ir::ComponentTag::from_str(tag) == crate::ir::ComponentTag::Custom(tag.to_string())
+    if crate::ir::ComponentTag::from_tag_name(tag)
+        == crate::ir::ComponentTag::Custom(tag.to_string())
         && !tags.contains(&tag.to_string())
     {
         tags.push(tag.to_string());

@@ -1,0 +1,5 @@
+fn describe(value: bool) str:
+    match value:
+        true: "yes"
+        true: "again"
+        false: "no"

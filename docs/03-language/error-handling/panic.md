@@ -1,53 +1,34 @@
-# Panic
+# Fallos fatales y aserciones
 
-> Errors fatalis que terminan execution del program.
-> No recuperablis — proceso se aborta.
+Un fallo fatal termina el proceso y no puede recuperarse dentro del programa.
+No debe confundirse con `T!`, que representa un error retornado y propagable.
 
-## When ocurre un panic
+## Aserciones
 
-| Condition | Example |
-|-----------|---------|
-| Division by cero | `x = 10 / 0` |
-| Index out of bounds | `arr[100]` cuando `len = 3` |
-| Null pointer | `by_free(null)` |
-| Assertion failed | `assert.is_true(false)` |
-| Overflow en debug | `i32.MAX + 1` |
-
-## Salida
-
-```
-BYLE PANIC: division by zero
-```
-
-El program termina with code de error distinto de cero. No there is stack trace
-en implementation current.
-
-## Evitar panics with `T!`
-
-Usar `Result` (`T!`) for operacionis que can failsr:
+`std.testing` ofrece aserciones que abortan cuando su condición no se cumple:
 
 ```by
-fn divide(a: i32, b: i32) i32!:
- if b == 0:
- return error("division by zero")
- a / b
+use std.testing.{Assert}
 
-match divide(10, 0):
- ok(v): println(v.to_str())
- error(e): println("error: " + e) # no panic
+fn main():
+    Assert.true(2 + 2 == 4)
+    Assert.eq(42, 42)
+    Assert.ne(1, 2)
+    Assert.str_eq("byle", "byle")
 ```
 
-## unsafe
+La prueba intencional de fallo es
+[`tests/runtime-fail/testing_assert_false.by`](../../../tests/runtime-fail/testing_assert_false.by).
+`by test` interpreta la terminación no exitosa como una prueba fallida.
 
-Para operacionis que can panic pero are verificadas manualmente:
+## Fallos de runtime
 
-```by
-unsafe:
- x = 10 / 0 # panic aqui si b == 0
-```
+El runtime tiene comprobaciones para operaciones inválidas, por ejemplo
+desreferenciar un valor opcional ausente con `unwrap()` o fallar una aserción.
+El mensaje y el código de salida dependen de la operación; no se promete una
+traza de stack portable. Consulta las pruebas negativas de runtime antes de
+depender de un diagnóstico exacto.
 
-## See also
-
-- `option.md` — Option (valueis opcionalis without error)
-- `result.md` — Result (errors recuperables)
-- `diagnostics.md` — Sistema de diagnostico del compiler
+Para errores esperados usa retornos `T!` y maneja `ok(...)`/`error(...)` o
+propaga con `!`; no uses un aborto como mecanismo normal de control de flujo.
+La sintaxis y límites de `T!` están en [Result](result.md).

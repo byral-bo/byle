@@ -1,0 +1,38 @@
+use std.crypto.{Crypto}
+use std.bytes.{new, set_byte, bytes_free}
+
+fn main() i32:
+    if Crypto.sha256("abc") != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad":
+        return 1
+    if Crypto.sha256("") != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855":
+        return 2
+    if Crypto.random_bytes(0) != 0 or Crypto.random_bytes(-4) != 0:
+        return 3
+    random := Crypto.random_bytes(16)
+    if random == 0:
+        return 4
+    Crypto.free_random_bytes(random)
+
+    bytes := new(3)
+    set_byte(bytes, 0, 0)
+    set_byte(bytes, 1, 1)
+    set_byte(bytes, 2, 2)
+    if Crypto.base64_encode(bytes, 3) != "AAEC":
+        bytes_free(bytes, 3)
+        return 5
+    if Crypto.to_hex(bytes, 3) != "000102":
+        bytes_free(bytes, 3)
+        return 6
+    bytes_free(bytes, 3)
+
+    uuid_text := Crypto.uuid_v4()
+    if uuid_text.len() != 36:
+        return 7
+    parsed_uuid := Crypto.uuid_parse(uuid_text)
+    if parsed_uuid == "":
+        return 8
+    if parsed_uuid != uuid_text:
+        return 9
+    if Crypto.uuid_parse("not-a-uuid") != "":
+        return 10
+    return 0

@@ -253,7 +253,7 @@ impl UiBackend for DesktopBackend {
             .iter()
             .filter(|n| !matches!(n, UiNode::Expr(_) | UiNode::CodeBlock(_)))
             .collect();
-        gen_nodes_ref(&ui_nodes, &mut k, 1, "c", "", 0, 0, true);
+        gen_nodes_ref(&ui_nodes, &mut k, 1, "c", Position { x: 0, y: 0 });
         k.push('\n');
 
         // ── Main ──
@@ -336,19 +336,30 @@ impl UiBackend for DesktopBackend {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone, Copy)]
+struct Rect {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
 fn gen_nodes(
     nodes: &[UiNode],
     k: &mut String,
     indent: usize,
     canvas: &str,
-    parent_var: &str,
-    bx: i32,
-    by: i32,
-    top_level: bool,
+    position: Position,
 ) -> i32 {
-    let mut y = by;
+    let mut y = position.y;
     for n in nodes {
-        y = gen_node(n, k, indent, canvas, parent_var, bx, y, top_level);
+        y = gen_node(n, k, indent, canvas, Position { y, ..position });
     }
     y
 }
@@ -358,28 +369,16 @@ fn gen_nodes_ref(
     k: &mut String,
     indent: usize,
     canvas: &str,
-    parent_var: &str,
-    bx: i32,
-    by: i32,
-    top_level: bool,
+    position: Position,
 ) -> i32 {
-    let mut y = by;
+    let mut y = position.y;
     for n in nodes {
-        y = gen_node(n, k, indent, canvas, parent_var, bx, y, top_level);
+        y = gen_node(n, k, indent, canvas, Position { y, ..position });
     }
     y
 }
 
-fn gen_node(
-    node: &UiNode,
-    k: &mut String,
-    indent: usize,
-    canvas: &str,
-    parent_var: &str,
-    bx: i32,
-    by: i32,
-    top_level: bool,
-) -> i32 {
+fn gen_node(node: &UiNode, k: &mut String, indent: usize, canvas: &str, position: Position) -> i32 {
     match node {
         UiNode::Element {
             tag,
@@ -387,23 +386,12 @@ fn gen_node(
             children,
         } => {
             let children = children.as_slice();
-            gen_element(
-                tag, attrs, children, k, indent, canvas, parent_var, bx, by, top_level,
-            )
+            gen_element(tag, attrs, children, k, indent, canvas, position)
         }
-        UiNode::SelfClosing { tag, attrs } => gen_element(
-            tag,
-            attrs,
-            &[],
-            k,
-            indent,
-            canvas,
-            parent_var,
-            bx,
-            by,
-            top_level,
-        ),
-        UiNode::Slot { .. } => by,
+        UiNode::SelfClosing { tag, attrs } => {
+            gen_element(tag, attrs, &[], k, indent, canvas, position)
+        }
+        UiNode::Slot { .. } => position.y,
         UiNode::If {
             condition,
             then_branch,
@@ -416,10 +404,10 @@ fn gen_node(
                 k,
                 indent + 1,
                 canvas,
-                parent_var,
-                bx,
-                by + 10,
-                false,
+                Position {
+                    y: position.y + 10,
+                    ..position
+                },
             );
             if !else_branch.is_empty() {
                 emit(k, indent, "else:");
@@ -428,19 +416,28 @@ fn gen_node(
                     k,
                     indent + 1,
                     canvas,
-                    parent_var,
-                    bx,
-                    by + 10,
-                    false,
+                    Position {
+                        y: position.y + 10,
+                        ..position
+                    },
                 );
             }
-            by
+            position.y
         }
         UiNode::For { item, list, body } => {
             let list_var = list.trim_start_matches('@');
             emit(k, indent, &format!("for {} in {}:", item, list_var));
-            gen_nodes(body, k, indent + 1, canvas, parent_var, bx, by + 10, false);
-            by
+            gen_nodes(
+                body,
+                k,
+                indent + 1,
+                canvas,
+                Position {
+                    y: position.y + 10,
+                    ..position
+                },
+            );
+            position.y
         }
         UiNode::Match { expr, cases } => {
             let e = expr.trim_start_matches('@');
@@ -452,20 +449,20 @@ fn gen_node(
                     k,
                     indent + 2,
                     canvas,
-                    parent_var,
-                    bx,
-                    by + 10,
-                    false,
+                    Position {
+                        y: position.y + 10,
+                        ..position
+                    },
                 );
             }
-            by
+            position.y
         }
         UiNode::Expr(e) => {
             let line = e.replace("@", "").replace(":=", "=");
             if !line.is_empty() {
                 emit(k, indent, &line);
             }
-            by
+            position.y
         }
         UiNode::CodeBlock(b) => {
             let cleaned = b.replace("@", "").replace(":=", "=");
@@ -474,9 +471,9 @@ fn gen_node(
                     emit(k, indent, line.trim());
                 }
             }
-            by
+            position.y
         }
-        _ => by,
+        _ => position.y,
     }
 }
 
@@ -487,10 +484,7 @@ fn gen_element(
     k: &mut String,
     indent: usize,
     canvas: &str,
-    parent_var: &str,
-    bx: i32,
-    by: i32,
-    _top_level: bool,
+    position: Position,
 ) -> i32 {
     match tag {
         ComponentTag::Text => {
@@ -499,8 +493,8 @@ fn gen_element(
             let color_str = get_str_attr(attrs, "color").unwrap_or("#1A1A1A");
             let (r, g, b) = parse_hex_color(color_str);
             let color: u32 = (255u32 << 24) | (b << 16) | (g << 8) | r;
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
 
             let text_expr = interpolate_value(val);
             emit(
@@ -511,14 +505,14 @@ fn gen_element(
                     canvas, x, y, fs, text_expr, color
                 ),
             );
-            by + fs + 8
+            position.y + fs + 8
         }
 
         ComponentTag::Button => {
             let text = get_str_attr(attrs, "text").unwrap_or("Button");
             let text_expr = interpolate_value(text);
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let w = get_int_attr(attrs, "width").unwrap_or(100);
             let h = 36;
             let handler = get_expr_attr(attrs, "click").unwrap_or("");
@@ -548,9 +542,18 @@ fn gen_element(
         ComponentTag::View | ComponentTag::VStack => {
             let pad = get_int_attr(attrs, "padding").unwrap_or(10);
             let spacing = get_int_attr(attrs, "spacing").unwrap_or(8);
-            let mut cy = by + pad;
+            let mut cy = position.y + pad;
             for child in children {
-                cy = gen_node(child, k, indent, canvas, parent_var, bx + pad, cy, false);
+                cy = gen_node(
+                    child,
+                    k,
+                    indent,
+                    canvas,
+                    Position {
+                        x: position.x + pad,
+                        y: cy,
+                    },
+                );
                 cy += spacing;
             }
             cy
@@ -559,40 +562,58 @@ fn gen_element(
         ComponentTag::HStack => {
             let pad = get_int_attr(attrs, "padding").unwrap_or(10);
             let spacing = get_int_attr(attrs, "spacing").unwrap_or(8);
-            let mut cx = bx + pad;
+            let mut cx = position.x + pad;
             for child in children {
-                cx = gen_node(child, k, indent, canvas, parent_var, cx, by + pad, false) + spacing
-                    - bx;
-                cx += bx; // Add back base x offset
+                cx = gen_node(
+                    child,
+                    k,
+                    indent,
+                    canvas,
+                    Position {
+                        x: cx,
+                        y: position.y + pad,
+                    },
+                ) + spacing;
             }
-            by + pad + 30 // approximate height
+            position.y + pad + 30 // approximate height
         }
 
         ComponentTag::Card => {
             let pad = get_int_attr(attrs, "padding").unwrap_or(16);
-            let x = bx + 10;
-            let y = by + 10;
+            let x = position.x + 10;
+            let y = position.y + 10;
             let card_w = get_int_attr(attrs, "width").unwrap_or(300);
             let card_h = 120; // approximate
 
             // Draw card background
-            emit_hex_color(k, indent, canvas, x, y, card_w, card_h, 0xFFFFFFFF);
+            emit_hex_color(
+                k,
+                indent,
+                canvas,
+                Rect {
+                    x,
+                    y,
+                    width: card_w,
+                    height: card_h,
+                },
+                0xFFFFFFFF,
+            );
             gen_nodes(
                 children,
                 k,
                 indent,
                 canvas,
-                parent_var,
-                x + pad,
-                y + pad,
-                false,
+                Position {
+                    x: x + pad,
+                    y: y + pad,
+                },
             );
             y + card_h + 10
         }
 
         ComponentTag::Checkbox => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let checked = get_str_attr(attrs, "checked").unwrap_or("");
             let label = get_str_attr(attrs, "label").unwrap_or("");
             let bind_var = get_expr_attr(attrs, "bind").unwrap_or("");
@@ -619,8 +640,8 @@ fn gen_element(
         }
 
         ComponentTag::Switch => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let checked = get_str_attr(attrs, "checked").unwrap_or("");
             let is_on = if !checked.is_empty() {
                 format!("({}) as i32", checked.trim_start_matches('@'))
@@ -636,8 +657,8 @@ fn gen_element(
         }
 
         ComponentTag::Slider => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let val = get_int_attr(attrs, "value").unwrap_or(50);
             let min = get_int_attr(attrs, "min").unwrap_or(0);
             let _max = get_int_attr(attrs, "max").unwrap_or(100);
@@ -655,8 +676,8 @@ fn gen_element(
         }
 
         ComponentTag::TextField => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let placeholder = get_str_attr(attrs, "placeholder").unwrap_or("");
             let val = get_str_attr(attrs, "value").unwrap_or("");
             let width = get_int_attr(attrs, "width").unwrap_or(250);
@@ -675,8 +696,8 @@ fn gen_element(
         }
 
         ComponentTag::Image => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let w = get_int_attr(attrs, "width").unwrap_or(100);
             let h = get_int_attr(attrs, "height").unwrap_or(100);
             let src = get_str_attr(attrs, "src").unwrap_or("");
@@ -693,11 +714,11 @@ fn gen_element(
             y + h + 10
         }
 
-        ComponentTag::Spacer => by + 20,
+        ComponentTag::Spacer => position.y + 20,
 
         ComponentTag::Divider => {
-            let x = bx + 10;
-            let y = by + 10;
+            let x = position.x + 10;
+            let y = position.y + 10;
             let w = get_int_attr(attrs, "width").unwrap_or(300);
             emit(
                 k,
@@ -708,8 +729,8 @@ fn gen_element(
         }
 
         ComponentTag::Progress => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let val = get_int_attr(attrs, "value").unwrap_or(0);
             let w = get_int_attr(attrs, "width").unwrap_or(200);
             let max = get_int_attr(attrs, "max").unwrap_or(100);
@@ -726,8 +747,8 @@ fn gen_element(
         }
 
         ComponentTag::Spinner => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             emit(
                 k,
                 indent,
@@ -739,21 +760,21 @@ fn gen_element(
         ComponentTag::ZStack => {
             // All children render at same position
             for child in children {
-                gen_node(child, k, indent, canvas, parent_var, bx, by, false);
+                gen_node(child, k, indent, canvas, position);
             }
-            by + 100
+            position.y + 100
         }
 
         ComponentTag::Scroll => {
             // Pass through — desktop handles overflow naturally
-            gen_nodes(children, k, indent, canvas, parent_var, bx, by, false)
+            gen_nodes(children, k, indent, canvas, position)
         }
 
-        ComponentTag::Form => gen_nodes(children, k, indent, canvas, parent_var, bx, by, false),
+        ComponentTag::Form => gen_nodes(children, k, indent, canvas, position),
 
         ComponentTag::Select => {
-            let x = get_int_attr(attrs, "x").unwrap_or(bx + 20);
-            let y = get_int_attr(attrs, "y").unwrap_or(by + 30);
+            let x = get_int_attr(attrs, "x").unwrap_or(position.x + 20);
+            let y = get_int_attr(attrs, "y").unwrap_or(position.y + 30);
             let selected = get_str_attr(attrs, "value").unwrap_or("Select...");
             let selected_expr = interpolate_value(selected);
             let w = get_int_attr(attrs, "width").unwrap_or(200);
@@ -790,9 +811,9 @@ fn gen_element(
             cy
         }
 
-        ComponentTag::App => gen_nodes(children, k, indent, canvas, parent_var, bx, by, false),
+        ComponentTag::App => gen_nodes(children, k, indent, canvas, position),
 
-        _ => gen_nodes(children, k, indent, canvas, parent_var, bx, by, false),
+        _ => gen_nodes(children, k, indent, canvas, position),
     }
 }
 // ── Helper functions ──
@@ -903,22 +924,13 @@ fn get_expr_attr<'a>(attrs: &'a [UiAttr], key: &str) -> Option<&'a str> {
     None
 }
 
-fn emit_hex_color(
-    k: &mut String,
-    indent: usize,
-    canvas: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    color: u32,
-) {
+fn emit_hex_color(k: &mut String, indent: usize, canvas: &str, rect: Rect, color: u32) {
     emit(
         k,
         indent,
         &format!(
             "by_draw_rect({}, {}, {}, {}, {}, {})",
-            canvas, x, y, w, h, color
+            canvas, rect.x, rect.y, rect.width, rect.height, color
         ),
     );
 }
@@ -938,24 +950,53 @@ fn parse_hex_color(s: &str) -> (u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn test_desktop() {
-        let b = DesktopBackend::new();
-        let p = UiProgram {
+
+    fn text(value: &str) -> UiNode {
+        UiNode::SelfClosing {
+            tag: ComponentTag::Text,
+            attrs: vec![UiAttr {
+                name: "value".to_string(),
+                value: AttrValue::String(value.to_string()),
+            }],
+        }
+    }
+
+    fn program(body: Vec<UiNode>) -> UiProgram {
+        UiProgram {
             routes: vec![],
             code_blocks: vec![],
             styles: vec![],
             animations: vec![],
             component_renderers: vec![],
-            body: vec![UiNode::SelfClosing {
-                tag: ComponentTag::Text,
-                attrs: vec![],
-            }],
-        };
-        let o = b.generate(&p);
+            body,
+        }
+    }
+
+    #[test]
+    fn test_desktop() {
+        let b = DesktopBackend::new();
+        let o = b.generate(&program(vec![text("hello")]));
         let c = &o.files[0].content;
         assert!(c.contains("by_draw_text"));
         assert!(c.contains("glfw_init"));
         assert!(c.contains("sk_canvas_draw_simple_text"));
+    }
+
+    #[test]
+    fn nested_layout_preserves_vertical_and_horizontal_offsets() {
+        let ui = UiNode::Element {
+            tag: ComponentTag::VStack,
+            attrs: vec![],
+            children: vec![UiNode::Element {
+                tag: ComponentTag::HStack,
+                attrs: vec![],
+                children: vec![text("left"), text("right")],
+            }],
+        };
+
+        let output = DesktopBackend::new().generate(&program(vec![ui]));
+        let generated = &output.files[0].content;
+        assert!(generated.contains("by_draw_text(c, 40, 50, 16, \"left\""));
+        assert!(generated.contains("by_draw_text(c, 72, 50, 16, \"right\""));
     }
 }

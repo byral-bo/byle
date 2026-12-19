@@ -1,0 +1,3 @@
+fn inspect(value: (i32, str)):
+    match value:
+        (number, text): print(number.to_str() + text)

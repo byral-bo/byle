@@ -1,0 +1,10 @@
+class Greeter:
+    label: str
+
+    fn greet() str:
+        borrowed = this.label
+        return borrowed
+
+fn main():
+    greeter = Greeter { label: "hello" }
+    print(greeter.greet())

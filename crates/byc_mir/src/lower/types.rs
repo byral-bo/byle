@@ -19,30 +19,6 @@ pub(crate) fn build_descriptor(fields: &[(String, MirType)]) -> String {
     parts.join(",")
 }
 
-/// Check if a call name refers to a builtin that returns a string.
-#[allow(dead_code)]
-pub(crate) fn is_string_builtin_name(name: &str) -> bool {
-    matches!(
-        name,
-        "by_strlen"
-            | "by_i64_to_str"
-            | "by_input"
-            | "by_concat"
-            | "by_str_to_upper"
-            | "by_str_to_lower"
-            | "by_str_trim"
-            | "by_str_replace"
-            | "by_read_str"
-            | "to_upper"
-            | "to_lower"
-            | "trim"
-            | "replace"
-            | "input"
-            | "input_with_prompt"
-            | "read_str"
-    )
-}
-
 /// Return the MIR type for known builtin functions, or None for generic functions.
 pub(crate) fn builtin_return_type(name: &str) -> Option<MirType> {
     match name {
@@ -81,7 +57,7 @@ pub(crate) fn builtin_return_type(name: &str) -> Option<MirType> {
             ],
         )),
         "ceil" | "floor" | "round" => Some(MirType::F64),
-        "by_getenv" | "by_setenv" | "by_base64_encode" | "by_sha1" => Some(MirType::Str),
+        "by_getenv" | "by_base64_encode" | "by_sha1" => Some(MirType::Str),
         "by_spawn_thread" | "by_join_thread" | "by_parallel_for" => Some(MirType::I64),
         "by_channel_new" => Some(MirType::I64),
         "by_channel_send" | "by_channel_recv" | "by_channel_len" | "by_channel_free" => {
@@ -129,7 +105,6 @@ pub(crate) fn builtin_return_type(name: &str) -> Option<MirType> {
         "by_open" => Some(MirType::I32),
         "by_read_str" => Some(MirType::Str),
         "by_write_str" | "by_close" => Some(MirType::I32),
-        "by_fs_read_to_string" => Some(MirType::Str),
         "by_bytes_new" => Some(MirType::Bytes),
         "by_bytes_get" | "by_bytes_set" => Some(MirType::I32),
         "by_bytes_to_hex" | "by_bytes_to_base64" => Some(MirType::Ptr(Box::new(MirType::U8))),
@@ -305,9 +280,9 @@ pub(crate) fn is_str_expr(expr: &Expr) -> bool {
         Expr::Binary {
             left,
             right,
-            operator,
+            operator: BinaryOp::Add,
             ..
-        } if matches!(operator, BinaryOp::Add) => is_str_expr(left) || is_str_expr(right),
+        } => is_str_expr(left) || is_str_expr(right),
         Expr::Ternary {
             then_expr,
             else_expr,
@@ -327,6 +302,38 @@ pub(crate) fn is_type_ref(ast: &AstType, tp_name: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn expand_generic_type_alias(
+    name: &str,
+    args: &[AstType],
+    struct_defs: Option<&std::collections::HashMap<String, Vec<(String, MirType)>>>,
+    outer_substitutions: Option<&std::collections::HashMap<String, MirType>>,
+) -> Option<MirType> {
+    TYPE_ALIAS_CACHE.with(|cache| {
+        let aliases = cache.borrow();
+        let alias = aliases.get(name)?;
+        if alias.type_params.len() != args.len() {
+            return None;
+        }
+        let substitutions = alias
+            .type_params
+            .iter()
+            .zip(args)
+            .map(|(param, arg)| {
+                let mir_type = outer_substitutions.map_or_else(
+                    || ast_type_to_mir(arg, struct_defs),
+                    |substitutions| ast_type_to_mir_with_subst(arg, struct_defs, substitutions),
+                );
+                (param.name.clone(), mir_type)
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        Some(ast_type_to_mir_with_subst(
+            &alias.type_,
+            struct_defs,
+            &substitutions,
+        ))
+    })
 }
 
 /// Build a TypeInfo struct literal for a given MirType.
@@ -585,26 +592,45 @@ pub(crate) fn extract_struct_inner(name: &str) -> MirType {
 /// For example, "Option__i32" → MirType::I32, "Option__str" → MirType::Str.
 pub(crate) fn extract_inner_type(struct_name: &str) -> MirType {
     if let Some(inner) = struct_name.strip_prefix("Option__") {
-        match inner {
-            "i8" => MirType::I8,
-            "u8" => MirType::U8,
-            "i16" => MirType::I16,
-            "u16" => MirType::U16,
-            "i32" | "int" => MirType::I32,
-            "u32" => MirType::U32,
-            "i64" => MirType::I64,
-            "u64" => MirType::U64,
-            "f32" => MirType::F32,
-            "f64" => MirType::F64,
-            "bool" => MirType::Bool,
-            "char" => MirType::Char,
-            "str" => MirType::Str,
-            "void" => MirType::Void,
-            _ => MirType::I32, // fallback
-        }
-    } else {
-        MirType::I32
+        return parse_mir_type_name(inner).unwrap_or(MirType::I32);
     }
+    MirType::I32
+}
+
+fn parse_mir_type_name(name: &str) -> Option<MirType> {
+    Some(match name {
+        "i8" => MirType::I8,
+        "u8" => MirType::U8,
+        "i16" => MirType::I16,
+        "u16" => MirType::U16,
+        "i32" | "int" => MirType::I32,
+        "u32" => MirType::U32,
+        "i64" => MirType::I64,
+        "u64" => MirType::U64,
+        "f32" => MirType::F32,
+        "f64" => MirType::F64,
+        "bool" => MirType::Bool,
+        "char" => MirType::Char,
+        "str" => MirType::Str,
+        "void" => MirType::Void,
+        "bytes" => MirType::Bytes,
+        _ if name.starts_with("list_") => MirType::List(Box::new(parse_mir_type_name(&name[5..])?)),
+        _ if name.starts_with("set_") => MirType::Set(Box::new(parse_mir_type_name(&name[4..])?)),
+        _ if name.starts_with("queue_") => {
+            MirType::Queue(Box::new(parse_mir_type_name(&name[6..])?))
+        }
+        _ if name.starts_with("stack_") => {
+            MirType::Stack(Box::new(parse_mir_type_name(&name[6..])?))
+        }
+        _ if name.starts_with("deque_") => {
+            MirType::Deque(Box::new(parse_mir_type_name(&name[6..])?))
+        }
+        _ if name.starts_with("llist_") => {
+            MirType::LinkedList(Box::new(parse_mir_type_name(&name[6..])?))
+        }
+        _ if name.starts_with("box_") => MirType::Box(Box::new(parse_mir_type_name(&name[4..])?)),
+        _ => return None,
+    })
 }
 
 /// Register Option__T struct fields in struct_defs for a given AstType
@@ -702,6 +728,16 @@ pub(crate) fn extract_generic_bindings(
     subst: &mut std::collections::HashMap<String, MirType>,
 ) {
     match (param_type, arg_type) {
+        (AstType::Borrow { inner, .. }, _) => {
+            extract_generic_bindings(inner, arg_type, type_params, subst);
+        }
+        (AstType::List { inner, .. }, MirType::List(element)) => {
+            extract_generic_bindings(inner, element, type_params, subst);
+        }
+        (AstType::Array { inner, .. }, MirType::Array(element, _))
+        | (AstType::Slice { inner, .. }, MirType::Slice(element)) => {
+            extract_generic_bindings(inner, element, type_params, subst);
+        }
         (AstType::User { name, .. } | AstType::Primitive { name, .. }, _) => {
             if type_params.iter().any(|tp| tp.name == *name) && !subst.contains_key(name) {
                 subst.insert(name.clone(), arg_type.clone());
@@ -1125,6 +1161,14 @@ pub(crate) fn ast_type_to_mir_with_subst(
             }
         }
         AstType::Generic { name, args, .. } => {
+            if name == "Result" && args.len() == 2 {
+                return result_mir_type(ast_type_to_mir_with_subst(&args[0], struct_defs, subst));
+            }
+            if !args.is_empty()
+                && let Some(alias) = expand_generic_type_alias(name, args, struct_defs, Some(subst))
+            {
+                return alias;
+            }
             if let Some(t) = subst.get(name) {
                 return t.clone();
             }
@@ -1241,13 +1285,9 @@ pub(crate) fn ast_type_to_mir_with_subst(
             Box::new(ast_type_to_mir_with_subst(key, struct_defs, subst)),
             Box::new(ast_type_to_mir_with_subst(value, struct_defs, subst)),
         ),
-        AstType::Error { .. } => MirType::Struct(
-            "Result".to_string(),
-            vec![
-                ("disc".to_string(), MirType::I32),
-                ("payload".to_string(), MirType::I64),
-            ],
-        ),
+        AstType::Error { inner, .. } => {
+            result_mir_type(ast_type_to_mir_with_subst(inner, struct_defs, subst))
+        }
         AstType::FnPtr { .. } => MirType::Ptr(Box::new(MirType::Void)),
         AstType::Mutable { inner, .. } | AstType::Borrow { inner, .. } => {
             ast_type_to_mir_with_subst(inner, struct_defs, subst)
@@ -1344,10 +1384,10 @@ pub(crate) fn ast_type_to_mir(
                 // Resolve type alias if defined
                 let alias_mir = TYPE_ALIAS_CACHE.with(|cache| {
                     let defs = cache.borrow();
-                    defs.get(name).and_then(|ast| {
+                    defs.get(name).and_then(|alias| {
                         // Recursively resolve alias chain
                         let mut seen = std::collections::HashSet::new();
-                        let mut current = ast;
+                        let mut current = &alias.type_;
                         let mut current_name = name;
                         loop {
                             if !seen.insert(current_name.to_string()) {
@@ -1375,7 +1415,7 @@ pub(crate) fn ast_type_to_mir(
                                             }
                                             // Try dereferencing another alias
                                             if let Some(next) = defs.get(other) {
-                                                current = next;
+                                                current = &next.type_;
                                                 current_name = other;
                                                 continue;
                                             }
@@ -1396,6 +1436,14 @@ pub(crate) fn ast_type_to_mir(
             }
         },
         AstType::Generic { name, args, .. } => {
+            if name == "Result" && args.len() == 2 {
+                return result_mir_type(ast_type_to_mir(&args[0], struct_defs));
+            }
+            if !args.is_empty()
+                && let Some(alias) = expand_generic_type_alias(name, args, struct_defs, None)
+            {
+                return alias;
+            }
             if name == "set" {
                 if args.is_empty() {
                     MirType::Set(Box::new(MirType::I32))
@@ -1495,13 +1543,7 @@ pub(crate) fn ast_type_to_mir(
             Box::new(ast_type_to_mir(key, struct_defs)),
             Box::new(ast_type_to_mir(value, struct_defs)),
         ),
-        AstType::Error { .. } => MirType::Struct(
-            "Result".to_string(),
-            vec![
-                ("disc".to_string(), MirType::I32),
-                ("payload".to_string(), MirType::I64),
-            ],
-        ),
+        AstType::Error { inner, .. } => result_mir_type(ast_type_to_mir(inner, struct_defs)),
         AstType::FnPtr { .. } => MirType::Ptr(Box::new(MirType::Void)),
         AstType::Mutable { inner, .. } | AstType::Borrow { inner, .. } => {
             ast_type_to_mir(inner, struct_defs)
@@ -1530,4 +1572,30 @@ pub(crate) fn ast_type_to_mir(
         AstType::Chan { inner, .. } => MirType::Chan(Box::new(ast_type_to_mir(inner, struct_defs))),
         AstType::Bytes { .. } => MirType::Bytes,
     }
+}
+
+pub(crate) fn result_mir_type(inner: MirType) -> MirType {
+    let name = make_concrete_name("Result", std::slice::from_ref(&inner));
+    MirType::Struct(
+        name,
+        vec![
+            ("disc".to_string(), MirType::I32),
+            // Preserve the source type in MIR. The backend intentionally
+            // lowers this payload slot to i64 for the stable Result ABI.
+            ("payload".to_string(), inner),
+        ],
+    )
+}
+
+pub(crate) fn result_payload_type(result_type: &MirType) -> Option<MirType> {
+    let MirType::Struct(name, fields) = result_type else {
+        return None;
+    };
+    if !name.starts_with("Result__") {
+        return None;
+    }
+    fields
+        .iter()
+        .find(|(field, _)| field == "payload")
+        .map(|(_, payload)| payload.clone())
 }

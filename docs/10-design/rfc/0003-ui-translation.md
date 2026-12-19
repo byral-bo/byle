@@ -467,6 +467,6 @@ style<button> Valid:
 ## 8. Referencias
 
 - [RFC-0002: Byle UI Framework](0002-ui-architecture.md) — Arquitectura general
-- [UI Syntax](../03-language/syntax/ui-syntax.md) — Sintaxis .byx
+- [UI Syntax](../../03-language/syntax/ui-syntax.md) — Sintaxis .byx
 - [WASM Target](../../06-compiler/wasm.md) — Especificación WASM
 - [FFI ABI](../../03-language/ffi/abi.md) — extern fn + @link

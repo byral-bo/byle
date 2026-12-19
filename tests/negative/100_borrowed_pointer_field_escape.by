@@ -1,0 +1,10 @@
+class PointerStore:
+    address: ^ptr = null
+
+    fn retain(value: &str):
+        this.address = value as ptr
+
+fn main():
+    text = "temporary"
+    store = PointerStore()
+    store.retain(text)

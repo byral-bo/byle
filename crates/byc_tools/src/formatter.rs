@@ -285,6 +285,7 @@ impl Formatter {
     fn abstract_to_class(c: &AbstractClassDecl) -> ClassDecl {
         ClassDecl {
             name: c.name.clone(),
+            is_final: false,
             type_params: c.type_params.clone(),
             parent: c.parent.clone(),
             contracts: c.contracts.clone(),
@@ -429,15 +430,19 @@ impl Formatter {
         self.indent(out, depth);
         if is_abstract {
             write!(out, "abstract class {}", c.name).unwrap();
-        } else {
+        } else if c.is_final {
             write!(out, "final class {}", c.name).unwrap();
+        } else {
+            write!(out, "class {}", c.name).unwrap();
         }
         self.write_type_params(out, &c.type_params);
+        let mut bases = Vec::new();
         if let Some(parent) = &c.parent {
-            write!(out, " < {}", parent).unwrap();
+            bases.push(parent.as_str());
         }
-        if !c.contracts.is_empty() {
-            write!(out, " implements {}", c.contracts.join(", ")).unwrap();
+        bases.extend(c.contracts.iter().map(String::as_str));
+        if !bases.is_empty() {
+            write!(out, " :: {}", bases.join(", ")).unwrap();
         }
         out.push_str(":\n");
         for member in &c.members {
@@ -757,7 +762,13 @@ impl Formatter {
     fn write_expr(&mut self, out: &mut String, expr: &Expr) {
         match expr {
             Expr::Literal { value, .. } => self.write_literal(out, value),
-            Expr::Identifier { name, .. } => out.push_str(name),
+            Expr::Identifier { name, .. } => {
+                if name == "__byle_super__" {
+                    out.push_str("super");
+                } else {
+                    out.push_str(name);
+                }
+            }
             Expr::Binary {
                 left,
                 operator,
@@ -1150,5 +1161,39 @@ fn expr_span(expr: &Expr) -> byc_core::span::Span {
         Expr::MatchExpr { span, .. } => *span,
         Expr::BorrowRef { span, .. } => *span,
         Expr::NullCoalesce { span, .. } => *span,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Formatter;
+
+    #[test]
+    fn formatter_preserves_final_and_non_final_class_modifiers() {
+        let formatted = Formatter::new()
+            .format("class Open:\n    fn call() str:\n        return super.label()\n\nfinal class Sealed:\n    pass\n")
+            .unwrap();
+        assert!(formatted.contains("class Open:"), "{formatted}");
+        assert!(formatted.contains("final class Sealed:"), "{formatted}");
+        assert!(!formatted.contains("final class Open:"), "{formatted}");
+        assert!(formatted.contains("super.label()"), "{formatted}");
+    }
+
+    #[test]
+    fn formatter_emits_colon_colon_for_parent_and_contracts() {
+        let formatted = Formatter::new()
+            .format(
+                "contract Drawable:\n    fn draw()\n\nclass Shape:\n    pass\n\nclass Circle :: Shape, Drawable:\n    fn draw():\n        pass\n\nclass Square :: Drawable:\n    fn draw():\n        pass\n",
+            )
+            .unwrap();
+        assert!(
+            formatted.contains("class Circle :: Shape, Drawable:"),
+            "{formatted}"
+        );
+        assert!(
+            formatted.contains("class Square :: Drawable:"),
+            "{formatted}"
+        );
+        assert!(!formatted.contains("implements"), "{formatted}");
     }
 }

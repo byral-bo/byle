@@ -3,6 +3,17 @@ use byc_core::ast::*;
 
 use super::Parser;
 
+struct ClassDeclParts {
+    start_pos: usize,
+    name: String,
+    type_params: Vec<TypeParam>,
+    parent: Option<String>,
+    contracts: Vec<String>,
+    members: Vec<ClassMember>,
+    is_abstract: bool,
+    is_final: bool,
+}
+
 impl Parser {
     pub(crate) fn parse_decl(&mut self) -> Result<Decl, String> {
         if self.at(TokenKind::Use) {
@@ -30,7 +41,7 @@ impl Parser {
             }
             self.advance();
             let raw_name = self.eat_identifier();
-            let (name, _visibility) = if raw_name.starts_with("__") {
+            let (name, visibility) = if raw_name.starts_with("__") {
                 (
                     raw_name.trim_start_matches('_').to_string(),
                     Visibility::Private,
@@ -67,7 +78,7 @@ impl Parser {
                 is_test: false,
                 is_bench: false,
                 is_extern: true,
-                visibility: Visibility::Public,
+                visibility,
                 body: None,
                 span: self.span_from(start),
             }));
@@ -94,19 +105,19 @@ impl Parser {
         if self.at(TokenKind::Final) {
             self.advance();
             if self.at(TokenKind::Class) {
-                return self.parse_class(false); // final class = normal class
+                return self.parse_class(false, true);
             }
             return Err("expected 'class' after 'final'".to_string());
         }
         if self.at(TokenKind::Abstract) {
             self.advance();
             if self.at(TokenKind::Class) {
-                return self.parse_class(true);
+                return self.parse_class(true, false);
             }
             return Err("expected 'class' after 'abstract'".to_string());
         }
         if self.at(TokenKind::Class) {
-            return self.parse_class(false);
+            return self.parse_class(false, false);
         }
         if self.at(TokenKind::Struct) {
             return self.parse_struct().map(Decl::Struct);
@@ -540,7 +551,14 @@ impl Parser {
         })
     }
 
-    pub(crate) fn parse_class(&mut self, is_abstract: bool) -> Result<Decl, String> {
+    pub(crate) fn parse_class(
+        &mut self,
+        is_abstract: bool,
+        is_final: bool,
+    ) -> Result<Decl, String> {
+        if is_abstract && is_final {
+            return Err("a class cannot be both abstract and final".to_string());
+        }
         let start = self.pos;
         self.advance(); // class
         let name = self.eat_identifier();
@@ -562,23 +580,37 @@ impl Parser {
             if self.at(TokenKind::Colon) {
                 // second colon → :: syntax
                 self.advance();
-                // Parse comma-separated list of identifiers
+                if !self.at_identifier() {
+                    return Err("expected a class or contract name after '::'".to_string());
+                }
+                // Parse comma-separated simple names. Generic base arguments
+                // are rejected explicitly until the AST and lowering retain
+                // their substitutions across the inheritance chain.
                 let mut items: Vec<String> = Vec::new();
-                if self.at_identifier() {
-                    items.push(self.eat_identifier());
-                    while self.at(TokenKind::Comma) {
-                        self.advance();
-                        if self.at_identifier() {
-                            items.push(self.eat_identifier());
-                        } else {
-                            break;
-                        }
+                items.push(self.eat_identifier());
+                if self.at(TokenKind::Less) {
+                    return Err("generic class or contract bases are not supported yet".to_string());
+                }
+                while self.at(TokenKind::Comma) {
+                    self.advance();
+                    if !self.at_identifier() {
+                        return Err("expected a base name after ','".to_string());
+                    }
+                    let item = self.eat_identifier();
+                    if items.contains(&item) {
+                        return Err(format!("duplicate base '{item}' in class declaration"));
+                    }
+                    items.push(item);
+                    if self.at(TokenKind::Less) {
+                        return Err(
+                            "generic class or contract bases are not supported yet".to_string()
+                        );
                     }
                 }
                 // First item = parent (if it exists), rest = contracts
                 if !items.is_empty() {
                     parent = Some(items.remove(0));
-                    contracts = items;
+                    contracts.extend(items);
                 }
             } else {
                 // Single colon without :: — simple class, no parent/contracts
@@ -588,30 +620,33 @@ impl Parser {
 
         // Expect body start
         self.expect(TokenKind::Colon)?;
-        let members = self.parse_class_members()?;
-        self.make_class_decl(
-            start,
+        let members = self.parse_class_members(&name, &type_params)?;
+        self.make_class_decl(ClassDeclParts {
+            start_pos: start,
             name,
             type_params,
             parent,
             contracts,
             members,
             is_abstract,
-        )
+            is_final,
+        })
     }
 
-    pub(crate) fn make_class_decl(
-        &self,
-        start_pos: usize,
-        name: String,
-        type_params: Vec<TypeParam>,
-        parent: Option<String>,
-        contracts: Vec<String>,
-        mut members: Vec<ClassMember>,
-        is_abstract: bool,
-    ) -> Result<Decl, String> {
+    fn make_class_decl(&self, parts: ClassDeclParts) -> Result<Decl, String> {
+        let ClassDeclParts {
+            start_pos,
+            name,
+            type_params,
+            parent,
+            contracts,
+            mut members,
+            is_abstract,
+            is_final,
+        } = parts;
         // If the class has no explicit constructor, synthesize a constructor
-        // from the class's fields (or parent fields) so that `ClassName(val1, val2)` works naturally.
+        // from its own fields. Inherited constructor forwarding is resolved
+        // after parsing, when the parent declaration is available.
         let has_explicit_ctor = members
             .iter()
             .any(|m| matches!(m, ClassMember::Constructor(_)));
@@ -672,6 +707,7 @@ impl Parser {
         } else {
             Ok(Decl::Class(ClassDecl {
                 name,
+                is_final,
                 type_params,
                 parent,
                 contracts,
@@ -681,7 +717,11 @@ impl Parser {
         }
     }
 
-    pub(crate) fn parse_class_members(&mut self) -> Result<Vec<ClassMember>, String> {
+    pub(crate) fn parse_class_members(
+        &mut self,
+        class_name: &str,
+        class_type_params: &[TypeParam],
+    ) -> Result<Vec<ClassMember>, String> {
         // Consume the Newline and Indent that precede the class body.
         if self.at(TokenKind::Newline) {
             self.advance();
@@ -818,9 +858,23 @@ impl Parser {
                         .first()
                         .is_some_and(|p| p.name == "this" || p.name == "self");
                     if !has_this {
-                        let this_type = AstType::Primitive {
-                            name: "i32".into(),
-                            span: method.span,
+                        let this_type = if class_type_params.is_empty() {
+                            AstType::User {
+                                name: class_name.to_string(),
+                                span: method.span,
+                            }
+                        } else {
+                            AstType::Generic {
+                                name: class_name.to_string(),
+                                args: class_type_params
+                                    .iter()
+                                    .map(|param| AstType::User {
+                                        name: param.name.clone(),
+                                        span: param.span,
+                                    })
+                                    .collect(),
+                                span: method.span,
+                            }
                         };
                         method.params.insert(
                             0,

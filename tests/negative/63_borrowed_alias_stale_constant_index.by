@@ -1,0 +1,11 @@
+fn runtime_index() i32:
+    return 1
+
+fn main() i32:
+    groups: ^[[str]] = [["zero".clone()], ["one".clone()]]
+    borrowed_group: ^[str] = groups[1]
+    index: ^i32 = 0
+    index = runtime_index()
+    groups[index] = ["new".clone()]
+    print(borrowed_group[0].clone())
+    return 0

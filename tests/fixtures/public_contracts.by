@@ -1,0 +1,14 @@
+contract PublicMeasurable:
+    fn measure() i32
+
+contract PublicLabelled:
+    fn label() str
+
+class PublicMeasurement :: PublicMeasurable, PublicLabelled:
+    value: i32
+
+    fn measure() i32:
+        return this.value
+
+    fn label() str:
+        return "measurement"

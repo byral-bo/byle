@@ -1,0 +1,28 @@
+use std.str.{Str}
+
+fn main() i32:
+    if Str.contains("Byle language", "language") == false:
+        return 1
+    if Str.starts_with("Byle", "By") == false:
+        return 2
+    if Str.ends_with("Byle", "le") == false:
+        return 3
+    if Str.to_upper("Byle") != "BYLE":
+        return 4
+    if Str.to_lower("BYLE") != "byle":
+        return 5
+    if Str.trim("  Byle \n") != "Byle":
+        return 6
+    if Str.replace("one fish one", "one", "two") != "two fish two":
+        return 7
+    if Str.substr("Byle", 1, 99) != "yle":
+        return 8
+    if Str.substr("Byle", 4, 3) != "":
+        return 9
+    if Str.char_at("Byle", 1) != 121:
+        return 10
+    if Str.is_alpha(Str.char_at("Byle", 1)) == false:
+        return 11
+    if Str.char_at("Byle", 20) != 0:
+        return 12
+    return 0

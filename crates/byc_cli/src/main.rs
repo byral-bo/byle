@@ -1,5 +1,3 @@
-#![allow(clippy::filter_next, clippy::if_same_then_else, dead_code)]
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +20,13 @@ fn exe_path(path: &Path) -> PathBuf {
     } else {
         path.with_extension(ext)
     }
+}
+
+fn current_dir_or_exit() -> PathBuf {
+    env::current_dir().unwrap_or_else(|error| {
+        eprintln!("Error getting current directory: {error}");
+        process::exit(1);
+    })
 }
 
 fn main() {
@@ -56,7 +61,7 @@ fn main() {
         "lsp" => cmd_lsp(&args),
         "completions" => cmd_completions(&args),
         "_complete" => cmd_complete(&args),
-        "help" | "-h" => print_usage(),
+        "help" | "-h" | "--help" => print_usage(),
         "--version" | "-v" => {
             println!("{} v{}", bin_name(), env!("CARGO_PKG_VERSION"));
         }
@@ -194,6 +199,66 @@ fn build_target(args: &[String]) -> Option<String> {
         .cloned()
 }
 
+fn run_target_arg(args: &[String]) -> Option<&str> {
+    args.iter()
+        .position(|arg| arg == "--target")
+        .and_then(|index| args.get(index + 1))
+        .map(String::as_str)
+}
+
+fn run_compile_target(args: &[String]) -> Option<String> {
+    if run_target_arg(args) == Some("native") {
+        None
+    } else {
+        build_target(args)
+    }
+}
+
+fn target_matches_host(target: &str) -> bool {
+    if target == "native" {
+        return true;
+    }
+    match target {
+        "x86_64-apple-darwin" => cfg!(target_os = "macos") && cfg!(target_arch = "x86_64"),
+        "aarch64-apple-darwin" => cfg!(target_os = "macos") && cfg!(target_arch = "aarch64"),
+        "x86_64-unknown-linux-gnu" => {
+            cfg!(target_os = "linux") && cfg!(target_arch = "x86_64") && cfg!(target_env = "gnu")
+        }
+        "aarch64-unknown-linux-gnu" => {
+            cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") && cfg!(target_env = "gnu")
+        }
+        "x86_64-pc-windows-msvc" => {
+            cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") && cfg!(target_env = "msvc")
+        }
+        "x86_64-pc-windows-gnu" => {
+            cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") && cfg!(target_env = "gnu")
+        }
+        _ => false,
+    }
+}
+
+fn run_file_arg(args: &[String]) -> Option<String> {
+    let mut skip_next = false;
+    for arg in args.iter().skip(2) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg.starts_with("--") {
+            skip_next = matches!(arg.as_str(), "--target" | "--port" | "--host");
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--release" | "web" | "desktop" | "ios" | "native" | "wasm32"
+        ) {
+            continue;
+        }
+        return Some(arg.clone());
+    }
+    None
+}
+
 fn cmd_build(args: &[String]) {
     let release = args.iter().any(|a| a == "--release");
     let target = build_target(args);
@@ -219,7 +284,7 @@ fn cmd_build(args: &[String]) {
                 // Find next non-flag, non-target arg
                 args.iter()
                     .skip(2)
-                    .filter(|a| {
+                    .find(|a| {
                         !a.starts_with("--")
                             && *a != "--release"
                             && *a != "web"
@@ -228,7 +293,6 @@ fn cmd_build(args: &[String]) {
                             && *a != "native"
                             && *a != "freestanding"
                     })
-                    .next()
                     .cloned()
             }
             _ => file_arg,
@@ -239,7 +303,7 @@ fn cmd_build(args: &[String]) {
 
     if file_arg.is_none() {
         // Project mode
-        let project_root = match find_project_root(&std::env::current_dir().unwrap()) {
+        let project_root = match find_project_root(&current_dir_or_exit()) {
             Some(r) => r,
             None => {
                 eprintln!("No by.toml found");
@@ -339,7 +403,7 @@ fn cmd_build(args: &[String]) {
         return;
     }
     // Single-file mode: also resolve project dependencies if in a project
-    if let Some(project_root) = find_project_root(&std::env::current_dir().unwrap()) {
+    if let Some(project_root) = find_project_root(&current_dir_or_exit()) {
         resolve_and_check(&project_root);
     }
 
@@ -426,11 +490,7 @@ fn build_ui_backend_byx(
 
     // Write generated files
     for gen_file in &output_files.files {
-        let dst = if gen_file.path.starts_with("ios-app/") {
-            build_dir.join(&gen_file.path)
-        } else {
-            build_dir.join(&gen_file.path)
-        };
+        let dst = build_dir.join(&gen_file.path);
         if let Some(parent) = dst.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -502,7 +562,15 @@ fn build_ui_backend_byx(
 
 fn cmd_run(args: &[String]) {
     let release = args.iter().any(|a| a == "--release");
-    let target = build_target(args);
+    let target = run_compile_target(args);
+    if let Some(requested) = run_target_arg(args)
+        && !target_matches_host(requested)
+    {
+        eprintln!(
+            "Cannot run target '{requested}' on this host; use `by build <file.by> --target {requested}` to create a cross-target artifact"
+        );
+        process::exit(1);
+    }
     let is_desktop = target.as_deref() == Some("desktop") || target.as_deref() == Some("native");
     let is_ios = target.as_deref() == Some("ios") || target.as_deref() == Some("iphone");
     let is_web = target.as_deref() == Some("web") || target.as_deref() == Some("wasm32");
@@ -520,17 +588,11 @@ fn cmd_run(args: &[String]) {
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(8080);
 
-    // Filter out target name from file arguments
-    let is_target_word = |a: &str| matches!(a, "web" | "desktop" | "ios" | "native" | "wasm32");
-    let file_arg = args
-        .iter()
-        .skip(2)
-        .find(|a| !a.starts_with("--") && *a != "--release" && !is_target_word(a))
-        .cloned();
+    let file_arg = run_file_arg(args);
 
     if let Some(file) = &file_arg {
         // Single-file mode
-        if let Some(project_root) = find_project_root(&std::env::current_dir().unwrap()) {
+        if let Some(project_root) = find_project_root(&current_dir_or_exit()) {
             resolve_and_check(&project_root);
         }
         let file_idx = args.iter().position(|a| a == file).unwrap();
@@ -549,7 +611,7 @@ fn cmd_run(args: &[String]) {
         }
     } else {
         // Project mode
-        let project_root = match find_project_root(&std::env::current_dir().unwrap()) {
+        let project_root = match find_project_root(&current_dir_or_exit()) {
             Some(r) => r,
             None => {
                 eprintln!("No by.toml found");
@@ -672,7 +734,7 @@ fn compile_and_run_native(
 }
 
 fn run_dev_server(source: &str, file: &str, port: u16, _single_file: bool) {
-    let project_root = match find_project_root(&std::env::current_dir().unwrap()) {
+    let project_root = match find_project_root(&current_dir_or_exit()) {
         Some(r) => r,
         None => {
             eprintln!("No project context found. Run from a project directory.");
@@ -743,10 +805,25 @@ fn serve_static(port: u16, project_root: &Path) {
     }
 }
 
+fn check_native_source(source: &str, file: &str) -> Result<(), String> {
+    let output = byc_driver::pipeline::Pipeline::mir_source(source, file)?;
+    if output.analyzer.has_errors() {
+        output.analyzer.emit_diagnostics();
+        return Err("Type-check errors".to_string());
+    }
+    if !output.move_errors.is_empty() {
+        for error in output.move_errors {
+            eprintln!("Move error: {error}");
+        }
+        return Err("Move analysis errors".to_string());
+    }
+    Ok(())
+}
+
 fn cmd_check(args: &[String]) {
     if args.len() < 3 || args[2].starts_with("--") {
         // Project mode
-        if let Some(project_root) = find_project_root(&std::env::current_dir().unwrap()) {
+        if let Some(project_root) = find_project_root(&current_dir_or_exit()) {
             resolve_and_check(&project_root);
 
             if let Some(source_path) = main_source_path(&project_root) {
@@ -764,15 +841,8 @@ fn cmd_check(args: &[String]) {
                         }
                     }
                 } else {
-                    match byc_driver::pipeline::Pipeline::check_source(&source, &file) {
-                        Ok(output) => {
-                            if output.analyzer.has_errors() {
-                                output.analyzer.emit_diagnostics();
-                                process::exit(1);
-                            } else {
-                                println!("No errors found.");
-                            }
-                        }
+                    match check_native_source(&source, &file) {
+                        Ok(()) => println!("No errors found."),
                         Err(e) => {
                             eprintln!("Check error: {}", e);
                             process::exit(1);
@@ -790,7 +860,7 @@ fn cmd_check(args: &[String]) {
         return;
     }
     // Single-file mode: also resolve project dependencies if in a project
-    if let Some(project_root) = find_project_root(&std::env::current_dir().unwrap()) {
+    if let Some(project_root) = find_project_root(&current_dir_or_exit()) {
         resolve_and_check(&project_root);
     }
 
@@ -805,15 +875,8 @@ fn cmd_check(args: &[String]) {
             }
         }
     } else {
-        match byc_driver::pipeline::Pipeline::check_source(&source, file) {
-            Ok(output) => {
-                if output.analyzer.has_errors() {
-                    output.analyzer.emit_diagnostics();
-                    process::exit(1);
-                } else {
-                    println!("No errors found.");
-                }
-            }
+        match check_native_source(&source, file) {
+            Ok(()) => println!("No errors found."),
             Err(e) => {
                 eprintln!("Check error: {}", e);
                 process::exit(1);
@@ -859,7 +922,7 @@ fn cmd_fmt(args: &[String]) {
     let check = args.iter().any(|a| a == "--check");
 
     // Determine project root from cwd or explicit path
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = current_dir_or_exit();
 
     // Try loading format config from by.toml (from either cwd or the first explicit path)
     let config = {
@@ -881,7 +944,7 @@ fn cmd_fmt(args: &[String]) {
             let manifest_path = root.join("by.toml");
             if manifest_path.exists() {
                 if let Ok(toml_str) = fs::read_to_string(&manifest_path) {
-                    if let Ok(manifest) = byc_tools::package::Manifest::from_str(&toml_str) {
+                    if let Ok(manifest) = toml_str.parse::<byc_tools::package::Manifest>() {
                         manifest.format
                     } else {
                         byc_tools::package::FormatConfig::default()
@@ -932,7 +995,7 @@ fn cmd_fmt(args: &[String]) {
             .collect()
     } else {
         // No path — try project mode (format all in src/ and tests/)
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let cwd = current_dir_or_exit();
         if let Some(root) = byc_tools::package::find_project_root(&cwd) {
             let src_dir = root.join("src");
             let tests_dir = root.join("tests");
@@ -1570,7 +1633,7 @@ local -a cmds
 cmds=(
     'build:Compile project or file'
     'run:Compile and execute'
-    'check:Type-check without codegen'
+    'check:Analyze source and ownership without codegen'
     'parse:Parse and dump AST'
     'mir:Parse and dump MIR'
     'fmt:Format source code'
@@ -1603,7 +1666,7 @@ fn fish_completions(name: &str) -> String {
     format!(
         "complete -c {name} -f -a build -d \"Compile project or file\"
 complete -c {name} -f -a run -d \"Compile and execute\"
-complete -c {name} -f -a check -d \"Type-check without codegen\"
+complete -c {name} -f -a check -d \"Analyze source and ownership without codegen\"
 complete -c {name} -f -a parse -d \"Parse and dump AST\"
 complete -c {name} -f -a mir -d \"Parse and dump MIR\"
 complete -c {name} -f -a fmt -d \"Format source code\"
@@ -1674,8 +1737,8 @@ fn print_usage() {
     eprintln!("File commands:");
     eprintln!("  {name} build <file.by> [--target <triple>]     Compile single file");
     eprintln!("  {name} run   <file.byx>                        Compile and serve UI project");
-    eprintln!("  {name} run   <file.by>  [--target <triple>]    Compile and run single file");
-    eprintln!("  {name} check <file.by>     Type-check without codegen");
+    eprintln!("  {name} run   <file.by>  [--target <host-triple>] Compile and run on this host");
+    eprintln!("  {name} check <file.by>     Analyze source and ownership without codegen");
     eprintln!("  {name} parse <file.by>     Parse and dump AST");
     eprintln!("  {name} mir   <file.by>     Parse and dump MIR");
     eprintln!("  {name} fmt   [file/dir]    Format source files");
@@ -1699,7 +1762,7 @@ fn print_usage() {
 
 fn cmd_test(args: &[String]) {
     let release = args.iter().any(|a| a == "--release");
-    let project_root = match find_project_root(&std::env::current_dir().unwrap()) {
+    let project_root = match find_project_root(&current_dir_or_exit()) {
         Some(r) => r,
         None => {
             eprintln!("No by.toml found");
@@ -1879,7 +1942,7 @@ fn cmd_add(args: &[String]) {
         (dep_str.as_str(), "*")
     };
 
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = current_dir_or_exit();
     match Manifest::find_in_cwd() {
         Ok(mut manifest) => {
             manifest.add_dependency(name, version);
@@ -1936,12 +1999,12 @@ fn cmd_remove(args: &[String]) {
     match Manifest::find_in_cwd() {
         Ok(mut manifest) => {
             if manifest.remove_dependency(name) {
-                if let Err(e) = manifest.save_to_dir(&std::env::current_dir().unwrap()) {
+                if let Err(e) = manifest.save_to_dir(&current_dir_or_exit()) {
                     eprintln!("Error saving manifest: {}", e);
                     process::exit(1);
                 }
                 // Remove from std/<name>/
-                let std_dir = std::env::current_dir().unwrap().join("std").join(name);
+                let std_dir = current_dir_or_exit().join("std").join(name);
                 if std_dir.exists() {
                     fs::remove_dir_all(&std_dir)
                         .map_err(|e| format!("Failed to remove std/{name}: {}", e))
@@ -1962,7 +2025,7 @@ fn cmd_remove(args: &[String]) {
 }
 
 fn cmd_install(_args: &[String]) {
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = current_dir_or_exit();
     let project_root = match find_project_root(&cwd) {
         Some(r) => r,
         None => {
@@ -2016,7 +2079,7 @@ fn cmd_info(args: &[String]) {
     let dir = if args.len() > 2 {
         PathBuf::from(&args[2])
     } else {
-        std::env::current_dir().unwrap()
+        current_dir_or_exit()
     };
     match Manifest::find_in_directory(&dir) {
         Ok(manifest) => {
@@ -2077,7 +2140,7 @@ fn cmd_info(args: &[String]) {
 // ── New Commands ──
 
 fn cmd_publish(_args: &[String]) {
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = current_dir_or_exit();
     let manifest = match Manifest::find_in_cwd() {
         Ok(m) => m,
         Err(e) => {
@@ -2231,7 +2294,7 @@ fn cmd_login(_args: &[String]) {
 }
 
 fn cmd_update(_args: &[String]) {
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = current_dir_or_exit();
     let project_root = match find_project_root(&cwd) {
         Some(r) => r,
         None => {
@@ -2258,7 +2321,7 @@ fn cmd_update(_args: &[String]) {
 }
 
 fn cmd_outdated(_args: &[String]) {
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = current_dir_or_exit();
     let project_root = match find_project_root(&cwd) {
         Some(r) => r,
         None => {
@@ -2438,52 +2501,81 @@ fn load_source(args: &[String], index: usize) -> String {
     }
 }
 
-fn ensure_main(source: &str) -> String {
-    if source.contains("fn main(") || source.contains("fn main ") {
-        source.to_string()
-    } else {
-        let mut top = Vec::new();
-        let mut body = Vec::new();
-        let mut in_top_decl = false;
-        for line in source.lines() {
-            let trimmed = line.trim();
-            let leading = line.len() - trimmed.len();
-            if leading == 0 && !in_top_decl {
-                let is_top = trimmed.is_empty()
-                    || trimmed.starts_with('#')
-                    || trimmed.starts_with("from ")
-                    || trimmed.starts_with("import ")
-                    || trimmed.starts_with("final ")
-                    || trimmed.starts_with("class ")
-                    || trimmed.starts_with("abstract ")
-                    || trimmed.starts_with("struct ")
-                    || trimmed.starts_with("enum ")
-                    || trimmed.starts_with("type ")
-                    || trimmed.starts_with("fn ");
-                if is_top {
-                    top.push(line.to_string());
-                    in_top_decl = trimmed.ends_with(':');
-                    continue;
-                }
-                body.push(line.to_string());
-            } else if leading > 0 && in_top_decl {
-                top.push(line.to_string());
-                in_top_decl = trimmed.ends_with(':');
-            } else {
-                body.push(line.to_string());
-                in_top_decl = false;
-            }
-        }
-        let top_str = top.join("\n");
-        let body_str: String = body
-            .iter()
-            .map(|l| format!("    {}", l))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if top_str.trim().is_empty() {
-            format!("fn main() i32:\n{}\n    0", body_str)
+#[cfg(test)]
+mod run_cli_tests {
+    use super::{run_compile_target, run_file_arg, target_matches_host};
+
+    #[test]
+    fn run_skips_target_value_before_source_path() {
+        let args = [
+            "by".to_string(),
+            "run".to_string(),
+            "--target".to_string(),
+            "x86_64-unknown-linux-gnu".to_string(),
+            "examples/hello.by".to_string(),
+        ];
+        assert_eq!(run_file_arg(&args).as_deref(), Some("examples/hello.by"));
+    }
+
+    #[test]
+    fn run_skips_platform_selector_and_option_values() {
+        let args = [
+            "by".to_string(),
+            "run".to_string(),
+            "desktop".to_string(),
+            "--port".to_string(),
+            "8080".to_string(),
+            "app.byx".to_string(),
+        ];
+        assert_eq!(run_file_arg(&args).as_deref(), Some("app.byx"));
+    }
+
+    #[test]
+    fn native_is_the_only_non_triple_run_alias() {
+        assert!(target_matches_host("native"));
+        assert!(!target_matches_host("wasm32-unknown-unknown"));
+        assert!(!target_matches_host("x86_64-unknown-linux-musl"));
+        assert!(!target_matches_host("x86_64-vendor-unknown-linux-gnu"));
+    }
+
+    #[test]
+    fn recognizes_the_current_supported_host_triple() {
+        let host_triple = if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") {
+            Some("aarch64-apple-darwin")
+        } else if cfg!(target_os = "macos") && cfg!(target_arch = "x86_64") {
+            Some("x86_64-apple-darwin")
+        } else if cfg!(target_os = "linux")
+            && cfg!(target_arch = "aarch64")
+            && cfg!(target_env = "gnu")
+        {
+            Some("aarch64-unknown-linux-gnu")
+        } else if cfg!(target_os = "linux")
+            && cfg!(target_arch = "x86_64")
+            && cfg!(target_env = "gnu")
+        {
+            Some("x86_64-unknown-linux-gnu")
+        } else if cfg!(target_os = "windows")
+            && cfg!(target_arch = "x86_64")
+            && cfg!(target_env = "msvc")
+        {
+            Some("x86_64-pc-windows-msvc")
         } else {
-            format!("{}\n\nfn main() i32:\n{}\n    0", top_str, body_str)
+            None
+        };
+        if let Some(host_triple) = host_triple {
+            assert!(target_matches_host(host_triple));
         }
+    }
+
+    #[test]
+    fn explicit_native_run_target_uses_the_default_host_triple() {
+        let args = [
+            "by".to_string(),
+            "run".to_string(),
+            "--target".to_string(),
+            "native".to_string(),
+            "examples/hello.by".to_string(),
+        ];
+        assert_eq!(run_compile_target(&args), None);
     }
 }

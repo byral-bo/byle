@@ -1,0 +1,12 @@
+final class Box<T>:
+    value: T
+
+    fn op_eq(this, other: Box<T>) bool:
+        return true
+
+fn main() i32:
+    numbers = Box<i32> { value: 1 }
+    words = Box<str> { value: "one" }
+    if numbers == words:
+        return 1
+    return 0

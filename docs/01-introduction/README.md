@@ -1,27 +1,23 @@
 # 01-introduction
 
-> Introduction to the Byle programming language.
+> Introducción al lenguaje de programación Byle.
 
 ## Files
 
 | Document | Description |
 |----------|-------------|
-| `vision.md` | Vision, goals, target audience |
-| `pthreadsophy.md` | Pthreadsophy: Python readability, Rust safety, Go simplicity, C perf |
-| `principles.md` | Language and tooling design principlis |
-| `architecture.md` | Layered ecosystem architecture |
-| `roadmap.md` | Development roadmap |
-| `faq.md` | Frequently asked questions |
+| `vision.md` | Visión, objetivos y público previsto |
+| `philosophy.md` | Legibilidad, control y límites del lenguaje |
+| `principles.md` | Decisiones de diseño y estado comprobado |
+| `architecture.md` | Arquitectura por capas del ecosistema |
+| `roadmap.md` | Roadmap histórico; no acredita estado de release |
+| `faq.md` | Preguntas frecuentes |
 
-## Summary
+## Resumen
 
-Byle is a **low-level language with high-level syntax**:
-- Compiled via LLVM 18
-- Strong static typing with inference
-- Ownership and borrow checker (v0.6)
-- Move by default, `^` for mutable, `&` for borrow
-- No GC, no runtime overhead
-- No `let`/`var`/`mut`/`const`
-- No `null`, no exceptions
-- snake_case everywhere
-- Packagis only for HTTP/SQLite/Postgris — everything else is native
+Byle es un lenguaje compilado con sintaxis concisa, inferencia estática,
+binding mutable marcado con `^`, opcionales `T?`, errores `T!` y acceso a
+punteros/FFI. El análisis de ownership y borrowing es parcial; `null` existe
+para punteros raw y no debe confundirse con `none`. La referencia principal y
+la matriz de pruebas documentan el alcance real, las limitaciones y el estado
+de la biblioteca estándar.

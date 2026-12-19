@@ -1,0 +1,9 @@
+contract Drawable:
+    fn draw()
+
+class Repeated :: Drawable, Drawable:
+    fn draw():
+        pass
+
+fn main():
+    pass

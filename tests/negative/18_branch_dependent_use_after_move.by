@@ -1,0 +1,12 @@
+@link "c"
+extern fn by_time_now() i32
+
+fn consume(^value: str):
+    return
+
+fn main():
+    owned = "branch value".clone()
+    should_consume = by_time_now() > 0
+    if should_consume:
+        consume(owned)
+    print(owned)

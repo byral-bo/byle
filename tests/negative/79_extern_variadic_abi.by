@@ -1,0 +1,4 @@
+extern fn foreign_sum(...values: i32) i32
+
+fn main():
+    foreign_sum(1, 2)

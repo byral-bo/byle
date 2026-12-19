@@ -1,0 +1,5 @@
+fn invalid_error_payload() i32!:
+    return error(42)
+
+fn main():
+    invalid_error_payload()

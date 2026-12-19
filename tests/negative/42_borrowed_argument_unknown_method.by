@@ -1,0 +1,10 @@
+class UnknownSink:
+    pass
+
+fn forward_borrow_to_unknown_method(sink: UnknownSink, value: &str):
+    sink.retain(value)
+
+fn main():
+    sink = UnknownSink()
+    value = "must not escape"
+    forward_borrow_to_unknown_method(sink, value)

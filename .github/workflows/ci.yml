@@ -10,6 +10,25 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  validate-powershell:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse Windows installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/install.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+
   test:
     strategy:
       fail-fast: false
@@ -23,16 +42,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test POSIX installers with mocked downloads
+        run: python3 scripts/test_installer.py
+
+      - name: Verify macOS runner architecture
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
+      - name: Install WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+
       - name: Install LLVM 18 (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq llvm-18-dev libpolly-18-dev libzstd-dev pkg-config
+          sudo apt-get install -y -qq llvm-18-dev lld-18 libpolly-18-dev libzstd-dev pkg-config
           # Verify Polly is findable
           ls /usr/lib/llvm-18/lib/libPolly* 2>/dev/null || echo "No Polly static lib found"
           echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> $GITHUB_ENV
@@ -41,7 +70,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew update
-          brew install llvm@18
+          brew install llvm@18 lld
           brew link --overwrite llvm@18
           echo "LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)" >> $GITHUB_ENV
           echo "$(brew --prefix llvm@18)/bin" >> $GITHUB_PATH
@@ -60,10 +89,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
 
       - name: Clippy (strict)
-        run: cargo clippy --workspace --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Security audit (RustSec)
         if: runner.os == 'Linux'
@@ -83,6 +112,12 @@ jobs:
 
       - name: E2E tests (.by)
         run: ./scripts/test-by.sh
+
+      - name: Allocator-instrumented ownership regression
+        run: ./scripts/test-allocator-cleanup.sh ./target/release/by
+
+      - name: WebAssembly smoke test
+        run: bash scripts/test-wasm.sh
 
   test-arm:
     runs-on: ubuntu-24.04-arm
@@ -113,7 +148,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
+
+      - name: Clippy (strict)
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Build release
         run: |
@@ -127,4 +165,7 @@ jobs:
 
       - name: E2E tests (.by)
         run: ./scripts/test-by.sh
+
+      - name: Allocator-instrumented ownership regression
+        run: ./scripts/test-allocator-cleanup.sh ./target/release/by
 

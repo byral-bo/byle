@@ -1,79 +1,11 @@
 # Diagnostics
 
-> Sistema de errors y diagnosticos del compiler.
-> Crate: `byc_core/src/diagnostics.rs` / `byc_core/src/span.rs`
+Esta página enlaza al catálogo vigente de diagnósticos. La lista de códigos,
+títulos y severidades se mantiene en
+[`03-language/error-handling/diagnostics.md`](../03-language/error-handling/diagnostics.md),
+y su implementación en `crates/byc_core/src/diagnostic.rs`. No se mantiene una
+segunda tabla aquí para evitar códigos y descripciones divergentes.
 
-## Responsabilidad
-
-El sistema de diagnosticos provee errors y warnings with ubicacion precisa
-en code source, facilitando depuracion.
-
-## Error Codes
-
-Cada error has un code unico:
-
-| Code | Significado |
-|--------|-------------|
-| `BYLE-E0001` | Type mismatch |
-| `BYLE-E0002` | Syntax error |
-| `BYLE-E0003` | Undefined type |
-| `BYLE-E0004` | Cannot modify immutable |
-| `BYLE-E0005` | Undefined function |
-| `BYLE-E0006` | Wrong number of arguments |
-| `BYLE-E0007` | Cannot modify constant |
-| `BYLE-E0008` | Invalid assignment target |
-| `BYLE-E0009` | Undefined symbol |
-| `BYLE-E0010` | Wrong number of type arguments |
-| `BYLE-E0011` | Ambiguous type |
-| `BYLE-E0012` | Return type mismatch |
-| `BYLE-E0013` | Move analysis error |
-
-## Estructura
-
-```rust
- struct Diagnostic {
- code: ErrorCode,
- message: String,
- span: Option<Span>,
- notes: Vec<String>,
-}
-
- struct Span {
- start: usize, // byte offset
- end: usize,
- line: u32,
- column: u32,
-}
-```
-
-## Formato de output
-
-```
-BYLE-E0001: Type mismatch
-
- expected 'i32', found 'str'
-
- --> file.by:10:5
- |
-10 | x = "hello" + 42
- | ^^^^^^^^^^^^^ expected i32 here
- |
-```
-
-## Warnings
-
-Ademore de errors, compiler produce warnings:
-
-| Warning | Condition |
-|---------|-----------|
-| Unused variable | Variable declarada pero nunca usada |
-| Unused import | Import de module no utilizado |
-| Unreachable code | Code after de return/break |
-| Deprecated feature | Uso de syntax obsoleta |
-| Implicit conversion | Conversion de typis without `as` |
-
-## See also
-
-- `semantic.md` — Genera mayoria de errors semanticos
-- `parser.md` — Genera errors sintacticos
-- `borrow-analysis.md` — Genera errors de ownership
+Las posiciones de código de usuario permanecen relativas al archivo fuente,
+incluido cuando el pipeline inyecta declaraciones internas. Los errores de
+visibilidad de implementaciones de contratos usan `BYLE-E0022`.

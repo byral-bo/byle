@@ -1,0 +1,14 @@
+fn sum(...values: i32) i32:
+    return values[0] + values[1]
+
+fn offset(base: i32 = 10, ...values: i32) i32:
+    return base + values[0] + values[1]
+
+fn count(...values: i32) i32:
+    return values.len()
+
+fn main():
+    if sum(17, 29) == 46 and offset() == 10 and offset(10, 20, 30) == 60 and count() == 0:
+        print("PASS: variadic arguments pack zero, many and trailing values")
+    else:
+        print("FAIL: variadic arguments were not packed correctly")

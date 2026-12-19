@@ -1,0 +1,43 @@
+extern fn by_allocator_allocation_count() i64
+extern fn by_allocator_deallocation_count() i64
+
+class TextBox:
+    value: str
+
+    TextBox(value: str):
+        this.value = value.clone()
+
+enum Message:
+    Box(TextBox)
+    Empty
+
+struct Envelope:
+    message: Message
+
+fn make_envelope() Envelope:
+    source = TextBox("class payload")
+    message = Message.Box(source)
+    return Envelope { message: message }
+
+fn check_payload_cleanup() bool:
+    envelope = make_envelope()
+    match envelope.message:
+        Message.Box(box):
+            return box.value == "class payload"
+        Message.Empty:
+            return false
+
+fn allocations_balanced(before_allocations: i64, before_deallocations: i64) bool:
+    allocated = by_allocator_allocation_count() - before_allocations
+    deallocated = by_allocator_deallocation_count() - before_deallocations
+    return allocated > 0 and allocated == deallocated
+
+fn main() i32:
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_payload_cleanup() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: enum class payload cleanup is unbalanced\n")
+        return 1
+
+    print("PASS: enum class payload allocation/deallocation totals balance\n")
+    return 0

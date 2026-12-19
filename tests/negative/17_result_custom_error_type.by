@@ -1,0 +1,5 @@
+fn accepts_unsupported_error_type(value: Result<i32, i64>):
+    print("unreachable")
+
+fn main():
+    print("unreachable")

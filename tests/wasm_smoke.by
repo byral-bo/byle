@@ -1,0 +1,279 @@
+extern fn by_i64_to_str(value: i64) ptr
+extern fn by_strlen(value: ptr) i32
+extern fn by_free(value: ptr) i32
+
+enum WasmPayload:
+    Text(str)
+    Count(i32)
+
+struct WasmInner:
+    value: str
+
+struct WasmOuter:
+    inner: WasmInner
+
+struct WasmEnumInner:
+    payload: WasmPayload
+
+struct WasmEnvelope:
+    inner: WasmEnumInner
+
+struct WasmOwnedRecord:
+    name: str
+    score: i32
+
+struct WasmWideOwnedRecord:
+    a: str
+    b: str
+    c: str
+    d: str
+    e: str
+    f: str
+    g: str
+    h: str
+    i: str
+
+struct WasmAggregatePayload:
+    value: str
+
+enum WasmAggregateEvent:
+    Item(WasmAggregatePayload)
+    Count(i32)
+
+class WasmBasePayload:
+    value: str
+
+    fn text() str:
+        return this.value.clone()
+
+class WasmClassPayload :: WasmBasePayload:
+    WasmClassPayload(value: str):
+        super(value.clone())
+
+    fn duplicate() str:
+        return this.value.clone()
+
+enum WasmClassEvent:
+    Item(WasmClassPayload)
+
+struct WasmClassEnvelope:
+    event: WasmClassEvent
+
+fn make_wasm_payload() WasmPayload:
+    return WasmPayload.Text("wasm enum payload".clone())
+
+fn make_wasm_outer(^value: str) WasmOuter:
+    inner = WasmInner { value: value }
+    return WasmOuter { inner: inner }
+
+fn make_wasm_envelope(^value: str) WasmEnvelope:
+    payload = WasmPayload.Text(value)
+    inner = WasmEnumInner { payload: payload }
+    return WasmEnvelope { inner: inner }
+
+fn make_wasm_aggregate_event() WasmAggregateEvent:
+    payload = WasmAggregatePayload { value: "owned aggregate enum payload".clone() }
+    return WasmAggregateEvent.Item(payload)
+
+fn make_wasm_class_envelope() WasmClassEnvelope:
+    payload = WasmClassPayload("wasm class enum payload")
+    event = WasmClassEvent.Item(payload)
+    return WasmClassEnvelope { event: event }
+
+fn increment_wasm_i64(value: ^&i64):
+    value = value.get() + 7
+
+fn increment_wasm_f64(value: ^&f64):
+    value = value.get() + 2.25
+
+fn increment_wasm_i8(value: ^&i8):
+    value.set(value.get() + 1)
+
+fn increment_wasm_i32(value: ^&i32):
+    value.set(value.get() + 7)
+
+fn increment_wasm_i16(value: ^&i16):
+    value.set(value.get() + 123)
+
+fn increment_wasm_f32(value: ^&f32):
+    value.set(value.get() + (0.25 as f32))
+
+fn enable_wasm_bool(value: ^&bool):
+    value.set(true)
+
+fn set_wasm_u8(value: ^&u8):
+    value.set(253 as u8)
+
+fn set_wasm_u16(value: ^&u16):
+    value.set(65500 as u16)
+
+fn set_wasm_u32(value: ^&u32):
+    value.set(3000000001 as u32)
+
+fn set_wasm_u64(value: ^&u64):
+    value.set(5000000007 as u64)
+
+fn set_wasm_char(value: ^&char):
+    value.set('🦊')
+
+fn main() i32:
+    class_envelope = make_wasm_class_envelope()
+    match class_envelope.event:
+        WasmClassEvent.Item(value):
+            if value.value != "wasm class enum payload" or value.text() != "wasm class enum payload" or value.duplicate() != "wasm class enum payload":
+                return -47
+
+    scalar_clear: ^[i32] = [1, 2]
+    scalar_clear.clear()
+    if scalar_clear.len() != 0:
+        return -26
+    owned_records: ^[WasmOwnedRecord] = [WasmOwnedRecord { name: "first".clone(), score: 10 }, WasmOwnedRecord { name: "second".clone(), score: 20 }]
+    if owned_records[0].score != 10:
+        return -41
+    if owned_records[1].score != 20:
+        return -45
+    owned_records[0] = WasmOwnedRecord { name: "replacement".clone(), score: 30 }
+    if owned_records[0].score != 30:
+        return -42
+    owned_records.clear()
+    if owned_records.len() != 0:
+        return -43
+    owned_records.push(WasmOwnedRecord { name: "reused".clone(), score: 40 })
+    if owned_records[0].score != 40:
+        return -44
+    wide_records: ^[WasmWideOwnedRecord] = [WasmWideOwnedRecord {
+        a: "a".clone(), b: "b".clone(), c: "c".clone(),
+        d: "d".clone(), e: "e".clone(), f: "f".clone(),
+        g: "g".clone(), h: "h".clone(), i: "last-field".clone()
+    }]
+    if wide_records[0].i != "last-field":
+        return -46
+    wide_records.clear()
+    nested_lists: ^[[str]] = [["new".clone()]]
+    nested_lists[0] = ["old".clone()]
+    if nested_lists.len() != 1:
+        return -21
+    nested_group: ^[str] = nested_lists[0]
+    if nested_group.len() != 1:
+        return -22
+    if by_strlen(nested_group[0] as ptr) != 3:
+        return -23
+    clearable: ^[str] = ["discard in wasm".clone()]
+    clearable.clear()
+    if clearable.len() != 0:
+        return -24
+    clearable.push("reused after clear".clone())
+    if by_strlen(clearable[0] as ptr) != 18:
+        return -25
+    empty: ^[i32] = []
+    if empty.pop().is_some():
+        return -30
+    if empty.pop_first().is_some():
+        return -31
+    zero_values: ^[i32] = [0]
+    zero = zero_values.pop().unwrap()
+    if zero != 0:
+        return -32
+    invalid_index: ^[i32] = [1]
+    if invalid_index.remove_at(-1).is_some():
+        return -33
+    if invalid_index.remove_at(1).is_some():
+        return -34
+    transfer: ^[str] = ["middle".clone(), "last".clone()]
+    popped = transfer.pop().unwrap()
+    if by_strlen(popped as ptr) != 4:
+        return -27
+    first = transfer.pop_first().unwrap()
+    if by_strlen(first as ptr) != 6:
+        return -28
+    indexed: ^[str] = ["removed".clone()]
+    removed = indexed.remove_at(0).unwrap()
+    if by_strlen(removed as ptr) != 7:
+        return -29
+    enabled = true
+    ratio: f64 = 3.5
+    letter = 'λ'
+    rendered = "{enabled}:{ratio}:{letter}"
+    if rendered != "true:3.5:λ":
+        return -8
+    wide: ^i64 = 5000000000
+    increment_wasm_i64(^&wide)
+    if wide.get() != 5000000007:
+        return -9
+    fraction: ^f64 = 1.25
+    increment_wasm_f64(^&fraction)
+    if fraction.get() != 3.5:
+        return -10
+    tiny: ^i8 = (-100) as i8
+    increment_wasm_i8(^&tiny)
+    if tiny.get() != -99:
+        return -11
+    signed_word: ^i32 = 2147483640
+    increment_wasm_i32(^&signed_word)
+    if signed_word.get() != 2147483647:
+        return -20
+    short: ^i16 = 30000 as i16
+    increment_wasm_i16(^&short)
+    if short.get() != 30123:
+        return -12
+    small_fraction: ^f32 = 1.5 as f32
+    increment_wasm_f32(^&small_fraction)
+    if small_fraction.get() != (1.75 as f32):
+        return -13
+    enabled_ref: ^bool = false
+    enable_wasm_bool(^&enabled_ref)
+    if enabled_ref.get() != true:
+        return -14
+    unsigned_byte: ^u8 = 250 as u8
+    set_wasm_u8(^&unsigned_byte)
+    if unsigned_byte.get() != (253 as u8):
+        return -15
+    unsigned_short: ^u16 = 65000 as u16
+    set_wasm_u16(^&unsigned_short)
+    if unsigned_short.get() != (65500 as u16):
+        return -16
+    unsigned_word: ^u32 = 3000000000 as u32
+    set_wasm_u32(^&unsigned_word)
+    if unsigned_word.get() != (3000000001 as u32):
+        return -17
+    unsigned_wide: ^u64 = 5000000000 as u64
+    set_wasm_u64(^&unsigned_wide)
+    if unsigned_wide.get() != (5000000007 as u64):
+        return -18
+    mutable_letter: ^char = 'λ'
+    set_wasm_char(^&mutable_letter)
+    if mutable_letter.get() != '🦊':
+        return -19
+
+    text = by_i64_to_str(-9223372036854775808)
+    if text == null:
+        return -1
+    length = by_strlen(text as ptr)
+    free_status = by_free(text)
+    if free_status != 0:
+        return -2
+    owned = make_wasm_payload()
+    match owned:
+        WasmPayload.Text(value):
+            if by_strlen(value as ptr) != 17:
+                return -3
+        WasmPayload.Count(value):
+            return -4
+    envelope = make_wasm_envelope("nested wasm enum payload".clone())
+    match envelope.inner.payload:
+        WasmPayload.Text(value):
+            if by_strlen(value as ptr) != 24:
+                return -6
+        WasmPayload.Count(_):
+            return -7
+    nested = make_wasm_outer("nested wasm aggregate".clone())
+    if by_strlen(nested.inner.value as ptr) != 21:
+        return -5
+    aggregate_event = make_wasm_aggregate_event()
+    match aggregate_event:
+        WasmAggregateEvent.Item(payload):
+            if by_strlen(payload.value as ptr) != 28:
+                return -47
+        WasmAggregateEvent.Count(_):
+            return -48
+    return length

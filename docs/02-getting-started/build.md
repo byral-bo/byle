@@ -1,46 +1,51 @@
-# Build
+# Build y ejecución
 
-> Compilar proyectos Byle with CLI `by`.
+La CLI actual es `by`; las formas verificables aparecen en `by help`.
 
-## Compilar un file
+## Archivo individual
 
-```bash
-by build file.by # compile (debug)
-by build --release file.by # compile with optimizaciones
-by build file.by -o output # especificar name de output
+```sh
+by check examples/hello.by
+by run examples/hello.by
+by build examples/hello.by
+by build examples/hello.by --target aarch64-apple-darwin
 ```
 
-## Compilar y execute
+`by run` compila y ejecuta `.by`; `by build` genera un ejecutable nativo. El
+nombre/salida se determina por la implementación actual; no documentar `-o`
+hasta que la CLI lo soporte.
+`by run --target` solo acepta un triple que coincida con el host, pues no puede
+ejecutar un binario cruzado. Para compilar otro target usa `by build` y ejecuta
+el artefacto en la plataforma correspondiente; para WASM usa el flujo de
+[compilación WASM](../06-compiler/wasm.md).
 
-```bash
-by run file.by # compila y ejecuta
-by run --release file.by # compila optimizado y ejecuta
+## Proyecto
+
+Desde el directorio del proyecto que contiene `by.toml`:
+
+```sh
+by check
+by build
+by build --release
+by run
+by test
 ```
 
-## Type-check rapido
+La selección del entry point prioriza el campo `main` de `by.toml` cuando está
+configurado; la resolución de esa ruta y el error ante un archivo ausente
+tienen cobertura en `tests/fixtures/project_configured_main/` ejecutada por
+`scripts/test-by.sh`. Sin `main`, se aplican las rutas convencionales descritas
+en [layout de proyectos](project-layout.md). La matriz de layouts sigue siendo
+limitada.
 
-```bash
-by check file.by # solo type checking, without code objeto
+## Tests de repositorio
+
+```sh
+cargo test --workspace --locked
+./scripts/test-by.sh ./target/release/by
+./scripts/pre-release-check.sh
 ```
 
-## Proyectos
-
-```bash
-by build # compile proyecto current
-by build --release # compile en release
-by check # type-check del proyecto
-```
-
-## Flags
-
-| Flag | Description |
-|------|-------------|
-| `--release` | Compilation optimizada (O3 + LTO) |
-| `-o` | Nombre del binary de output |
-| `--target` | Target triple (ej: `wasm32`) |
-
-## See also
-
-- `installation.md` — Instalar Byle
-- `first-program.md` — Primer program
-- `06-compiler/pipeline.md` — Pipeline de compilation
+La compuerta de pre-release requiere `cargo-audit`. El éxito es evidencia de
+los tests incluidos en esa compuerta en el host actual; no certifica cada API
+del lenguaje/stdlib ni otras plataformas.

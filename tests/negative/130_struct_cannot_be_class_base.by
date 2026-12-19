@@ -1,0 +1,8 @@
+struct Data:
+    value: i32
+
+class InvalidChild :: Data:
+    pass
+
+fn main():
+    pass

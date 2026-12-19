@@ -1,0 +1,12 @@
+fn load_value() i32!:
+    return error("unavailable")
+
+class Resource:
+    value: i32
+
+    Resource():
+        this.value = load_value()!
+
+fn main():
+    resource = Resource()
+    print(resource.value.to_str())

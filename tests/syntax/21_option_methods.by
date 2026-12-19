@@ -1,0 +1,14 @@
+fn main():
+    present: i32? = some(42)
+    absent: i32? = none
+
+    if not present.is_some():
+        print("FAIL: some was reported absent")
+    if not absent.is_none():
+        print("FAIL: none was reported present")
+    if present.unwrap() != 42:
+        print("FAIL: unwrap returned the wrong payload")
+    if present.unwrap_or(7) != 42:
+        print("FAIL: unwrap_or ignored the payload")
+    if absent.unwrap_or(7) != 7:
+        print("FAIL: unwrap_or ignored the default")

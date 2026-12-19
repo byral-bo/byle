@@ -1,0 +1,9 @@
+struct PointerBox:
+    address: ptr
+
+fn leak_address(value: &str) PointerBox:
+    return PointerBox { address: value as ptr }
+
+fn main():
+    text = "temporary"
+    leaked = leak_address(text)

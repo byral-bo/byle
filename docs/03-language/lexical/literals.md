@@ -1,83 +1,49 @@
-# Lexical Structure
-
-## Source file format [x]
-
-Byle source filis use **UTF-8** encoding. file extension: `.by`.
-
-## Indentation [x]
-
-Indentation definis block structure. **4 spaces** per level.
+# Literales
 
 ```by
-fn main() i32:
- x = 1
- if x > 0:
- x + 1
+integer = 42
+hex = 0x2A
+binary = 0b101010
+float = 3.14
+enabled = true
+disabled = false
+letter = 'B'
+text = "Byle"
+missing: i32? = none
 ```
 
-## Comments [x]
+Los strings admiten escapes e interpolación en las formas implementadas por el
+parser. Consultar [interpolación](../syntax/string-interpolation.md) para sus
+restricciones.
+
+## Ausencia y punteros
+
+`none` representa ausencia opcional y debe usarse con `T?`. `null` es un
+literal distinto de puntero nulo (`ptr`), no una segunda forma de `none`:
 
 ```by
-# Line comment
-## Doc comment (appears before declarations)
+missing: i32? = none
+pointer: ptr = null
 ```
-Note: no `/* */` block comments.
 
-## Identifiers [x]
+El typechecker acepta la primera forma y rechaza `null` en un opcional.
+`None` con mayúscula no es el literal canónico.
 
-Identifiers start with a letter or underscore, followed by letters, digits, or underscores.
+Los enteros se infieren como `i32` cuando caben y como `i64` para valores que
+exceden ese rango, según las reglas actuales de tipos. Los casts a tipos más
+estrechos tienen reglas propias y no se deben confundir con la aritmética.
+
+La suma, resta y multiplicación de enteros de ancho fijo son modulares: el
+resultado conserva los N bits bajos, módulo `2^N`. Por ejemplo:
 
 ```by
-name # public
-_name # protected
-__name # private
-foo123 # digits allowed
+max_signed: i8 = 127
+one_signed: i8 = 1
+wrapped_signed: i8 = max_signed + one_signed  # -128
+max_unsigned: u8 = 255
+one_unsigned: u8 = 1
+wrapped_unsigned: u8 = max_unsigned + one_unsigned  # 0
 ```
 
-## Keywords [x]
-
-```
-fn class final abstract enum
-contract type if elif else
-while for in match return
-break continue defer guard unsafe
-async await static true false
-none error ok and or
-not is as this import
-from
-```
-
-## Operators [x]
-
-| Symbol | Description |
-|---------|-------------|
-| `+` `-` `*` `/` `%` | Arithmetic |
-| `**` | Power |
-| `==` `!=` `<` `>` `<=` `>=` | Compariare |
-| `and` `or` `not` | Logical |
-| `&` `\|` `^` `<<` `>>` | Bitwise |
-| `..` `..=` `..<` | Range |
-| `=` `+=` `-=` `*=` `/=` `%=` | Assignment |
-| `is` `as` | Type test and cast |
-
-## Literals [x]
-
-```by
-42 # integer decimal
-0xFF # hexadecimal
-0b1010 # binary
-3.14 # float
-"hello" # string
-true # boolean
-false
-None # null value (None with mayuscula)
-```
-
-## Integer literal typis [x]
-
-The default type for integer literals is `i32`. Valuis exceeding `i32` range are inferred as `i64`.
-
-```by
-x = 42 # i32
-y: i64 = 42 # explicit i64
-```
+No hay panic ni detección automática de overflow para estas operaciones.
+División por cero y overflow de punto flotante son reglas distintas.

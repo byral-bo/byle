@@ -1,0 +1,45 @@
+# `super.method()` must call the immediate parent's implementation, even when
+# the child overrides that method.
+class Base:
+    fn label() str:
+        return "base"
+
+    fn score(value: i32) i32:
+        return value + 1
+
+    fn fallible_score(value: i32) i32!:
+        return ok(value + 1)
+
+class Child :: Base:
+    fn label() str:
+        return "child"
+
+    fn parent_label() str:
+        return super.label()
+
+    fn score(value: i32) i32:
+        return super.score(value) + 10
+
+    fn fallible_score(value: i32) i32!:
+        parent_value = super.fallible_score(value)!
+        return ok(parent_value + 10)
+
+class Leaf :: Child:
+    fn score(value: i32) i32:
+        return super.score(value) + 100
+
+fn main() i32:
+    child = Child()
+    if child.label() != "child":
+        return 1
+    if child.parent_label() != "base":
+        return 2
+    if child.score(1) != 12:
+        return 3
+    leaf = Leaf()
+    if leaf.score(1) != 112:
+        return 4
+    if child.fallible_score(1)! != 12:
+        return 5
+    println("super dispatch: ok")
+    return 0

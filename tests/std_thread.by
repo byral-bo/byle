@@ -1,0 +1,24 @@
+use std.thread.{Thread}
+
+fn worker(value: i64) i64:
+    return value + 1
+
+fn main() i32:
+    handle = Thread.spawn(worker as ptr, 41)
+    if handle == 0:
+        return 1
+    if Thread.join(handle) != 42:
+        return 2
+    if Thread.join(handle) != 0:
+        return 8
+    if Thread.join(0) != 0:
+        return 3
+    if Thread.spawn(null, 9) != 0:
+        return 4
+    if Thread.parallel_for(null, 0, 10) != 0:
+        return 5
+    if Thread.parallel_for(worker as ptr, 5, 2) != 0:
+        return 6
+    if Thread.parallel_for(worker as ptr, 0, 100) != 0:
+        return 7
+    return 0

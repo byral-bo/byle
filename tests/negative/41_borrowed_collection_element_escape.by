@@ -1,0 +1,16 @@
+fn leak_first_text(items: &[str]) str:
+    return items[0]
+
+fn leak_dictionary_value(values: &{str: str}) str:
+    return values["key"]
+
+fn leak_dictionary_method_value(values: &{str: str}) str:
+    return values.get("key")
+
+fn leak_owned_dictionary_method_value() str:
+    values: {str: str} = {"key": "owned by dictionary"}
+    return values.get("key")
+
+fn main():
+    values: [str] = ["borrowed"]
+    print(leak_first_text(&values))

@@ -1,21 +1,83 @@
 # Genericos — tipos y funciones genericas
 
-final class Box<T>:
+final class Box<T: Copy>:
     value: T
 
-    fn get(this) T:
+    fn get() T:
         return this.value
 
 final class Pair<A, B>:
     first: A
     second: B
 
-fn firstOf<T>(items: &{T}) T:
+final class DefaultBox<T: Copy>:
+    value: T
+    bonus: i32 = 5
+
+    fn bonus_value() i32:
+        return this.bonus
+
+final class ExplicitBox<T: Copy>:
+    value: T
+
+    ExplicitBox(value: T):
+        this.value = value
+
+    fn get() T:
+        return this.value
+
+final class ReadyBox<T: Copy>:
+    value: T
+    ready: bool
+
+    ReadyBox(value: T, enabled: bool):
+        this.value = value
+        if enabled:
+            this.ready = true
+        else:
+            this.ready = false
+
+    fn is_ready() bool:
+        return this.ready
+
+    fn get() T:
+        return this.value
+
+fn firstOf<T: Copy>(items: &{T}) T:
     return items[0]
 
 fn main():
+    numbers: [i32] = [42]
+    if firstOf(&numbers) != 42:
+        print("FAIL: generic Copy element from borrowed collection")
+
     b = Box{value: 42}
     v = b.get()
     print(v.to_str())
+
+    positional = Box(43)
+    if positional.get() != 43:
+        print("FAIL: positional generic class specialization")
+    print(positional.get().to_str())
+
+    defaulted = DefaultBox(44)
+    if defaulted.bonus_value() != 5:
+        print("FAIL: generic positional constructor default")
+    print(defaulted.bonus_value().to_str())
+
+    explicit = ExplicitBox(45)
+    if explicit.get() != 45:
+        print("FAIL: explicit generic constructor specialization")
+    print(explicit.get().to_str())
+
+    ready = ReadyBox(46, true)
+    if not ready.is_ready() or ready.get() != 46:
+        print("FAIL: generic constructor side effect")
+    print(ready.get().to_str())
+
+    not_ready = ReadyBox(47, false)
+    if not_ready.is_ready():
+        print("FAIL: generic constructor false branch")
+
 
     p = Pair{first: 1, second: "hello"}

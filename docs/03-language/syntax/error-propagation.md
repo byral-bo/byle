@@ -1,111 +1,61 @@
-# Error Propagation (`!`)
+# Opcionales, errores y propagación
 
-**Status:** Implemented
-**Related:** [result.md](../error-handling/result.md), [functions.md](functions.md)
+La sintaxis usa `T?` para ausencia opcional y `T!` para retorno fallible. El
+operador postfix `!` propaga el error de un resultado fallible. No es
+equivalente a Rust `?` en todos los detalles y no debe usarse para un optional
+sin evidencia del tipo/operación.
 
----
-
-## 1. El operador `!`
-
-El operador `!` (postfijo) propaga errores automáticamente. Es equivalente
-a Rust `?` o Python `raise` implícito. Si la expresión es `T!` (fallible) y
-contiene un error, la función retorna ese error inmediatamente.
-
-```byle
+```by
 fn divide(a: i32, b: i32) i32!:
     if b == 0:
-        error("division by zero")
-    a / b
+        return error("division by zero")
+    return ok(a / b)
 
-fn calculate() i32!:
-    result = divide(10, 2) !   # Si divide() falla, calculate() retorna el error
-    result * 2
-
-fn main():
-    match calculate():
-        ok(val):
-            print("Result: " + val.to_str())
-        error(e):
-            print("Error: " + e)
+fn double_division(a: i32, b: i32) i32!:
+    value = divide(a, b)!
+    return ok(value * 2)
 ```
 
-### 1.1 Sin `!` (manual)
+`ok(value)` y `error(message)` construyen ramas fallibles. El checker exige
+que `error` reciba `str` y que el payload de `ok` coincida con el tipo de éxito
+de `T!`; los negativos correspondientes son
+[`15_result_error_payload_type.by`](../../../tests/negative/15_result_error_payload_type.by)
+y [`16_result_success_payload_type.by`](../../../tests/negative/16_result_success_payload_type.by).
+La fixture [`75_defer_return_order.by`](../../../tests/syntax/75_defer_return_order.by)
+verifica que los `defer` se ejecutan al propagar un error y que la expresión
+de retorno se evalúa antes del cleanup. La semántica por bloque y los exits de
+loop se cubren en [`77_defer_loop_scope.by`](../../../tests/syntax/77_defer_loop_scope.by).
+Aún faltan más casos de propagación
+anidada, retornos implícitos y diagnósticos al propagar desde función no
+fallible.
 
-Sin el operador `!`, hay que manejar el error manualmente:
+## Opcionales
 
-```byle
-fn calculate() i32!:
-    match divide(10, 2):
-        ok(val):
-            val * 2
-        error(e):
-            error(e)  # propagación manual
+```by
+fn lookup(id: i32) str?:
+    if id < 0:
+        return none
+    return "found"
 ```
 
-### 1.2 Con `!` (automático)
+El literal canónico de ausencia es `none`. `null` es un literal separado para
+punteros y no es asignable a `T?`. El runtime nativo probado implementa
+`unwrap`, `unwrap_or`, `is_some` e `is_none`; `unwrap()` aborta si recibe
+`none`. Véanse los casos E2E en `tests/syntax/21_option_methods.by` y
+`tests/runtime-fail/option_unwrap_none.by`. No extrapolar esta cobertura a
+todos los tipos/backends: la matriz aún está incompleta.
 
-```byle
-fn calculate() i32!:
-    divide(10, 2) ! * 2   # equivalente al de arriba
-```
+## Null coalescing
 
----
+El token `??` existe y se usa en algunas rutas. Probar evaluación lazy/eager,
+precedencia, tipos y side effects antes de depender de esas propiedades.
 
-## 2. Reglas
+## Diferencia entre ausencia y fallo
 
-| Regla | Descripción |
-|-------|-------------|
-| **Solo en funciones fallible** | La función debe retornar `T!` para poder usar `!` |
-| **Propaga cualquier error** | El error se propaga sin modificar (sin wrapping) |
-| **No se puede usar en `fn main`** | `main` no es fallible — el panic es la única salida |
-| **Encadenamiento** | `a() !.method() !.another() !` |
+| Forma | Significado |
+|---|---|
+| `T?` | puede faltar un valor; `none` representa ausencia |
+| `T!` | operación puede devolver error; `ok`/`error` representan resultado |
 
----
-
-## 3. Encadenamiento
-
-```byle
-fn process_file(path: str) str!:
-    content = read_file(path) !
-    parsed = parse_json(content) !
-    parsed.get("name") !.to_str()
-```
-
-Cada `!` propaga el error si ocurre, o continúa con el valor.
-
----
-
-## 4. Con `T?` (Optional)
-
-```byle
-fn find_user(id: i32) User?:
-    # ...
-
-fn get_name(id: i32) str?:
-    user = find_user(id) !
-    user.name
-```
-
-Si `find_user` retorna `None`, el `!` propaga `None`.
-
----
-
-## 5. Diferencia con `not`
-
-| Símbolo | Significado | Uso |
-|---------|-------------|-----|
-| `!` (postfijo) | Propagación de error | `expr !` |
-| `not` (prefijo) | Negación lógica | `not flag` |
-
-```byle
-result = risby_call() !    # propaga error
-visible = not hidden        # negación lógica
-```
-
----
-
-## 6. Referencias
-
-- [result.md](../error-handling/result.md) — Tipo `T!`
-- [option.md](../error-handling/option.md) — Tipo `T?`
-- [functions.md](functions.md) — Return types
+La interoperabilidad entre ambas clases y su representación ABI requiere
+pruebas separadas. Ver [tipos de error](../error-handling/README.md).

@@ -1,0 +1,7 @@
+final class Table:
+    value: i32
+
+fn main() i32:
+    table = Table { value: 1 }
+    table[0] = 2
+    return 0

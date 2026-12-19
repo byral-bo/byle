@@ -1,0 +1,30 @@
+final class TextBox:
+    value: str
+
+struct InnerText:
+    value: str
+
+struct OuterText:
+    inner: InnerText
+
+fn make_box(^value: str) TextBox:
+    return TextBox(value)
+
+fn make_nested(^value: str) OuterText:
+    inner = InnerText { value: value }
+    return OuterText { inner: inner }
+
+fn main():
+    source = "field ownership survives aggregate return".clone()
+    box = make_box(source)
+    if box.value == "field ownership survives aggregate return":
+        print("PASS: moved field survives aggregate return")
+    else:
+        print("FAIL: moved field was corrupted")
+
+    nested_source = "nested aggregate ownership".clone()
+    outer = make_nested(nested_source)
+    if outer.inner.value == "nested aggregate ownership":
+        print("PASS: nested aggregate field remains readable")
+    else:
+        print("FAIL: nested aggregate field was corrupted")

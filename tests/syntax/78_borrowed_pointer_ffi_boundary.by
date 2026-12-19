@@ -1,0 +1,9 @@
+extern fn by_strlen(arg0: ptr) i32
+
+fn measure_borrowed_text(value: &str) i32:
+    return by_strlen(value as ptr)
+
+fn main():
+    text = "borrowed"
+    length = measure_borrowed_text(text)
+    assert_eq(length, 8)

@@ -1,0 +1,6 @@
+class Animal:
+
+fn inspect(value: Animal):
+    match value:
+        is Animal: print("animal")
+        _: print("other")

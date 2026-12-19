@@ -13,13 +13,12 @@ impl Parser {
         loop {
             // Check for '??' — default operator (expr ?? default)
             if self.at(TokenKind::QuestionQuestion) {
-                const NULL_COALESCE_PREC: u8 = 3;
-                if NULL_COALESCE_PREC < min_prec {
+                if Self::PREC_COALESCE_AND < min_prec {
                     break;
                 }
                 let start = self.pos;
                 self.advance();
-                let right = self.parse_binary(NULL_COALESCE_PREC + 1)?;
+                let right = self.parse_binary(Self::PREC_COALESCE_AND + 1)?;
                 left = Expr::NullCoalesce {
                     left: Box::new(left),
                     right: Box::new(right),
@@ -29,8 +28,7 @@ impl Parser {
             }
             // Check for '?' — BOTH ternary (cond ? then : else) and error-prop (expr?)
             if self.at(TokenKind::Question) {
-                const TERNARY_PREC: u8 = 2;
-                if TERNARY_PREC < min_prec {
+                if Self::PREC_TERNARY_AND_RANGE_OR < min_prec {
                     break;
                 }
                 let saved = self.pos;
@@ -40,7 +38,7 @@ impl Parser {
                     Ok(middle) => {
                         if self.at(TokenKind::Colon) {
                             self.advance(); // consume ':'
-                            let right = self.parse_binary(TERNARY_PREC)?;
+                            let right = self.parse_binary(Self::PREC_TERNARY_AND_RANGE_OR)?;
                             left = Expr::Ternary {
                                 cond: Box::new(left),
                                 then_expr: Box::new(middle),
@@ -73,7 +71,22 @@ impl Parser {
                 break;
             }
             self.advance();
-            let right = self.parse_binary(prec + 1)?;
+            let right_associative = matches!(
+                op,
+                BinaryOp::Assign
+                    | BinaryOp::AddAssign
+                    | BinaryOp::SubAssign
+                    | BinaryOp::MulAssign
+                    | BinaryOp::DivAssign
+                    | BinaryOp::RemAssign
+                    | BinaryOp::BitAndAssign
+                    | BinaryOp::BitOrAssign
+                    | BinaryOp::BitXorAssign
+                    | BinaryOp::ShlAssign
+                    | BinaryOp::ShrAssign
+                    | BinaryOp::Pow
+            );
+            let right = self.parse_binary(if right_associative { prec } else { prec + 1 })?;
             left = Expr::Binary {
                 left: Box::new(left),
                 operator: op,
@@ -221,7 +234,7 @@ impl Parser {
                 }
             }
             TokenKind::Char(s) => {
-                let val = s.chars().next().unwrap_or('\0') as u8 as i32;
+                let val = s.chars().next().unwrap_or('\0') as u32 as i32;
                 self.advance();
                 Expr::Literal {
                     value: Literal::Char(val),
@@ -537,9 +550,10 @@ impl Parser {
             }
             TokenKind::Super => {
                 self.advance();
-                // V1: super is an alias for this (parent resolution not yet implemented)
+                // Keep `super` distinguishable until semantic analysis and
+                // lowering select the immediate parent's implementation.
                 Expr::Identifier {
-                    name: "this".to_string(),
+                    name: "__byle_super__".to_string(),
                     span: self.span_from(start),
                 }
             }

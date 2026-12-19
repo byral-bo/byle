@@ -1,0 +1,18 @@
+fn fail_default_code() i32!:
+    return error("class default failed")
+
+class Message:
+    body: str
+    code: i32 = fail_default_code()!
+
+fn build_message(source: &str) Message!:
+    message = Message { body: source.clone() }
+    return ok(message)
+
+fn main():
+    match build_message("class partial"):
+        ok(_):
+            print("FAIL: fallible class default became success")
+        error(message):
+            if message != "class default failed":
+                print("FAIL: class default propagation changed its error")

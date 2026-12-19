@@ -1,0 +1,10 @@
+class Resource:
+    value: i32
+
+    Resource(value: i32):
+        this.value = value
+        return
+
+fn main():
+    resource = Resource(42)
+    print(resource.value)

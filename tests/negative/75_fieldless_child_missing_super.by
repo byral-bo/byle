@@ -1,0 +1,12 @@
+class Parent:
+    value: i32
+
+    Parent(value: i32):
+        this.value = value
+
+class Child :: Parent:
+    Child():
+        this.value = 0
+
+fn main():
+    Child()

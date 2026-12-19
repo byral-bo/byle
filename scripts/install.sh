@@ -1,14 +1,14 @@
 #!/bin/bash
 set -eu
 
-REPO="kyal-tech/byle"
-VERSION="${BY_VERSION:-v0.8.9}"
+REPO="byral-bo/byle"
+VERSION="${BY_VERSION:-latest}"
 
 usage() {
     echo "Usage: curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/install.sh | sh"
     echo ""
     echo "Environment:"
-    echo "  BY_VERSION=v0.8.9     Version (default: latest)"
+    echo "  BY_VERSION=v0.8.9     Version (default: latest release)"
     echo "  BY_PREFIX=/custom     Install dir (default: ~/.by or /usr/local)"
     echo ""
     echo "  install.sh uninstall   Remove Byle"
@@ -21,19 +21,29 @@ detect_platform() {
         Darwin) os="macos" ;;
         Linux)  os="linux" ;;
         *)
-            echo "Error: Windows? Use PowerShell:"
-            echo "  iwr -Uri \"https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1\" | iex"
+            echo "Error: Windows? Use PowerShell:" >&2
+            echo "  iwr -Uri \"https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1\" | iex" >&2
             exit 1 ;;
     esac
     case "$(uname -m)" in
         arm64|aarch64) arch="arm64" ;;
-        x86_64|amd64)  arch="x64" ;;
-        *) echo "Error: unsupported arch ($(uname -m))"; exit 1 ;;
+        x86_64|amd64)
+            if [ "$os" = "macos" ]; then
+                echo "Error: macOS Intel (x64) is not supported; use Apple Silicon (ARM64)." >&2
+                exit 1
+            fi
+            arch="x64" ;;
+        *) echo "Error: unsupported arch ($(uname -m))" >&2; exit 1 ;;
     esac
     echo "${os}-${arch}"
 }
 
-cleanup() { rm -rf "/tmp/by-install" 2>/dev/null || true; }
+INSTALL_TMP=""
+cleanup() {
+    if [ -n "$INSTALL_TMP" ]; then
+        rm -rf -- "$INSTALL_TMP"
+    fi
+}
 
 # Uninstall
 if [ "${1:-}" = "uninstall" ]; then
@@ -66,12 +76,16 @@ if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then usage; fi
 PLATFORM=$(detect_platform)
 echo "Detected: $PLATFORM"
 BUNDLE="by-${PLATFORM}.tar.gz"
-BUNDLE_URL="https://github.com/$REPO/releases/download/$VERSION/$BUNDLE"
+if [ "$VERSION" = "latest" ]; then
+    BUNDLE_URL="https://github.com/$REPO/releases/latest/download/$BUNDLE"
+else
+    BUNDLE_URL="https://github.com/$REPO/releases/download/$VERSION/$BUNDLE"
+fi
 SHA256_URL="$BUNDLE_URL.sha256"
 
-cleanup
-mkdir -p /tmp/by-install
-cd /tmp/by-install
+INSTALL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/byle-install.XXXXXX")"
+trap cleanup EXIT
+cd "$INSTALL_TMP"
 
 echo "Downloading Byle $VERSION for $PLATFORM..."
 curl -fsSL "$BUNDLE_URL" -o "$BUNDLE" || {
@@ -94,9 +108,6 @@ else
     exit 1
 fi
 
-# Pre-install cleanup
-[ -f /usr/local/lib/by/libbyc_runtime.a ] && rm -f /usr/local/lib/by/libbyc_runtime.a && rmdir /usr/local/lib/by 2>/dev/null || true
-
 # Extract
 tar xzf "$BUNDLE"
 
@@ -104,18 +115,27 @@ if [ ! -f "by" ]; then
     echo "Error: 'by' not found in archive"
     ls -la; exit 1
 fi
+if [ ! -d "std" ]; then
+    echo "Error: standard library 'std/' not found in archive"
+    exit 1
+fi
 
 # macOS: sign binary + bundled dylibs (ad-hoc, no Team ID)
 if [ "$(uname -s)" = "Darwin" ]; then
+    echo "Warning: this macOS preview is ad-hoc signed and is not Apple-notarized."
+    echo "The installer removes quarantine so it can run; this does not verify developer identity."
+    echo "Install only a release you trust from https://github.com/$REPO/releases."
     echo "  Signing binary for macOS..."
     xattr -d com.apple.quarantine by 2>/dev/null || true
     if [ -d "lib" ]; then
         for f in lib/*.dylib; do
             [ -f "$f" ] || continue
             codesign -f -s - "$f"
+            codesign --verify --strict "$f"
         done
     fi
     codesign -f -s - by
+    codesign --verify --strict by
     echo "  Code signature applied"
 fi
 
@@ -134,30 +154,34 @@ fi
 if [ "$INSTALL_TO_USR" = true ] && [ "${BY_PREFIX:-}" = "" ]; then
     echo "Installing to /usr/local..."
     if [ "$(id -u)" -eq 0 ]; then
-        mkdir -p /usr/local/bin /usr/local/lib
+        mkdir -p /usr/local/bin /usr/local/lib /usr/local/std
         cp by /usr/local/bin/by
         [ -f libbyc_runtime.a ] && cp libbyc_runtime.a /usr/local/lib/libbyc_runtime.a
+        cp -R std/. /usr/local/std/
         [ -d lib ] && cp -f lib/*.dylib /usr/local/lib/ 2>/dev/null || true
     else
-        sudo mkdir -p /usr/local/bin /usr/local/lib
+        sudo mkdir -p /usr/local/bin /usr/local/lib /usr/local/std
         sudo cp by /usr/local/bin/by
         [ -f libbyc_runtime.a ] && sudo cp libbyc_runtime.a /usr/local/lib/libbyc_runtime.a
+        sudo cp -R std/. /usr/local/std/
         [ -d lib ] && sudo cp -f lib/*.dylib /usr/local/lib/ 2>/dev/null || true
     fi
     INSTALL_DIR="/usr/local/bin"
     BY_PREFIX="/usr/local"
 elif [ -n "${BY_PREFIX:-}" ]; then
     echo "Installing to $BY_PREFIX..."
-    mkdir -p "$BY_PREFIX/bin" "$BY_PREFIX/lib"
+    mkdir -p "$BY_PREFIX/bin" "$BY_PREFIX/lib" "$BY_PREFIX/std"
     cp by "$BY_PREFIX/bin/by"
     [ -f libbyc_runtime.a ] && cp libbyc_runtime.a "$BY_PREFIX/lib/libbyc_runtime.a"
+    cp -R std/. "$BY_PREFIX/std/"
     [ -d lib ] && cp -f lib/*.dylib "$BY_PREFIX/lib/" 2>/dev/null || true
     INSTALL_DIR="$BY_PREFIX/bin"
 else
     echo "Installing to $HOME/.by..."
-    mkdir -p "$HOME/.by/bin" "$HOME/.by/lib"
+    mkdir -p "$HOME/.by/bin" "$HOME/.by/lib" "$HOME/.by/std"
     cp by "$HOME/.by/bin/by"
     [ -f libbyc_runtime.a ] && cp libbyc_runtime.a "$HOME/.by/lib/libbyc_runtime.a"
+    cp -R std/. "$HOME/.by/std/"
     [ -d lib ] && cp -f lib/*.dylib "$HOME/.by/lib/" 2>/dev/null || true
     INSTALL_DIR="$HOME/.by/bin"
     BY_PREFIX="$HOME/.by"
@@ -235,5 +259,3 @@ else
     echo "⚠️  Installation completed but 'by --version' failed."
     echo "   Check PATH: $INSTALL_DIR"
 fi
-
-cleanup

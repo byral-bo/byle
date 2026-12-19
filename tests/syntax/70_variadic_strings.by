@@ -1,0 +1,13 @@
+fn combined_length(...values: str) i32:
+    if values.len() < 2:
+        return 0
+    return values[0].len() + values[1].len()
+
+fn main():
+    total = 0
+    for index in range(1000):
+        total += combined_length("by", "le")
+    if total == 4000:
+        print("PASS: variadic borrowed strings are available in the callee")
+    else:
+        print("FAIL: variadic string arguments were not preserved")

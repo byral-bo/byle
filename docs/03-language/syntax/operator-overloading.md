@@ -1,162 +1,78 @@
-# Operator Overloading
+# Sobrecarga de operadores
 
-**Status:** Implemented
-**Related:** [expressions.md](expressions.md), [operators.md](../lexical/operators.md)
+Byle permite definir sobrecargas de operadores binarios como métodos de clase.
+El método recibe `this` y exactamente un parámetro para el operando derecho.
+Debe declarar un tipo de retorno no `void`; el checker valida el tipo del
+operando derecho y exige que los operadores de comparación devuelvan `bool`.
 
----
+## Mapping implementado
 
-## 1. Qué operadores se pueden sobrecargar
+| Operador binario | Método | Estado de ejecución E2E |
+|---|---|---|
+| `+` | `op_add` | Verificado en `tests/syntax/11_operators.by`. |
+| `-` | `op_sub` | Verificado en `tests/syntax/11_operators.by`. |
+| `*` | `op_mul` | Verificado en `tests/syntax/85_operator_overloads.by`. |
+| `/` | `op_div` | Verificado en `tests/syntax/85_operator_overloads.by`. |
+| `%` | `op_mod` | Verificado en `tests/syntax/85_operator_overloads.by`. |
+| `==` | `op_eq` | Verificado en `tests/syntax/11_operators.by`. |
+| `!=` | `op_ne` | Verificado en `tests/syntax/85_operator_overloads.by`. |
+| `<`, `>`, `<=`, `>=` | `op_lt`, `op_gt`, `op_le`, `op_ge` | Verificados en `tests/syntax/85_operator_overloads.by`. |
 
-Byle permite sobrecargar operadores implementando métodos con nombres
-específicos en una clase.
+La fixture ejecuta los once operadores binarios sobre una clase y comprueba
+resultados verdaderos y falsos de las comparaciones. Los negativos 113–117
+rechazan tipo de operando incorrecto, retorno de comparación no booleano,
+aridad inválida y retorno omitido o `void`. Esta cobertura no prueba todos los
+tipos ni todos los targets. Los límites y la evidencia se mantienen en la
+[matriz de conformidad](../../../tests/SYNTAX_CHECKLIST.md).
 
-### 1.1 Operadores aritméticos
+## Ejemplo ejecutable
 
-| Operador | Método | Ejemplo |
-|----------|--------|---------|
-| `+` | `op_add(other: T) Self` | `a + b` |
-| `-` | `op_sub(other: T) Self` | `a - b` |
-| `*` | `op_mul(other: T) Self` | `a * b` |
-| `/` | `op_div(other: T) Self` | `a / b` |
-| `%` | `op_mod(other: T) Self` | `a % b` |
-| `**` | `op_pow(other: T) Self` | `a ** b` |
-
-### 1.2 Operadores de comparación
-
-| Operador | Método | Ejemplo |
-|----------|--------|---------|
-| `==` | `op_eq(other: T) bool` | `a == b` |
-| `!=` | `op_ne(other: T) bool` | `a != b` |
-| `<` | `op_lt(other: T) bool` | `a < b` |
-| `>` | `op_gt(other: T) bool` | `a > b` |
-| `<=` | `op_le(other: T) bool` | `a <= b` |
-| `>=` | `op_ge(other: T) bool` | `a >= b` |
-
-### 1.3 Operadores unarios
-
-| Operador | Método | Ejemplo |
-|----------|--------|---------|
-| `-` | `op_neg() Self` | `-a` |
-| `not` | `op_not() bool` | `not a` |
-
-### 1.4 Operadores de bit
-
-| Operador | Método | Ejemplo |
-|----------|--------|---------|
-| `and` (bitwise) | `op_bitand(other: T) Self` | `a and b` |
-| `or` (bitwise) | `op_bitor(other: T) Self` | `a or b` |
-| `xor` | `op_xor(other: T) Self` | `a xor b` |
-| `<<` | `op_shl(other: T) Self` | `a << b` |
-| `>>` | `op_shr(other: T) Self` | `a >> b` |
-
-### 1.5 Operadores de indexación
-
-| Operador | Método | Ejemplo |
-|----------|--------|---------|
-| `[]` | `op_index(key: K) V` | `dict[key]` |
-| `[]=` | `op_index_set(key: K, value: V)` | `dict[key] = val` |
-
----
-
-## 2. Ejemplo: Vector 2D
-
-```byle
+```by
 final class Vec2:
-    x: f32
-    y: f32
+    x: f64
+    y: f64
 
-    # Aritmética
     fn op_add(this, other: Vec2) Vec2:
-        Vec2(x: this.x + other.x, y: this.y + other.y)
+        return Vec2 { x: this.x + other.x, y: this.y + other.y }
 
-    fn op_sub(this, other: Vec2) Vec2:
-        Vec2(x: this.x - other.x, y: this.y - other.y)
-
-    fn op_mul(this, scalar: f32) Vec2:
-        Vec2(x: this.x * scalar, y: this.y * scalar)
-
-    # Comparación
-    fn op_eq(this, other: Vec2) bool:
-        this.x == other.x and this.y == other.y
-
-    # Unario
-    fn op_neg(this) Vec2:
-        Vec2(x: -this.x, y: -this.y)
+fn main() i32:
+    a = Vec2 { x: 1, y: 2 }
+    b = Vec2 { x: 3, y: 4 }
+    sum = a + b
+    if sum.x != 4 or sum.y != 6:
+        return 1
+    return 0
 ```
 
-```byle
-a = Vec2(x: 1.0, y: 2.0)
-b = Vec2(x: 3.0, y: 4.0)
+La fixture `tests/syntax/11_operators.by` también cubre suma, resta, igualdad,
+precedencia y asociatividad de algunos operadores nativos.
 
-c = a + b        # Vec2(4.0, 6.0)
-d = a - b        # Vec2(-2.0, -2.0)
-e = a * 2.0      # Vec2(2.0, 4.0)
-f = -a           # Vec2(-1.0, -2.0)
-g = a == b       # false
-```
+## Operadores unarios y de indexación
 
----
+| Sintaxis | Método de instancia | Firma comprobada | Cobertura |
+|---|---|---|---|
+| `-value` | `op_neg` | Sin operandos explícitos; retorno no `void`. | Fixture 86 ejecuta negación aritmética sobre una clase. |
+| `!value` | `op_not` | Sin operandos explícitos; retorno `bool`. | Fixture 86 comprueba valores verdaderos y falsos. |
+| `value[index]` | `op_index` | Un parámetro de índice; retorno no `void`. | Fixture 86 ejecuta lectura y negativos 120, 124 rechazan tipo de índice incorrecto o método ausente. |
+| `value[index] = item` | `op_index_set` | Índice y valor; retorno explícito `void`. | Fixture 86 ejecuta escritura con getter y también setter-only; negativos 121–127 comprueban valor, aridad, retorno y ausencia del método. |
 
-## 3. Ejemplo: Número complejo
+La asignación indexada llama al setter directamente; no requiere que exista
+`op_index`. El retorno `void` del setter debe escribirse explícitamente para
+que la firma del método coincida con el ABI generado. La fixture
+`tests/syntax/88_generic_operator_overload.by` ejecuta `op_eq`, `op_not`,
+`op_index` y `op_index_set` en `Box<i32>`; la prueba negativa 128 verifica que
+`Box<i32>` no acepte un operando `Box<str>` para `op_eq`.
 
-```byle
-final class Complex:
-    real: f64
-    imag: f64
+## Implementado en lowering, aún no establecido como comportamiento
 
-    fn op_add(this, other: Complex) Complex:
-        Complex(this.real + other.real, this.imag + other.imag)
-
-    fn op_mul(this, other: Complex) Complex:
-        Complex(
-            this.real * other.real - this.imag * other.imag,
-            this.real * other.imag + this.imag * other.real,
-        )
-
-    fn op_eq(this, other: Complex) bool:
-        this.real == other.real and this.imag == other.imag
-
-    fn to_str(this) str:
-        this.real.to_str() + " + " + this.imag.to_str() + "i"
-```
-
----
-
-## 4. Ejemplo: Matriz
-
-```byle
-final class Mat2:
-    data: [f32, 4]  # 2x2 matrix en row-major
-
-    fn op_index(this, row: i32, col: i32) f32:
-        this.data[row * 2 + col]
-
-    fn op_index_set(this, row: i32, col: i32, value: f32):
-        this.data[row * 2 + col] = value
-```
-
-```byle
-m = Mat2(data: [1.0, 2.0, 3.0, 4.0])
-val = m[0, 1]       # 2.0
-m[1, 0] = 5.0       # set
-```
-
----
-
-## 5. Reglas
-
-| Regla | Descripción |
-|-------|-------------|
-| **Tipado estricto** | Los parámetros y retorno deben coincidir con la firma esperada |
-| **No mezclar tipos** | `a + b` requiere que ambos sean del mismo tipo (o `op_add` acepte `other: T`) |
-| **Operadores built-in** | Tipos primitivos (`i32`, `f64`, `str`) tienen operadores predefinidos no sobrecargables |
-| **Comparación** | `op_eq` debe retornar `bool` |
-| **Indexación** | `op_index` y `op_index_set` pueden tener cualquier tipo de key/value |
-
----
-
-## 6. Referencias
-
-- [expressions.md](expressions.md) — Operadores y precedencia
-- [operators.md](../lexical/operators.md) — Operadores built-in
-- [structs.md](../types/structs.md) — Definición de clases
+Las sobrecargas de clases genéricas se verifican para un tipo concreto en
+`tests/syntax/88_generic_operator_overload.by`. La fixture
+`tests/syntax/89_inherited_operator_overload.by` verifica resolución a través
+de dos niveles de herencia para suma, igualdad, negación e indexación, y
+confirma que se elige el override más cercano. La conversión implícita de una
+subclase al tipo base declarado como operando no está implementada; por eso la
+fixture pasa explícitamente un objeto de la clase base a esos métodos. Otros
+parámetros genéricos y targets siguen sin estar establecidos. Los operadores
+compuestos y la precedencia/asociatividad tienen cobertura separada en
+`tests/syntax/87_compound_assignments.by` y en pruebas del parser. El operador
+bitwise `~` no tiene un mapping de sobrecarga documentado.

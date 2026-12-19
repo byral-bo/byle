@@ -24,11 +24,11 @@ Byle UI tiene **~35 componentes nativos**, no 200 como Flutter. Cada uno es un *
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `view` | Contenedor genérico | [view.md](components/view.md) |
-| `vstack` | Layout vertical (columna) | [view.md](components/view.md) |
-| `hstack` | Layout horizontal (fila) | [view.md](components/view.md) |
-| `zstack` | Layout en profundidad (Z-axis) | [view.md](components/view.md) |
-| `scroll` | Contenedor scrollable | [view.md](components/view.md) |
+| `view` | Contenedor genérico | [view.md](view.md) |
+| `vstack` | Layout vertical (columna) | [view.md](view.md) |
+| `hstack` | Layout horizontal (fila) | [view.md](view.md) |
+| `zstack` | Layout en profundidad (Z-axis) | [view.md](view.md) |
+| `scroll` | Contenedor scrollable | [view.md](view.md) |
 | `spacer` | Espacio flexible | — |
 | `divider` | Línea separadora | — |
 
@@ -36,29 +36,29 @@ Byle UI tiene **~35 componentes nativos**, no 200 como Flutter. Cada uno es un *
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `text` | Texto estático o reactivo | [text.md](components/text.md) |
-| `link` | Enlace de navegación | [link.md](components/link.md) |
+| `text` | Texto estático o reactivo | [text.md](text.md) |
+| `link` | Enlace de navegación | [link.md](link.md) |
 
 ### Input
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `button` | Botón clickeable | [button.md](components/button.md) |
-| `text_field` | Campo de texto | [text_field.md](components/text_field.md) |
-| `text_area` | Campo de texto multilínea | [text_area.md](components/text_area.md) |
-| `password_field` | Campo de contraseña | [text_field.md](components/text_field.md) |
-| `checkbox` | Casilla de verificación | [checkbox.md](components/checkbox.md) |
-| `radio` | Botón de opción | [radio.md](components/radio.md) |
-| `switch` | Interruptor on/off | [switch.md](components/switch.md) |
-| `slider` | Deslizador de valor | [slider.md](components/slider.md) |
-| `select` | Selector desplegable | [select.md](components/select.md) |
-| `file_picker` | Selector de archivos | [file_picker.md](components/file_picker.md) |
+| `button` | Botón clickeable | [button.md](button.md) |
+| `text_field` | Campo de texto | [text_field.md](text_field.md) |
+| `text_area` | Campo de texto multilínea | [text_area.md](text_area.md) |
+| `password_field` | Campo de contraseña | [text_field.md](text_field.md) |
+| `checkbox` | Casilla de verificación | [checkbox.md](checkbox.md) |
+| `radio` | Botón de opción | [radio.md](radio.md) |
+| `switch` | Interruptor on/off | [switch.md](switch.md) |
+| `slider` | Deslizador de valor | [slider.md](slider.md) |
+| `select` | Selector desplegable | [select.md](select.md) |
+| `file_picker` | Selector de archivos | [file_picker.md](file_picker.md) |
 
 ### Media
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `img` | Imagen (URL o local) | [img.md](components/img.md) |
+| `img` | Imagen (URL o local) | [img.md](img.md) |
 | `video` | Video | — |
 | `audio` | Audio | — |
 
@@ -66,43 +66,43 @@ Byle UI tiene **~35 componentes nativos**, no 200 como Flutter. Cada uno es un *
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `progress` | Barra de progreso | [progress.md](components/progress.md) |
-| `spinner` | Indicador de carga | [spinner.md](components/spinner.md) |
+| `progress` | Barra de progreso | [progress.md](progress.md) |
+| `spinner` | Indicador de carga | [spinner.md](spinner.md) |
 | `skeleton` | Placeholder de carga | — |
 
 ### Overlay
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `modal` | Ventana modal | [modal.md](components/modal.md) |
-| `sheet` | Hoja deslizante | [modal.md](components/modal.md) |
-| `alert` | Diálogo de alerta | [alert.md](components/alert.md) |
-| `tooltip` | Tooltip | [tooltip.md](components/tooltip.md) |
-| `toast` | Notificación temporal | [toast.md](components/toast.md) |
+| `modal` | Ventana modal | [modal.md](modal.md) |
+| `sheet` | Hoja deslizante | [modal.md](modal.md) |
+| `alert` | Diálogo de alerta | [alert.md](alert.md) |
+| `tooltip` | Tooltip | [tooltip.md](tooltip.md) |
+| `toast` | Notificación temporal | [toast.md](toast.md) |
 
 ### Navegación
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `app_bar` | Barra superior | [app_bar.md](components/app_bar.md) |
-| `sidebar` | Barra lateral | [sidebar.md](components/sidebar.md) |
-| `tab_bar` | Barra de pestañas | [tab_bar.md](components/tab_bar.md) |
+| `app_bar` | Barra superior | [app_bar.md](app_bar.md) |
+| `sidebar` | Barra lateral | [sidebar.md](sidebar.md) |
+| `tab_bar` | Barra de pestañas | [tab_bar.md](tab_bar.md) |
 | `bottom_nav` | Navegación inferior (mobile) | — |
 
 ### Datos
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `list` | Lista de items | [list.md](components/list.md) |
-| `table` | Tabla de datos | [table.md](components/table.md) |
+| `list` | Lista de items | [list.md](list.md) |
+| `table` | Tabla de datos | [table.md](table.md) |
 | `grid` | Grid de items | — |
-| `card` | Tarjeta | [card.md](components/card.md) |
+| `card` | Tarjeta | [card.md](card.md) |
 
 ### Formulario
 
 | Componente | Descripción | Doc |
 |------------|-------------|-----|
-| `form` | Contenedor de formulario | [form.md](components/form.md) |
+| `form` | Contenedor de formulario | [form.md](form.md) |
 
 ### Contenedor
 
@@ -124,7 +124,7 @@ Byle UI tiene **~35 componentes nativos**, no 200 como Flutter. Cada uno es un *
 
 ## Eventos
 
-Todos los componentes soportan eventos multiplataforma. Ver [events.md](events.md) para la lista completa.
+Los eventos descritos están en [events.md](../events.md); su disponibilidad real depende del backend UI.
 
 ### Eventos más comunes
 
@@ -234,7 +234,7 @@ enum state:
 
 ## Referencias
 
-- [Arquitectura multiplataforma](architecture.md)
-- [Eventos](events.md)
-- [Sistema de estilos](style-system.md)
-- [Estado y eventos](state-events.md)
+- [Arquitectura multiplataforma](../architecture.md)
+- [Eventos](../events.md)
+- [Sistema de estilos](../style-system.md)
+- [Estado y eventos](../state-events.md)

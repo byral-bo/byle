@@ -1,0 +1,5 @@
+fn invalid(...values: i32, trailing: i32):
+    print(trailing)
+
+fn main():
+    invalid(1, 2)

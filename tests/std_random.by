@@ -1,0 +1,24 @@
+use std.random.{Random}
+
+fn main() i32:
+    if Random.int(0) != 0 or Random.int(-5) != 0:
+        return 1
+    sample := Random.int(17)
+    if sample < 0 or sample >= 17:
+        return 2
+
+    raw := Random.bytes(32)
+    if raw == 0:
+        return 3
+    index := 0
+    while index < 32:
+        byte := Random.byte_at(raw, index)
+        if byte < 0 or byte > 255:
+            Random.free(raw, 32)
+            return 4
+        index += 1
+    Random.free(raw, 32)
+
+    if Random.bytes(0) != 0 or Random.bytes(-1) != 0:
+        return 5
+    return 0

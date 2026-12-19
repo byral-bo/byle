@@ -1,0 +1,51 @@
+extern fn by_allocator_allocation_count() i64
+extern fn by_allocator_deallocation_count() i64
+
+struct OwnedItem:
+    name: str
+    score: i32
+
+fn check_pop() bool:
+    items: ^[OwnedItem] = [OwnedItem { name: "first-pop".clone(), score: 1 }, OwnedItem { name: "last-pop".clone(), score: 2 }]
+    item = items.pop().unwrap()
+    return item.name == "last-pop" and item.score == 2
+
+fn check_pop_first() bool:
+    items: ^[OwnedItem] = [OwnedItem { name: "first-front".clone(), score: 3 }, OwnedItem { name: "last-front".clone(), score: 4 }]
+    item = items.pop_first().unwrap()
+    return item.name == "first-front" and item.score == 3
+
+fn check_remove_at() bool:
+    items: ^[OwnedItem] = [OwnedItem { name: "left".clone(), score: 5 }, OwnedItem { name: "removed".clone(), score: 6 }, OwnedItem { name: "right".clone(), score: 7 }]
+    item = items.remove_at(1).unwrap()
+    if item.name != "removed" or item.score != 6:
+        return false
+    if items.len() != 2 or items[1].name != "right":
+        return false
+    return true
+
+fn allocations_balanced(before_allocations: i64, before_deallocations: i64) bool:
+    allocated = by_allocator_allocation_count() - before_allocations
+    deallocated = by_allocator_deallocation_count() - before_deallocations
+    return allocated > 0 and allocated == deallocated
+
+fn main() i32:
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_pop() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: pop aggregate removal allocations are unbalanced\n")
+        return 1
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_pop_first() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: pop_first aggregate removal allocations are unbalanced\n")
+        return 2
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_remove_at() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: remove_at aggregate removal allocations are unbalanced\n")
+        return 3
+    print("PASS: owned aggregate list removal allocations balance\n")
+    return 0

@@ -8,7 +8,7 @@
 @link "c" # linkear with libc
 extern fn strlen(s: ptr) i32
 extern fn malloc(size: i64) ptr
-extern fn free(ptr)
+extern fn free(address: ptr)
 
 fn main() i32:
  s: ptr = "hello" as ptr
@@ -41,14 +41,18 @@ extern fn sqrt(x: f64) f64
 extern fn curl_easy_init() ptr
 ```
 
-## unsafe
+## Bloques `unsafe`
 
-Las llamadas `extern fn` must ir inside de `unsafe`:
+`unsafe:` existe sintácticamente, pero el checker no exige que las llamadas
+`extern fn` ni las operaciones con `ptr` estén dentro de ese bloque. Por eso,
+el bloque no agrega actualmente una garantía de seguridad ni sustituye la
+revisión del contrato de la función externa y de la validez del puntero.
+La ABI y el estado de enforcement están descritos en [`abi.md`](abi.md).
 
 ```by
 unsafe:
  buf: ptr = malloc(1024)
- # usar buf...
+ # El autor asume la validez, alineación y duración de buf.
  free(buf)
 ```
 

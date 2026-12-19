@@ -9,8 +9,6 @@
 //   - Diagnostic types
 //   - Type representations
 
-#![allow(dead_code)]
-
 pub mod ast;
 pub mod diagnostic;
 pub mod resolver;

@@ -10,16 +10,20 @@ LLVM 18 + Rust are only needed to **build** the compiler from source.
 
 ## Quick Install (one command)
 
+The `byral-bo/byle` repository currently has no published release bundles.
+These installer commands become usable once a release includes each archive
+and its `.sha256` checksum; until then, use the build-from-source steps below.
+
 ### macOS / Linux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh | sh
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
-iwr -Uri "https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1" | iex
+iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 ```
 
 Both scripts:
@@ -57,8 +61,9 @@ $env:LLVM_SYS_181_PREFIX = "C:\Program Files\LLVM"
 ### Build
 
 ```bash
-git clone https://github.com/kyal-tech/byle.git
+git clone https://github.com/byral-bo/byle.git
 cd byle
+cargo build --release -p byc_runtime --locked
 cargo build --release --bin by
 
 # Binary at: target/release/by (or by.exe on Windows)

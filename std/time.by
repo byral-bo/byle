@@ -1,42 +1,42 @@
 @link "c"
 
 extern fn by_datetime_now() i64
-extern fn by_datetime_from_ymdhms(i32, i32, i32, i32, i32, i32) i64
-extern fn by_datetime_parse(ptr) i64
-extern fn by_datetime_format(i64, ptr) ptr
-extern fn by_datetime_year(i64) i32
-extern fn by_datetime_month(i64) i32
-extern fn by_datetime_day(i64) i32
-extern fn by_datetime_hour(i64) i32
-extern fn by_datetime_minute(i64) i32
-extern fn by_datetime_second(i64) i32
-extern fn by_datetime_add_days(i64, i32) i64
-extern fn by_datetime_add_hours(i64, i32) i64
-extern fn by_datetime_diff(i64, i64) i64
+extern fn by_datetime_from_ymdhms(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: i32) i64
+extern fn by_datetime_parse(arg0: ptr) i64
+extern fn by_datetime_format(arg0: i64, arg1: ptr) ptr
+extern fn by_datetime_year(arg0: i64) i32
+extern fn by_datetime_month(arg0: i64) i32
+extern fn by_datetime_day(arg0: i64) i32
+extern fn by_datetime_hour(arg0: i64) i32
+extern fn by_datetime_minute(arg0: i64) i32
+extern fn by_datetime_second(arg0: i64) i32
+extern fn by_datetime_add_days(arg0: i64, arg1: i32) i64
+extern fn by_datetime_add_hours(arg0: i64, arg1: i32) i64
+extern fn by_datetime_diff(arg0: i64, arg1: i64) i64
 
 extern fn by_date_today() i32
-extern fn by_date_from_ymd(i32, i32, i32) i32
-extern fn by_date_parse(ptr) i32
-extern fn by_date_year(i32) i32
-extern fn by_date_month(i32) i32
-extern fn by_date_day(i32) i32
-extern fn by_date_weekday(i32) i32
-extern fn by_date_add_days(i32, i32) i32
-extern fn by_date_format(i32, ptr) ptr
+extern fn by_date_from_ymd(arg0: i32, arg1: i32, arg2: i32) i32
+extern fn by_date_parse(arg0: ptr) i32
+extern fn by_date_year(arg0: i32) i32
+extern fn by_date_month(arg0: i32) i32
+extern fn by_date_day(arg0: i32) i32
+extern fn by_date_weekday(arg0: i32) i32
+extern fn by_date_add_days(arg0: i32, arg1: i32) i32
+extern fn by_date_format(arg0: i32, arg1: ptr) ptr
 
 extern fn by_time_now() i32
-extern fn by_time_from_hms(i32, i32, i32) i32
-extern fn by_time_parse(ptr) i32
-extern fn by_time_hour(i32) i32
-extern fn by_time_minute(i32) i32
-extern fn by_time_second(i32) i32
+extern fn by_time_from_hms(arg0: i32, arg1: i32, arg2: i32) i32
+extern fn by_time_parse(arg0: ptr) i32
+extern fn by_time_hour(arg0: i32) i32
+extern fn by_time_minute(arg0: i32) i32
+extern fn by_time_second(arg0: i32) i32
 
-extern fn by_duration_from_secs(i64) i64
-extern fn by_duration_from_millis(i64) i64
-extern fn by_duration_from_hours(i64) i64
-extern fn by_duration_from_days(i64) i64
-extern fn by_duration_to_str(i64) ptr
-extern fn by_duration_free(i64)
+extern fn by_duration_from_secs(arg0: i64) i64
+extern fn by_duration_from_millis(arg0: i64) i64
+extern fn by_duration_from_hours(arg0: i64) i64
+extern fn by_duration_from_days(arg0: i64) i64
+extern fn by_duration_to_str(arg0: i64) ptr
+extern fn by_duration_free(arg0: i64)
 
 final class Datetime:
     static fn now() i64:

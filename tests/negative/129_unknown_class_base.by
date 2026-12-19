@@ -1,0 +1,5 @@
+class InvalidChild :: MissingBase:
+    pass
+
+fn main():
+    pass

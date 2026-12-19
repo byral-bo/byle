@@ -1,48 +1,45 @@
 # Enums
 
-**Status:** [x] Enum variants, match with `Enum.Variant`, `_:` catch-all.
-
-Enums are tagged unions (discriminated unions).
-
-## Declaration
+El AST/parser representa enums como variantes etiquetadas, cada una con cero o
+más tipos payload. Su layout ABI, exhaustividad y garantías de pattern matching
+deben validarse con el backend y tests; no asumir representación C estable.
 
 ```by
 enum Color:
- Red
- Green
- Blue
+    Red
+    Green
+    Blue
+
+enum Message:
+    Text(str)
+    Pair(i32, i32)
 ```
 
-## With payload
+Construcción y matching:
 
 ```by
-enum Optional:
- Some(i32)
- None
+color = Color.Green
+message = Message.Pair(10, 20)
+
+match message:
+    Message.Text(text): print(text)
+    Message.Pair(x, y): print((x + y).to_str())
 ```
 
-## Usage
+Las variantes llevan nombre cualificado `Enum.Variant`. El runtime representa
+el enum como discriminante más un slot `i64` por cada posición payload máxima
+de sus variantes; cada construcción y patrón usa el orden posicional. Esta
+representación ABI no está congelada. `tests/syntax/34_enum_multiple_payloads.by`
+ejecuta construcción y matching de dos payloads, mientras
+`tests/syntax_comprehensive.by` ejercita una variante de tres payloads.
+Los payloads de agregado (por ejemplo, clases/structs) y la destrucción
+recursiva de payloads dueños siguen sin estar verificados; ver
+[destrucción](../memory/drop.md).
 
-```by
-c = Color.Red
+El parser también admite nombres de payload (`Variant(name: Type)`), pero
+conserva los tipos posicionales; no se promete acceso nominal a esos campos.
+Enums genéricos, move/clone y exhaustividad del match requieren más cobertura.
 
-match c:
- Color.Red:
- println("red")
- Color.Green:
- println("green")
- Color.Blue:
- println("blue")
-```
 
-## Variant with payload
-
-```by
-v = Optional.Some(42)
-
-match v:
- Optional.Some(n):
- println(n)
- Optional.None:
- println("none")
-```
+Para ausencia opcional usar `none`; no declarar un enum `Optional.None` y
+presentarlo como equivalente a `T?` sin interop implementada.

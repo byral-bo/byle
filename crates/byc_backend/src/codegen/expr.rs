@@ -1,5 +1,4 @@
 use byc_mir::mir::*;
-use inkwell::types::BasicType;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValue;
 use inkwell::values::BasicValueEnum;
@@ -8,6 +7,44 @@ use std::collections::HashMap;
 use crate::codegen::Codegen;
 
 impl<'ctx> Codegen<'ctx> {
+    pub(crate) fn common_float_operands(
+        &self,
+        left: BasicValueEnum<'ctx>,
+        right: BasicValueEnum<'ctx>,
+        is_unsigned: bool,
+    ) -> Result<
+        (
+            inkwell::values::FloatValue<'ctx>,
+            inkwell::values::FloatValue<'ctx>,
+        ),
+        String,
+    > {
+        let both_f32 = matches!(left, BasicValueEnum::FloatValue(f) if f.get_type().get_bit_width() == 32)
+            && matches!(right, BasicValueEnum::FloatValue(f) if f.get_type().get_bit_width() == 32);
+        let target = if both_f32 {
+            self.context.f32_type()
+        } else {
+            self.context.f64_type()
+        };
+        let cast = |value: BasicValueEnum<'ctx>| match value {
+            BasicValueEnum::FloatValue(float) => self
+                .builder
+                .build_float_cast(float, target, "")
+                .map_err(|e| format!("float cast: {e}")),
+            BasicValueEnum::IntValue(integer) => {
+                let converted = if is_unsigned {
+                    self.builder
+                        .build_unsigned_int_to_float(integer, target, "")
+                } else {
+                    self.builder.build_signed_int_to_float(integer, target, "")
+                };
+                converted.map_err(|e| format!("integer to float: {e}"))
+            }
+            _ => Err("expected numeric operand for floating-point operation".to_string()),
+        };
+        Ok((cast(left)?, cast(right)?))
+    }
+
     /// Convert a BasicValueEnum to an IntValue, converting pointer to int if needed.
     pub(crate) fn to_int_value(
         &self,
@@ -61,22 +98,12 @@ impl<'ctx> Codegen<'ctx> {
         r: BasicValueEnum<'ctx>,
         is_unsigned: bool,
     ) -> Result<BasicValueEnum<'ctx>, String> {
-        let to_float = |v: BasicValueEnum<'ctx>| -> inkwell::values::FloatValue<'ctx> {
-            if let BasicValueEnum::FloatValue(f) = v {
-                f
-            } else {
-                self.builder
-                    .build_signed_int_to_float(self.to_int_value(v), self.context.f64_type(), "")
-                    .unwrap()
-            }
-        };
         let to_int =
             |v: BasicValueEnum<'ctx>| -> inkwell::values::IntValue<'ctx> { self.to_int_value(v) };
         let l_is_float = matches!(l, BasicValueEnum::FloatValue(_));
         let r_is_float = matches!(r, BasicValueEnum::FloatValue(_));
         if l_is_float || r_is_float {
-            let lf = to_float(l);
-            let rf = to_float(r);
+            let (lf, rf) = self.common_float_operands(l, r, is_unsigned)?;
             Ok(match op {
                 MirBinaryOp::Add => self
                     .builder
@@ -208,15 +235,15 @@ impl<'ctx> Codegen<'ctx> {
             };
             Ok(match op {
                 MirBinaryOp::Add => self
-                    .int_nsw_nuw_add(li, ri)
+                    .int_wrapping_add(li, ri)
                     .map_err(|e| format!("iadd: {}", e))?
                     .as_basic_value_enum(),
                 MirBinaryOp::Sub => self
-                    .int_nsw_nuw_sub(li, ri)
+                    .int_wrapping_sub(li, ri)
                     .map_err(|e| format!("isub: {}", e))?
                     .as_basic_value_enum(),
                 MirBinaryOp::Mul => self
-                    .int_nsw_nuw_mul(li, ri)
+                    .int_wrapping_mul(li, ri)
                     .map_err(|e| format!("imul: {}", e))?
                     .as_basic_value_enum(),
                 MirBinaryOp::Div => {
@@ -365,7 +392,31 @@ impl<'ctx> Codegen<'ctx> {
         &self,
         val: BasicValueEnum<'ctx>,
         target: &BasicTypeEnum<'ctx>,
+        source_type: Option<&MirType>,
+        target_type: Option<&MirType>,
     ) -> Result<BasicValueEnum<'ctx>, String> {
+        let source_is_unsigned = matches!(
+            source_type,
+            Some(
+                MirType::U8
+                    | MirType::U16
+                    | MirType::U32
+                    | MirType::U64
+                    | MirType::Bool
+                    | MirType::Char
+            )
+        );
+        let target_is_unsigned = matches!(
+            target_type,
+            Some(
+                MirType::U8
+                    | MirType::U16
+                    | MirType::U32
+                    | MirType::U64
+                    | MirType::Bool
+                    | MirType::Char
+            )
+        );
         Ok(match (&val, target) {
             (BasicValueEnum::FloatValue(_), BasicTypeEnum::FloatType(t)) => self
                 .builder
@@ -377,7 +428,11 @@ impl<'ctx> Codegen<'ctx> {
                 let sw = vi.get_type().get_bit_width();
                 let dw = t.get_bit_width();
                 (if sw < dw {
-                    self.builder.build_int_s_extend(vi, *t, "")
+                    if source_is_unsigned {
+                        self.builder.build_int_z_extend(vi, *t, "")
+                    } else {
+                        self.builder.build_int_s_extend(vi, *t, "")
+                    }
                 } else if sw > dw {
                     self.builder.build_int_truncate(vi, *t, "")
                 } else {
@@ -386,16 +441,24 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|e| format!("ics: {}", e))?
                 .as_basic_value_enum()
             }
-            (BasicValueEnum::IntValue(_), BasicTypeEnum::FloatType(t)) => self
-                .builder
-                .build_signed_int_to_float(self.to_int_value(val), *t, "")
-                .map_err(|e| format!("itof: {}", e))?
-                .as_basic_value_enum(),
-            (BasicValueEnum::FloatValue(_), BasicTypeEnum::IntType(t)) => self
-                .builder
-                .build_float_to_signed_int(self.to_float_value(val), *t, "")
-                .map_err(|e| format!("ftoi: {}", e))?
-                .as_basic_value_enum(),
+            (BasicValueEnum::IntValue(_), BasicTypeEnum::FloatType(t)) => (if source_is_unsigned {
+                self.builder
+                    .build_unsigned_int_to_float(self.to_int_value(val), *t, "")
+            } else {
+                self.builder
+                    .build_signed_int_to_float(self.to_int_value(val), *t, "")
+            })
+            .map_err(|e| format!("itof: {}", e))?
+            .as_basic_value_enum(),
+            (BasicValueEnum::FloatValue(_), BasicTypeEnum::IntType(t)) => (if target_is_unsigned {
+                self.builder
+                    .build_float_to_unsigned_int(self.to_float_value(val), *t, "")
+            } else {
+                self.builder
+                    .build_float_to_signed_int(self.to_float_value(val), *t, "")
+            })
+            .map_err(|e| format!("ftoi: {}", e))?
+            .as_basic_value_enum(),
             (BasicValueEnum::PointerValue(_), BasicTypeEnum::IntType(t)) => self
                 .builder
                 .build_ptr_to_int(val.into_pointer_value(), *t, "")
@@ -416,7 +479,7 @@ impl<'ctx> Codegen<'ctx> {
                 self.builder
                     .build_store(temp_alloca, *struct_val)
                     .map_err(|e| format!("store struct: {}", e))?;
-                let ptr_ty = t.ptr_type(Default::default());
+                let ptr_ty = self.context.ptr_type(Default::default());
                 let casted_ptr = self
                     .builder
                     .build_pointer_cast(temp_alloca, ptr_ty, "_bitcast")

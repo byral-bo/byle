@@ -1,12 +1,28 @@
+@link "c"
+extern fn by_regex_new(arg0: ptr) ptr
+extern fn by_regex_free(arg0: ptr)
+extern fn by_regex_is_match(arg0: ptr, arg1: ptr) i32
+extern fn by_regex_find(arg0: ptr, arg1: ptr) ptr
+extern fn by_regex_replace(arg0: ptr, arg1: ptr, arg2: ptr) ptr
+
 final class Regex:
     static fn compile(pattern: &str) i64:
-        regex_compile(&pattern) as i64
+        by_regex_new(pattern as ptr) as i64
 
     static fn is_match(re: i64, s: &str) bool:
-        regex_is_match(re as ptr, &s) == 1
+        by_regex_is_match(re as ptr, s as ptr) == 1
 
     static fn find(re: i64, s: &str) str:
-        regex_find(re as ptr, &s)
+        raw := by_regex_find(re as ptr, s as ptr)
+        if raw == null:
+            return ""
+        raw as str
 
     static fn replace(re: i64, s: &str, with: &str) str:
-        regex_replace(re as ptr, &s, &with)
+        raw := by_regex_replace(re as ptr, s as ptr, with as ptr)
+        if raw == null:
+            return ""
+        raw as str
+
+    static fn free(re: i64):
+        by_regex_free(re as ptr)

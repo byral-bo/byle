@@ -1,0 +1,4 @@
+fn main() i32:
+    values: ^[i32] = [1]
+    values.pop(0)
+    return 0

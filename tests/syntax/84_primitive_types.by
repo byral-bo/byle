@@ -1,0 +1,128 @@
+fn visit_void():
+    return
+
+fn check_non_ssa_casts() i32:
+    values = [1]
+    maximum: u8 = 255
+    widened: u16 = maximum as u16
+    single: f32 = 1.5
+    max_signed: i32 = 2147483647
+    one_signed: i32 = 1
+    wrapped_signed: i32 = max_signed + one_signed
+    max_unsigned: u32 = 4294967295
+    one_unsigned: u32 = 1
+    wrapped_unsigned: u32 = max_unsigned + one_unsigned
+
+    if maximum != 255 or widened != 255:
+        return 1
+    if single != 1.5:
+        return 2
+    if values[0] != 1:
+        return 3
+    if wrapped_signed != -2147483648 or wrapped_unsigned != 0:
+        return 4
+    return 0
+
+fn check_ssa_casts() i32:
+    maximum: u8 = 255
+    widened: u16 = maximum as u16
+    maximum_u32: u32 = 4294967295
+    converted: f64 = maximum_u32 as f64
+    single: f32 = 1.5
+
+    if maximum != 255 or widened != 255:
+        return 1
+    if converted != 4294967295.0 or single != 1.5:
+        return 2
+    return 0
+
+fn check_wrapping_arithmetic() i32:
+    max_i8: i8 = 127
+    one_i8: i8 = 1
+    wrapped_i8: i8 = max_i8 + one_i8
+    min_i16: i16 = -32768
+    one_i16: i16 = 1
+    wrapped_i16: i16 = min_i16 - one_i16
+    max_i32: i32 = 2147483647
+    two_i32: i32 = 2
+    wrapped_i32: i32 = max_i32 * two_i32
+    min_i64: i64 = -9223372036854775808
+    one_i64: i64 = 1
+    wrapped_i64: i64 = min_i64 - one_i64
+    max_u8: u8 = 255
+    one_u8: u8 = 1
+    wrapped_u8: u8 = max_u8 + one_u8
+    zero_u16: u16 = 0
+    one_u16: u16 = 1
+    max_u16: u16 = 65535
+    wrapped_u16: u16 = zero_u16 - one_u16
+    max_u64: u64 = 18446744073709551615
+    wrapped_u64: u64 = max_u64 + one_i64 as u64
+
+    if wrapped_i8 != -128 or wrapped_i16 != 32767:
+        return 1
+    if wrapped_i32 != -2 or wrapped_i64 != 9223372036854775807:
+        return 2
+    if wrapped_u8 != 0:
+        return 3
+    if wrapped_u16 != max_u16:
+        return 4
+    if wrapped_u64 != 0:
+        return 5
+    return 0
+
+fn main() i32:
+    min_i8: i8 = -128
+    max_i8: i8 = 127
+    min_i16: i16 = -32768
+    max_i16: i16 = 32767
+    min_i32: i32 = -2147483648
+    max_i32: i32 = 2147483647
+    min_i64: i64 = -9223372036854775808
+    max_i64: i64 = 9223372036854775807
+    max_u8: u8 = 255
+    max_u16: u16 = 65535
+    max_u32: u32 = 4294967295
+    max_u64: u64 = 18446744073709551615
+    widened_u8: u16 = max_u8 as u16
+    widened_u32: u64 = max_u32 as u64
+    unsigned_float: f64 = max_u32 as f64
+    float_to_u8: u8 = 3.5 as u8
+    single: f32 = 1.5
+    double: f64 = 2.5
+    enabled: bool = true
+    letter: char = 'λ'
+    raw: ptr = null
+
+    if min_i8 != -128 or max_i8 != 127:
+        return 1
+    if min_i16 != -32768 or max_i16 != 32767:
+        return 2
+    if min_i32 != -2147483648 or max_i32 != 2147483647:
+        return 3
+    if min_i64 != -9223372036854775808 or max_i64 != 9223372036854775807:
+        return 4
+    if max_u8 != 255 or max_u16 != 65535:
+        return 5
+    if max_u32 != 4294967295 or max_u64 != 18446744073709551615:
+        return 6
+    if widened_u8 != 255 or widened_u32 != 4294967295:
+        return 10
+    if unsigned_float != 4294967295.0 or float_to_u8 != 3:
+        return 11
+    if single != 1.5:
+        return 7
+    if double != 2.5:
+        return 12
+    if not enabled or letter != 'λ' or raw != null:
+        return 8
+    visit_void()
+    if check_non_ssa_casts() != 0:
+        return 9
+    if check_ssa_casts() != 0:
+        return 13
+    arithmetic_status: i32 = check_wrapping_arithmetic()
+    if arithmetic_status != 0:
+        return 14 + arithmetic_status
+
+    return 0

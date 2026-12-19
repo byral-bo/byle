@@ -1,75 +1,34 @@
-# Stack vs Heap
+# Stack y heap
 
-> How Byle organiza memory: stack for valueis locales, heap for data dynamics.
+Byle usa valores locales y temporales en memoria de función, mientras que
+varios tipos representan datos alojados dinámicamente mediante un handle o
+puntero. Esta descripción es conceptual: el layout exacto depende del backend
+y ABI, y un tipo reconocido no garantiza por sí solo ownership o destrucción
+correctos.
 
-## Stack
+## Representación observada en MIR/runtime
 
-El stack almacena variablis locales, parameters de funcion y valueis temporales.
-Es rapido (solo mover un pointer) y automatic.
+| Categoría | Representación habitual | Límite relevante |
+|---|---|---|
+| Escalares (`i32`, `f64`, `bool`, etc.) | Valor local | Anchos y ABI los determina el tipo/backend. |
+| `[T, N]` y structs por valor | Agregado local | No tienen destructor recursivo general. |
+| `str` | Puntero/handle a bytes; algunos literales son estáticos | Los valores heap-owned usan el allocator del runtime; no liberar literales estáticos. |
+| Lista, dict y otras colecciones | Handle a estructura dinámica del runtime | Cada familia tiene destructor propio y cobertura distinta. |
+| `ptr` | Puntero raw | Copy en el análisis; no lleva ownership ni seguridad de validez. |
 
-```by
-fn example() i32:
- x: i32 = 42 # stack
- y: f64 = 3.14 # stack
- z: [i32, 3] = [1, 2, 3] # stack (array de size fijo)
- x + y as i32 + z[0]
-```
+La elección de stack/heap no debe deducirse solo de la sintaxis. En particular,
+`bytes` tiene API de memoria manual y `Result<T, str>` almacena su payload en
+un agregado etiquetado; su destrucción completa aún tiene casos no resueltos.
 
-### Que va al stack
+## Allocator
 
-| Type | Size en stack |
-|------|----------------|
-| `i32` | 4 bytis |
-| `i64` | 8 bytis |
-| `f64` | 8 bytis |
-| `bool` | 1 byte |
-| `ptr` | 8 bytis |
-| `[T, N]` | `N * size(T)` |
-| `str` | 8 bytis (pointer al heap) |
-| `{T}` | 8 bytis (pointer al heap) |
+El runtime nativo implementa `by_alloc`/`by_free` sobre el allocator de Rust y
+usa headers propios para las asignaciones gestionadas por Byle. Las estructuras
+de colección pueden realizar asignaciones internas adicionales. No asumir
+layout C estable, tamaño exacto de un handle ni compatibilidad con `free(3)`.
+Para FFI, utiliza las funciones documentadas del runtime y respeta sus
+contratos de seguridad.
 
-## Heap
-
-El heap almacena data de size dynamic o que must persistir more alla de 
-funcion current. Los strings, lists y dictionarys viven en heap.
-
-```by
-fn example() str:
- s: str = "Hola, mundo!" # data en heap, pointer en stack
- v: {i32} = {1, 2, 3} # data en heap, pointer en stack
- s
-```
-
-### Que va al heap
-
-| Type | Datos en heap |
-|------|---------------|
-| `str` | Caracteris + null terminator |
-| `{T}` | Array de elements + metadata (len, cap) |
-| `{K: V}` | Hash table entriis |
-| `Box<T>` | Valor T |
-
-## Representation en memory
-
-```
-Stack:
-┌─────────────┐
-│ s: ptr ─────┼─────► ┌──────────────────────┐
-│ v: ptr ─────┼─┐  │ "Hola, mundo!\0" │
-│ x: i32 = 42 │ │  └─────────────────────────┘
-│ │ │ ┌──────────────────────┐
-└─────────────┘ └──►│ data: ptr ──► [1,2,3] │
- │ len: 3 │
- │ cap: 4 │
- └──────────────────────┘
-```
-
-## Strings (SSO planned)
-
-Actualmente todos strings van al heap. En futuro, strings ≤ 15 bytes
-se almacenaran inline (Small String Optimization).
-
-## See also
-
-- `move.md` — How se mueven data between stack y heap
-- `allocator.md` — Estrategia de allocation de heap
+Ver también [move](move.md), [destrucción](drop.md),
+[ownership](../types/ownership.md) y las pruebas de
+[runtime/FFI](../../../tests/SYNTAX_CHECKLIST.md).

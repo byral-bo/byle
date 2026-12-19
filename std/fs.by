@@ -1,3 +1,5 @@
+extern fn by_fs_read_to_string(arg0: ptr) ptr
+
 final class Fs:
     static fn exists(path: &str) bool:
         fs_exists(&path) == 1
@@ -27,7 +29,10 @@ final class Fs:
         fs_rename(&src, &dst) == 0
 
     static fn read(path: &str) str:
-        fs_read_to_string(&path)
+        raw := by_fs_read_to_string(path as ptr)
+        if raw == null:
+            return ""
+        raw as str
 
     static fn write(path: &str, data: &str) bool:
         fs_write_string(&path, &data) == 0

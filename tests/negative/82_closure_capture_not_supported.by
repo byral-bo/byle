@@ -1,0 +1,4 @@
+fn main():
+    offset = 5
+    callback = fn(value): value + offset
+    result = callback(3)

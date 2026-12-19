@@ -1,0 +1,6 @@
+contract PublicNeedsValue:
+    fn value() i32
+
+class PublicMissingValue :: PublicNeedsValue:
+    fn other() i32:
+        return 0

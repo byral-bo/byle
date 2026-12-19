@@ -1,119 +1,47 @@
-# Compound Types
+# Tipos compuestos
 
-> Tipos compuestos de Byle: arrays, listas, tuplas, diccionarios.
+Las formas canónicas y gaps se documentan en
+[referencia del lenguaje](../../15-byle-syntax-reference.md). Este documento
+evita atribuir garantías runtime a formas reconocidas solo por el parser.
 
-## Array: `[T, N]`
-
-Array nativo en stack, tamaño fijo en compile-time.
-**Los arrays trabajan por índice** — acceso directo y óptimo vía GEP.
-
-### Unidimensional
+## Array fijo `[T, N]`
 
 ```by
-arr: [i32, 3] = [1, 2, 3]
-arr = [0; 100]    # repetir valor
-x: i32 = arr[0]   # get por índice (GEP + load)
-arr[0] = 99       # set por índice (GEP + store)
-
-for i in 0..arr.len():
-    println(arr[i].to_str())
+values: [i32, 3] = [10, 20, 30]
+first = values[0]
 ```
 
-### Multidimensional
+El tipo AST almacena un tamaño `usize`; el parser espera actualmente una
+expresión literal entera y convierte expresiones no literales a tamaño cero.
+Por tanto, tamaños simbólicos/constantes no están garantizados. Bounds,
+arrays anidados, repetición e inicialización deben tener pruebas de backend.
 
-Sintaxis `[T, N]` anidada para arrays de 2+ dimensiones:
+## Lista `[T]`
 
 ```by
-# 2D: matriz 3×4
-matriz: [[i32, 4], 3] = [
-    [1, 2, 3, 4],
-    [5, 6, 7, 8],
-    [9, 10, 11, 12]
-]
-x = matriz[1][2]  # → 7
-
-# 3D: cubo 2×3×2
-cubo: [[[i32, 2], 3], 2] = [
-    [[1, 2], [3, 4], [5, 6]],
-    [[7, 8], [9, 10], [11, 12]]
-]
-y = cubo[1][2][0]  # → 11
+values: ^[i32] = [1, 2, 3]
+values.push(4)
 ```
 
-### Pasaje por borrow vs mutable borrow
+`{T}` y `list<T>` también se reconocen por compatibilidad y se normalizan al
+mismo nodo AST que `[T]`, la forma canónica recomendada. La literal de colección y el tipo deben verificarse con
+el mismo tipo de elemento.
+
+## Dict, tuple y slice
 
 ```by
-fn fn_borrow(arr: &[i32, 100]):     # solo lectura
-    println(arr[0].to_str())
-
-fn fn_mut(arr: ^&[i32, 100]):       # permite modificar
-    arr[0] = 99
+scores: {str: i32} = {"ana": 10}
+pair = (7, "seven")
+view: &[i32] = values[0..2]
 ```
 
-## List: `{T}`
+El AST tiene variantes separadas para dict, slice y arrays, mientras las
+tuplas se representan como `Generic("tuple", ...)`. Sus layout, Copy/Move y
+reglas de acceso no se deben inferir por esa forma de representación.
 
-Lista dinámica en heap.
-**Las listas trabajan por valor** — búsqueda, inserción, eliminación son por valor, no por posición.
+## Compuestos genéricos
 
-```by
-v: {i32} = {1, 2, 3}
-v.push(4)
-
-# Operaciones por valor
-if v.contains(2):
-    println("está")
-v.remove(2)           # eliminar por valor (no por índice)
-
-# Indexar solo si sabes la posición exacta
-x = v.get(0)
-v.set(0, 99)
-```
-
-## Tuple: `(T1, T2, ...)`
-
-```by
-t: (i32, str, f64) = (1, "hello", 3.14)
-x: i32 = t.0
-y: str = t.1
-```
-
-## Dict: `{K: V}`
-
-```by
-d: {str: i32} = {"key": 42}
-val: i32 = d["key"]
-```
-
-## Slice: `&[T]`
-
-```by
-arr: [i32, 5] = [10, 20, 30, 40, 50]
-s: &[i32] = arr[1..4]    # slice: [20, 30, 40]
-println(s.len().to_str()) # → 3
-println(s[0].to_str())    # → 20
-```
-
-Fat pointer `{ptr, len}`. Copy semantics. No ownership.
-
-```by
-d: {str: i32} = {"key": 42}
-val: i32 = d["key"]
-```
-
-## Comparison
-
-| Type | Heap/Stack | Size | Acceso primario |
-|------|-----------|--------|-----------------|
-| `[T, N]` | Stack | Fijo | Por índice (GEP) |
-| `&[T]` | Stack (fat ptr) | 16 (ptr+len) | Por índice + len |
-| `{T}` | Heap | Dinámico | Por valor (push/pop/remove/contains) |
-| `(T1, T2)` | Stack | Fijo | Por campo (.0, .1) |
-| `{K: V}` | Heap | Dinámico | Por clave (set/get) |
-
-## See also
-
-- `collections.md` — API completa con ejemplos de ownership, for loops, modificar durante iteración
-- `primitive-types.md` — Tipos primitivos
-- `structs.md` — Tipos usuario (class)
-- `generics.md` — Tipos genéricos
-- `ownership.md` — Reglas de ownership
+`set<T>`, `queue<T>`, `stack<T>`, `deque<T>`, `linked_list<T>` y `chan<T>` son
+formas conocidas por parser/type system. Probar parsing anidado, compatibilidad
+de tipos, lowering, llamadas runtime y lifecycle para cada uno. `bytes` es un
+tipo integrado distinto, no una colección genérica en la sintaxis.

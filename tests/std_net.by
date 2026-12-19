@@ -1,0 +1,17 @@
+use std.net.{Tcp}
+
+fn main() i32:
+    if Tcp.listen(-1) != -1 or Tcp.listen(65536) != -1:
+        return 1
+    if Tcp.accept(-1) != -1:
+        return 2
+    if Tcp.read(-1, 64).len() != 0:
+        return 3
+    if Tcp.read(1, 0).len() != 0:
+        return 4
+    if Tcp.write(-1, "data", 4) != -1:
+        return 5
+    if Tcp.write(1, "", 0) != -1:
+        return 6
+
+    return 0

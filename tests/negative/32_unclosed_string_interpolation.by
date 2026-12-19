@@ -1,0 +1,4 @@
+fn main():
+    name = "Byle"
+    message = "hello {name"
+    print(message)

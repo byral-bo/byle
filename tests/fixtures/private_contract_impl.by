@@ -1,0 +1,6 @@
+contract PublicAction:
+    fn act() i32
+
+class PrivateAction :: PublicAction:
+    fn __act() i32:
+        return 1

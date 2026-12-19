@@ -1,0 +1,5 @@
+fn pair<T>(first: T, second: T):
+    return
+
+fn main():
+    pair(1, "wrong type")

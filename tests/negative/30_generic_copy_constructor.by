@@ -1,0 +1,16 @@
+class Box<T: Copy>:
+    value: T
+
+    fn get() T:
+        return this.value
+
+class ExplicitBox<T: Copy>:
+    value: T
+
+    ExplicitBox(value: T):
+        this.value = value
+
+fn main():
+    box = Box("owned")
+    explicit = ExplicitBox("also owned")
+    print(box.get().to_str())

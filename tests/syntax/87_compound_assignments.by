@@ -1,0 +1,38 @@
+fn main() i32:
+    value = 20
+    value += 5
+    if value != 25:
+        return 1
+    value -= 3
+    if value != 22:
+        return 2
+    value *= 2
+    if value != 44:
+        return 3
+    value /= 4
+    if value != 11:
+        return 4
+    value %= 6
+    if value != 5:
+        return 5
+
+    value |= 8
+    if value != 13:
+        return 6
+    value &= 15
+    if value != 13:
+        return 7
+    value ^= 5
+    if value != 8:
+        return 8
+    value <<= 2
+    if value != 32:
+        return 9
+    value >>= 3
+    if value != 4:
+        return 10
+
+    # Exponentiation is right-associative: 2 ** (3 ** 2) = 512.
+    if 2 ** 3 ** 2 != 512:
+        return 11
+    return 0

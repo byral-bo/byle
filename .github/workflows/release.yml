@@ -11,6 +11,8 @@ permissions:
 jobs:
   create-release:
     runs-on: ubuntu-24.04
+    outputs:
+      release_state: ${{ steps.ensure.outputs.release_state }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -19,19 +21,17 @@ jobs:
         run: |
           cargo install cargo-audit --version 0.22.2 --locked
           cargo audit --deny warnings
-      - name: Create Release
+      - name: Create or reuse draft release
+        id: ensure
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          # Delete existing release if any (supports force-pushed tags)
-          gh release delete ${{ github.ref_name }} --yes 2>/dev/null || true
-          gh release create ${{ github.ref_name }} \
-            --title "Byle ${{ github.ref_name }}" \
-            --notes "See commit history for changes." \
-            --repo ${{ github.repository }}
+          scripts/prepare-release-draft.sh
 
   build-linux-arm64:
     needs: create-release
+    if: needs.create-release.outputs.release_state == 'draft'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -46,20 +46,34 @@ jobs:
         run: cargo build -p byc_runtime --release --locked
       - name: Package
         run: |
-          mkdir -p dist
-          cp target/release/by dist/
-          cp target/release/libbyc_runtime.a dist/
-          cp LICENSE dist/
-          cd dist && tar czf by-linux-arm64.tar.gz by libbyc_runtime.a LICENSE && cd ..
-          cd dist && sha256sum by-linux-arm64.tar.gz > by-linux-arm64.tar.gz.sha256
+          mkdir -p dist/package
+          cp target/release/by dist/package/
+          cp target/release/libbyc_runtime.a dist/package/
+          cp -R std dist/package/std
+          cp LICENSE dist/package/
+          python3 scripts/archive_release.py tar.gz dist/package dist/by-linux-arm64.tar.gz
+          cd dist && sha256sum by-linux-arm64.tar.gz > by-linux-arm64.tar.gz.sha256 && sha256sum -c by-linux-arm64.tar.gz.sha256
+      - name: Smoke test packaged Linux ARM bundle
+        run: |
+          set -euo pipefail
+          bundle_root="$(mktemp -d)"
+          tar xzf dist/by-linux-arm64.tar.gz -C "$bundle_root"
+          "$bundle_root/by" --version
+          "$bundle_root/by" run "$GITHUB_WORKSPACE/examples/hello.by"
+          mkdir -p "$bundle_root/bin" "$bundle_root/lib"
+          mv "$bundle_root/by" "$bundle_root/bin/by"
+          mv "$bundle_root/libbyc_runtime.a" "$bundle_root/lib/libbyc_runtime.a"
+          (cd "$bundle_root/bin" && "$bundle_root/bin/by" run "$GITHUB_WORKSPACE/tests/fixtures/installed_std.by")
       - name: Upload
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          cd dist && gh release upload ${{ github.ref_name }} by-linux-arm64.tar.gz by-linux-arm64.tar.gz.sha256 --clobber
+          cd dist && gh release upload "$RELEASE_TAG" by-linux-arm64.tar.gz by-linux-arm64.tar.gz.sha256 --clobber
 
   build-linux-x64:
     needs: create-release
+    if: needs.create-release.outputs.release_state == 'draft'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -74,23 +88,39 @@ jobs:
         run: cargo build -p byc_runtime --release --locked
       - name: Package
         run: |
-          mkdir -p dist
-          cp target/release/by dist/
-          cp target/release/libbyc_runtime.a dist/
-          cp LICENSE dist/
-          cd dist && tar czf by-linux-x64.tar.gz by libbyc_runtime.a LICENSE && cd ..
-          cd dist && sha256sum by-linux-x64.tar.gz > by-linux-x64.tar.gz.sha256
+          mkdir -p dist/package
+          cp target/release/by dist/package/
+          cp target/release/libbyc_runtime.a dist/package/
+          cp -R std dist/package/std
+          cp LICENSE dist/package/
+          python3 scripts/archive_release.py tar.gz dist/package dist/by-linux-x64.tar.gz
+          cd dist && sha256sum by-linux-x64.tar.gz > by-linux-x64.tar.gz.sha256 && sha256sum -c by-linux-x64.tar.gz.sha256
+      - name: Smoke test packaged Linux x64 bundle
+        run: |
+          set -euo pipefail
+          bundle_root="$(mktemp -d)"
+          tar xzf dist/by-linux-x64.tar.gz -C "$bundle_root"
+          "$bundle_root/by" --version
+          "$bundle_root/by" run "$GITHUB_WORKSPACE/examples/hello.by"
+          mkdir -p "$bundle_root/bin" "$bundle_root/lib"
+          mv "$bundle_root/by" "$bundle_root/bin/by"
+          mv "$bundle_root/libbyc_runtime.a" "$bundle_root/lib/libbyc_runtime.a"
+          (cd "$bundle_root/bin" && "$bundle_root/bin/by" run "$GITHUB_WORKSPACE/tests/fixtures/installed_std.by")
       - name: Upload
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          cd dist && gh release upload ${{ github.ref_name }} by-linux-x64.tar.gz by-linux-x64.tar.gz.sha256 --clobber
+          cd dist && gh release upload "$RELEASE_TAG" by-linux-x64.tar.gz by-linux-x64.tar.gz.sha256 --clobber
 
   build-macos-arm64:
     needs: create-release
+    if: needs.create-release.outputs.release_state == 'draft'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Apple Silicon runner
+        run: test "$(uname -m)" = arm64
       - name: Install LLVM 18
         run: |
           brew install llvm@18
@@ -105,38 +135,70 @@ jobs:
         run: cargo build -p byc_runtime --release --locked
       - name: Package
         run: |
-          mkdir -p dist/lib
-          cp target/release/by dist/by
+          mkdir -p dist/package/lib
+          cp target/release/by dist/package/by
           # Bundle dylibs + fix library search paths (avoids Gatekeeper code signing kills)
           for lib in /opt/homebrew/opt/zstd/lib/libzstd.1.dylib /opt/homebrew/opt/llvm@18/lib/libunwind.1.dylib; do
             if [ -f "$lib" ]; then
-              cp -L "$lib" dist/lib/
-              install_name_tool -change "$lib" "@executable_path/../lib/$(basename $lib)" dist/by
+              cp -L "$lib" dist/package/lib/
+              install_name_tool -change "$lib" "@executable_path/lib/$(basename "$lib")" dist/package/by
+              otool -L dist/package/by | grep -F "@executable_path/lib/$(basename "$lib")"
             fi
           done
           # Ad-hoc sign binary + bundled libs together
-          codesign -f -s - dist/by
-          for f in dist/lib/*.dylib; do
+          codesign -f -s - dist/package/by
+          for f in dist/package/lib/*.dylib; do
             [ -f "$f" ] || continue
             codesign -f -s - "$f"
+            codesign --verify --strict "$f"
           done
-          cp target/release/libbyc_runtime.a dist/
-          cp LICENSE dist/
-          cd dist && tar czf by-macos-arm64.tar.gz by lib/ libbyc_runtime.a LICENSE && cd ..
-          cd dist && shasum -a 256 by-macos-arm64.tar.gz > by-macos-arm64.tar.gz.sha256
+          codesign --verify --strict dist/package/by
+          cp target/release/libbyc_runtime.a dist/package/
+          cp -R std dist/package/std
+          cp LICENSE dist/package/
+          python3 scripts/archive_release.py tar.gz dist/package dist/by-macos-arm64.tar.gz
+          cd dist && shasum -a 256 by-macos-arm64.tar.gz > by-macos-arm64.tar.gz.sha256 && shasum -a 256 -c by-macos-arm64.tar.gz.sha256
+      - name: Smoke test packaged macOS ARM bundle
+        run: |
+          set -euo pipefail
+          bundle_root="$(mktemp -d)"
+          tar xzf dist/by-macos-arm64.tar.gz -C "$bundle_root"
+          "$bundle_root/by" --version
+          "$bundle_root/by" help
+          "$bundle_root/by" run "$GITHUB_WORKSPACE/examples/hello.by"
+          (cd "$bundle_root" && ./by run "$GITHUB_WORKSPACE/tests/fixtures/installed_std.by")
+          mkdir -p "$bundle_root/bin" "$bundle_root/lib"
+          mv "$bundle_root/by" "$bundle_root/bin/by"
+          mv "$bundle_root/libbyc_runtime.a" "$bundle_root/lib/libbyc_runtime.a"
+          for lib in "$bundle_root"/lib/*.dylib; do
+            [ -f "$lib" ] || continue
+            lib_name="$(basename "$lib")"
+            install_name_tool -change "@executable_path/lib/$lib_name" "@executable_path/../lib/$lib_name" "$bundle_root/bin/by"
+          done
+          codesign -f -s - "$bundle_root/bin/by"
+          codesign --verify --strict "$bundle_root/bin/by"
+          "$bundle_root/bin/by" --version
+          "$bundle_root/bin/by" help
+          "$bundle_root/bin/by" run "$GITHUB_WORKSPACE/examples/hello.by"
+          (cd "$bundle_root/bin" && "$bundle_root/bin/by" run "$GITHUB_WORKSPACE/tests/fixtures/installed_std.by")
       - name: Upload
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          cd dist && gh release upload ${{ github.ref_name }} by-macos-arm64.tar.gz by-macos-arm64.tar.gz.sha256 --clobber
+          cd dist && gh release upload "$RELEASE_TAG" by-macos-arm64.tar.gz by-macos-arm64.tar.gz.sha256 --clobber
 
   build-windows-x64:
     needs: create-release
+    if: needs.create-release.outputs.release_state == 'draft'
     runs-on: windows-2025
     env:
       LLVM_SYS_181_PREFIX: ${{ github.workspace }}\llvm-18
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Install LLVM 18 (Windows x64)
         shell: pwsh
@@ -202,29 +264,80 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          mkdir dist
-          Copy-Item target/release/by.exe dist/
+          New-Item -ItemType Directory -Force -Path dist/package | Out-Null
+          Copy-Item target/release/by.exe dist/package/
+          Copy-Item std dist/package/std -Recurse
           # MSVC names the static lib byc_runtime.lib (no 'lib' prefix, .lib extension)
           if (Test-Path target/release/libbyc_runtime.a) {
-            Copy-Item target/release/libbyc_runtime.a dist/
+            Copy-Item target/release/libbyc_runtime.a dist/package/
             $runtimeFile = "libbyc_runtime.a"
           } elseif (Test-Path target/release/byc_runtime.lib) {
-            Copy-Item target/release/byc_runtime.lib dist/
+            Copy-Item target/release/byc_runtime.lib dist/package/
             $runtimeFile = "byc_runtime.lib"
           } else {
             Write-Error "Runtime library not found (tried libbyc_runtime.a and byc_runtime.lib)"
             Get-ChildItem target/release/*runtime*
             exit 1
           }
-          Copy-Item LICENSE dist/
-          Compress-Archive -Path dist/by.exe, dist/$runtimeFile, dist/LICENSE -DestinationPath dist/by-windows-x64.zip
+          Copy-Item LICENSE dist/package/
+          python scripts/archive_release.py zip dist/package dist/by-windows-x64.zip
           $hash = (Get-FileHash dist/by-windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  by-windows-x64.zip" | Set-Content dist/by-windows-x64.zip.sha256 -NoNewline
+          $recordedHash = (Get-Content dist/by-windows-x64.zip.sha256).Split(' ')[0]
+          if ($recordedHash -ne $hash) { throw "Windows bundle checksum verification failed" }
+
+      - name: Smoke test bundled standard library
+        shell: pwsh
+        run: |
+          $bundleRoot = Join-Path $env:TEMP "byle-bundle-smoke"
+          if (Test-Path $bundleRoot) { Remove-Item -Recurse -Force $bundleRoot }
+          New-Item -ItemType Directory -Force -Path $bundleRoot | Out-Null
+          Expand-Archive -Path dist/by-windows-x64.zip -DestinationPath $bundleRoot -Force
+          New-Item -ItemType Directory -Force -Path "$bundleRoot\bin", "$bundleRoot\lib" | Out-Null
+          Move-Item "$bundleRoot\by.exe" "$bundleRoot\bin\by.exe"
+          $runtimeLibrary = Get-ChildItem "$bundleRoot\*runtime*" -File | Select-Object -First 1
+          if (-not $runtimeLibrary) { throw "Bundled runtime library was not found" }
+          Move-Item $runtimeLibrary.FullName "$bundleRoot\lib\$($runtimeLibrary.Name)"
+          & "$bundleRoot\bin\by.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$bundleRoot\bin\by.exe" run "$env:GITHUB_WORKSPACE\examples\hello.by"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location "$bundleRoot\bin"
+          try {
+            & "$bundleRoot\bin\by.exe" run "$env:GITHUB_WORKSPACE\tests\fixtures\installed_std.by"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
 
       - name: Upload
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          gh release upload ${{ github.ref_name }} by-windows-x64.zip by-windows-x64.zip.sha256 --clobber
+          gh release upload $env:RELEASE_TAG by-windows-x64.zip by-windows-x64.zip.sha256 --clobber
+
+  publish-release:
+    needs:
+      - create-release
+      - build-linux-arm64
+      - build-linux-x64
+      - build-macos-arm64
+      - build-windows-x64
+    if: >-
+      always() &&
+      needs.create-release.result == 'success' &&
+      needs.create-release.outputs.release_state == 'draft' &&
+      needs.build-linux-arm64.result == 'success' &&
+      needs.build-linux-x64.result == 'success' &&
+      needs.build-macos-arm64.result == 'success' &&
+      needs.build-windows-x64.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Publish complete release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --verify-tag --repo "$GITHUB_REPOSITORY"

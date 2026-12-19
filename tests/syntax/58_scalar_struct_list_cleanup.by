@@ -1,0 +1,16 @@
+struct ScalarRecord:
+    value: i32
+
+fn main() i32:
+    values: ^[ScalarRecord] = [ScalarRecord { value: 4 }, ScalarRecord { value: 9 }]
+    if values[0].value != 4:
+        return 1
+    values.clear()
+    if values.len() != 0:
+        return 2
+    values.push(ScalarRecord { value: 12 })
+    if values.len() != 1:
+        return 3
+    if values[0].value != 12:
+        return 4
+    return 0

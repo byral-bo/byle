@@ -135,3 +135,28 @@ pub extern "C" fn by_time_now_ms() -> i64 {
 pub extern "C" fn by_time_now_us() -> i64 {
     byc_platform::time::now_us()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_to_string_returns_runtime_owned_nul_terminated_data() {
+        let path = std::env::temp_dir().join(format!(
+            "byle-fs-read-{}-{}.txt",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        std::fs::write(&path, "runtime filesystem payload").unwrap();
+        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).unwrap();
+        let output = by_fs_read_to_string(c_path.as_ptr().cast());
+        assert!(!output.is_null());
+        let content = unsafe { CStr::from_ptr(output.cast()) };
+        assert_eq!(content.to_str().unwrap(), "runtime filesystem payload");
+        // SAFETY: `output` is a runtime-owned NUL-terminated string returned
+        // by `by_fs_read_to_string` and remains live until it is freed below.
+        assert_eq!(unsafe { crate::by_strlen(output) }, 26);
+        crate::memory::free_owned(output);
+        std::fs::remove_file(path).unwrap();
+    }
+}

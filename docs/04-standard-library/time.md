@@ -1,166 +1,61 @@
-# time — Date, time, and duration
+# `std.time`
 
-> Types for working with dates, times, and durations.
-> Import: `use std.time`
-
-## datetime
-
-Full date and time with second precision.
+The current wrapper exposes static operations on packed integer date/time
+values and UTC datetimes represented as milliseconds since the Unix epoch. It
+does not expose the instance-style `date`/`datetime`/`duration` API described
+in older drafts.
 
 ```by
-use std.time
+use std.time.{Date, Time, Datetime}
 
-now: datetime = datetime.now()
-println(now.to_str())  # "2024-01-15T10:30:00"
+fn main() i32:
+    leap_day := Date.from_ymd(2024, 2, 29)
+    next_day := Date.add_days(leap_day, 1)
+    if Date.format(next_day, "%Y-%m-%d") != "2024-03-01":
+        return 1
 
-dt: datetime = datetime.from_ymd_hms(2024, 1, 1, 12, 30, 0)
-dt = datetime.parse("2024-01-01T12:30:00")
+    clock := Time.from_hms(8, 9, 10)
+    if Time.hour(clock) != 8 or Time.minute(clock) != 9:
+        return 2
 
-year: i32 = dt.year()
-month: i32 = dt.month()
-day: i32 = dt.day()
-hour: i32 = dt.hour()
-minute: i32 = dt.minute()
-second: i32 = dt.second()
+    epoch := Datetime.parse("1970-01-01T00:00:00Z")
+    next_hour := Datetime.add_hours(epoch, 1)
+    if Datetime.diff(next_hour, epoch) != 3600000:
+        return 3
+    return 0
 ```
 
-### Methods
+## Current API
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `datetime.now()` | `datetime` | Current date and time |
-| `datetime.from_ymd_hms(y, m, d, h, mi, s)` | `datetime` | Construct from components |
-| `datetime.parse(s)` | `datetime` | Parse ISO 8601 string |
-| `.year()` | `i32` | Year |
-| `.month()` | `i32` | Month (1-12) |
-| `.day()` | `i32` | Day (1-31) |
-| `.hour()` | `i32` | Hour (0-23) |
-| `.minute()` | `i32` | Minute (0-59) |
-| `.second()` | `i32` | Second (0-59) |
-| `.add_days(n)` | `datetime` | Add days |
-| `.add_hours(n)` | `datetime` | Add hours |
-| `.add_minutes(n)` | `datetime` | Add minutes |
-| `.add_seconds(n)` | `datetime` | Add seconds |
-| `.diff(other)` | `duration` | Difference between two datetimes |
-| `.format(fmt)` | `str` | Format with pattern |
-| `.to_str()` | `str` | ISO 8601 string |
+`Date` stores `YYYYMMDD` in an `i32`; invalid construction/parsing returns
+`-1`. `Date.weekday` uses Monday `0` through Sunday `6`. `Date.today()` uses
+the host's local timezone and returns `-1` if the local offset cannot be read.
 
-```by
-start: datetime = datetime.now()
-# ... some work ...
-end: datetime = datetime.now()
-elapsed: duration = start.diff(end)
-println("took " + elapsed.total_milliseconds().to_str() + "ms")
-```
+`Time` stores `HHMMSS` in an `i32`; invalid construction/parsing returns `-1`.
+`Time.now()` also uses local wall-clock time and returns `-1` if unavailable.
 
-## date
+`Datetime` stores milliseconds since Unix epoch in an `i64`; `now()` returns
+UTC time and `-1` if conversion is outside the representable range. Conversion
+from nanoseconds checks the `i64` millisecond boundary before narrowing.
+`parse()` accepts RFC 3339 timestamps with offsets and timezone-free
+`YYYY-MM-DDTHH:MM:SS` or `YYYY-MM-DD HH:MM:SS` values, which are interpreted
+as UTC. Invalid input returns `-1`. `Datetime.format` and `Date.format` accept
+the `time` crate's strftime-compatible format subset; invalid format strings
+return an empty string through the wrapper. The value `-1` is reserved as the
+invalid timestamp sentinel and is rejected by component access, arithmetic and
+formatting. Consequently, the exact instant `1969-12-31T23:59:59.999Z` cannot be
+represented; a future API should use `i64?` to avoid reserving a valid timestamp.
 
-Calendar date without time.
+`Duration` exposes `from_secs`, `from_millis`, `from_hours`, `from_days`,
+`to_str` and `free`. Its current wrapper has no total-seconds/milliseconds/days
+accessors. Negative inputs create a zero duration; `from_hours` and `from_days`
+saturate at the largest representable `std::time::Duration` instead of
+overflowing. The returned duration handle must be freed after use, including
+when `to_str` returns a string that the Byle scope later releases.
 
-```by
-today: date = date.today()
-d: date = date.from_ymd(2024, 1, 1)
-d = date.parse("2024-01-01")
-
-year: i32 = d.year()
-month: i32 = d.month()
-day: i32 = d.day()
-weekday: i32 = d.weekday()   # 0=sunday, 1=monday ...
-
-next_week: date = d.add_days(7)
-```
-
-### Methods
-
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `date.today()` | `date` | Current date |
-| `date.from_ymd(y, m, d)` | `date` | Construct from components |
-| `date.parse(s)` | `date` | Parse ISO date string |
-| `.year()` | `i32` | Year |
-| `.month()` | `i32` | Month |
-| `.day()` | `i32` | Day |
-| `.weekday()` | `i32` | Day of week |
-| `.add_days(n)` | `date` | Add days |
-| `.format(fmt)` | `str` | Format with pattern |
-| `.to_str()` | `str` | ISO date string |
-
-## time
-
-Time of day without date.
-
-```by
-now: time = time.now()
-t: time = time.from_hms(12, 30, 0)
-t = time.parse("12:30:00")
-
-hour: i32 = t.hour()
-minute: i32 = t.minute()
-second: i32 = t.second()
-```
-
-### Methods
-
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `time.now()` | `time` | Current time |
-| `time.from_hms(h, m, s)` | `time` | Construct from components |
-| `time.parse(s)` | `time` | Parse time string |
-| `.hour()` | `i32` | Hour |
-| `.minute()` | `i32` | Minute |
-| `.second()` | `i32` | Second |
-| `.to_str()` | `str` | HH:MM:SS string |
-
-## duration
-
-Time interval between two points in time.
-
-```by
-d: duration = duration.from_seconds(60)
-d = duration.from_milliseconds(1000)
-d = duration.from_hours(1)
-d = duration.from_days(7)
-
-total_secs: i64 = d.total_seconds()
-total_ms: i64 = d.total_milliseconds()
-total_days: i64 = d.total_days()
-text: str = d.to_str()   # "1h 0m 0s"
-```
-
-### Methods
-
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `duration.from_seconds(n)` | `duration` | From seconds |
-| `duration.from_milliseconds(n)` | `duration` | From milliseconds |
-| `duration.from_hours(n)` | `duration` | From hours |
-| `duration.from_days(n)` | `duration` | From days |
-| `.total_seconds()` | `i64` | Total seconds |
-| `.total_milliseconds()` | `i64` | Total milliseconds |
-| `.total_days()` | `i64` | Total days |
-| `.to_str()` | `str` | Human-readable string |
-
-## sleep
-
-Pause execution for a given number of milliseconds.
-
-```by
-sleep(1000)  # pause for 1 second
-```
-
-## Example
-
-```by
-use std.time
-
-today: date = date.today()
-birthday: date = date.from_ymd(2024, 12, 25)
-days_left: i64 = today.diff(birthday).total_days()
-println(days_left.to_str() + " days until birthday")
-
-start: datetime = datetime.now()
-sleep(500)
-end: datetime = datetime.now()
-elapsed: duration = start.diff(end)
-println("took " + elapsed.total_milliseconds().to_str() + "ms")
-```
+See [`std/time.by`](../../std/time.by) for exact signatures and
+[`tests/std_time.by`](../../tests/std_time.by) for behavioral checks covering
+leap dates, invalid values, weekday, local `Date`/`Time` now calls, UTC datetime
+construction and parsing with offsets, formatting, arithmetic, and every
+duration constructor with explicit handle release, including saturating large
+inputs. Runtime tests cover overflow behavior and cleanup for duration handles.

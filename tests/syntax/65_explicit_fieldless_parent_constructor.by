@@ -1,0 +1,16 @@
+class Parent:
+    value: i32
+
+    Parent(value: i32):
+        this.value = value
+
+class Child :: Parent:
+    Child():
+        super(27)
+
+fn main():
+    child = Child()
+    if child.value == 27:
+        print("PASS: explicit fieldless child constructor initializes its parent")
+    else:
+        print("FAIL: explicit fieldless child skipped its parent constructor")

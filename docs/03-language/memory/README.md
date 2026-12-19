@@ -1,13 +1,13 @@
 # Memory
 
-> Management de memory en Byle: ownership, move, copy, stack vs heap.
+> Ownership, movimientos, copias y asignación de memoria en Byle.
 
 | File | Description |
 |---------|-------------|
-| `ownership.md` | Reglas completas de ownership |
+| `ownership.md` | Modelo de ownership y garantías/cobertura conocidas |
 | `move.md` | Move semantics (transferencia de ownership) |
-| `copy.md` | Copy semantics (typis numericos) |
+| `copy.md` | Clasificación Copy/Move observada y clonación explícita |
 | `clone.md` | Clone explicito |
-| `drop.md` | Deallocation automatica (by_free) |
+| `drop.md` | Destrucción y liberación de recursos (cobertura parcial) |
 | `stack-heap.md` | Stack vs heap |
-| `allocator.md` | Estrategia de allocation |
+| `allocator.md` | Allocator del runtime y contratos de liberación |

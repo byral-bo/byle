@@ -1,0 +1,5 @@
+use std.io.{Io}
+
+fn main() i32:
+    Io.sleep(0)
+    return 0

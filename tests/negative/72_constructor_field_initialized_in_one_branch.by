@@ -1,0 +1,10 @@
+class ConditionalInit:
+    value: i32
+
+    ConditionalInit(enabled: bool):
+        if enabled:
+            this.value = 1
+
+fn main():
+    item = ConditionalInit(true)
+    print(item.value.to_str())

@@ -1,0 +1,20 @@
+contract Scaler:
+    fn scale(factor: i32) i32
+
+class LinearScaler :: Scaler:
+    value: i32
+
+    fn scale(factor: i32) i32:
+        return this.value * factor
+
+fn store_contract(value: Scaler):
+    saved: Scaler = value
+
+fn return_contract(value: Scaler) Scaler:
+    return value
+
+fn return_concrete_as_contract() Scaler:
+    return LinearScaler(7)
+
+fn main():
+    return

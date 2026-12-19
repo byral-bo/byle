@@ -1,0 +1,54 @@
+use std.fs.{Fs}
+
+fn main() i32:
+    # Clean only files created by this test in its dedicated target directory.
+    if Fs.exists("target/.byle_std_fs_path_e2e/first.txt"):
+        Fs.remove("target/.byle_std_fs_path_e2e/first.txt")
+    if Fs.exists("target/.byle_std_fs_path_e2e/copied.txt"):
+        Fs.remove("target/.byle_std_fs_path_e2e/copied.txt")
+    if Fs.exists("target/.byle_std_fs_path_e2e/renamed.txt"):
+        Fs.remove("target/.byle_std_fs_path_e2e/renamed.txt")
+    if Fs.is_dir("target/.byle_std_fs_path_e2e"):
+        Fs.remove_dir("target/.byle_std_fs_path_e2e")
+    if Fs.read("target/.byle_std_fs_path_e2e/missing.txt") != "":
+        return 10
+
+    if not Fs.create_dir("target/.byle_std_fs_path_e2e"):
+        println(&"fs: create_dir")
+        return 1
+    if not Fs.write("target/.byle_std_fs_path_e2e/first.txt", "byle filesystem test"):
+        println(&"fs: write")
+        return 2
+    if not Fs.exists("target/.byle_std_fs_path_e2e/first.txt") or not Fs.is_file("target/.byle_std_fs_path_e2e/first.txt") or Fs.is_dir("target/.byle_std_fs_path_e2e/first.txt"):
+        return 3
+    if Fs.size("target/.byle_std_fs_path_e2e/first.txt") != 20:
+        return 4
+    missing := "target/.byle_std_fs_path_e2e/missing.txt"
+    if Fs.size(missing) != -1 or Fs.list(missing) != -1:
+        return 12
+    if Fs.remove_dir("target/.byle_std_fs_path_e2e"):
+        return 13
+    if Fs.copy(missing, "target/.byle_std_fs_path_e2e/copied.txt"):
+        return 14
+    if Fs.rename(missing, "target/.byle_std_fs_path_e2e/renamed.txt"):
+        return 15
+    if Fs.remove(missing):
+        return 16
+    if Fs.write("target/.byle_std_fs_path_e2e/missing/child.txt", "data"):
+        return 17
+    if Fs.read("target/.byle_std_fs_path_e2e/first.txt") != "byle filesystem test":
+        return 9
+    if fs_read_to_string("target/.byle_std_fs_path_e2e/first.txt") != "byle filesystem test":
+        return 11
+    if not Fs.copy("target/.byle_std_fs_path_e2e/first.txt", "target/.byle_std_fs_path_e2e/copied.txt"):
+        return 5
+    if Fs.list("target/.byle_std_fs_path_e2e") != 2:
+        return 5
+    if not Fs.rename("target/.byle_std_fs_path_e2e/copied.txt", "target/.byle_std_fs_path_e2e/renamed.txt") or not Fs.exists("target/.byle_std_fs_path_e2e/renamed.txt"):
+        return 6
+    if not Fs.remove("target/.byle_std_fs_path_e2e/first.txt") or not Fs.remove("target/.byle_std_fs_path_e2e/renamed.txt"):
+        return 7
+    if not Fs.remove_dir("target/.byle_std_fs_path_e2e") or Fs.exists("target/.byle_std_fs_path_e2e"):
+        return 8
+
+    return 0

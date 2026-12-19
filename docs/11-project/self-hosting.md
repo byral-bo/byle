@@ -1,5 +1,13 @@
 # Byle Self-Hosting: Rust → Byle Migration
 
+> **Archivo histórico, no estado actual.** Los snapshots, porcentajes,
+> estimaciones, rutas y checks de este documento pertenecen a una propuesta
+> antigua y no se han verificado contra el árbol vigente; algunos archivos que
+> menciona ya no están en este repositorio. Byle no es self-hosted: el
+> compilador y el runtime actuales se implementan en Rust. Para el estado
+> vigente y los criterios de una futura bootstrap, consultar
+> [`docs/14-self-hosting.md`](../14-self-hosting.md).
+
 > Documento completo del proceso para que el compilador de Byle esté escrito en Byle (zero Rust).
 > Creado: 2026-07-14 · Última sesión: 14-Jul-2026
 

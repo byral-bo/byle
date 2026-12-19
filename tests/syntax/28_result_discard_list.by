@@ -1,0 +1,6 @@
+fn fallible_list() [i32]!:
+    return ok([3, 5, 8])
+
+fn main():
+    fallible_list()
+    discarded_list = fallible_list()

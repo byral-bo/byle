@@ -1,0 +1,11 @@
+fn duplicate(value: &str) str:
+    return value.clone()
+
+fn main() i32:
+    source = "owned after clone"
+    copy = duplicate(source)
+    if copy != source:
+        return 1
+    if source.len() != 17:
+        return 2
+    return 0

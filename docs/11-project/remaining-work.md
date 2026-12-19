@@ -1,45 +1,211 @@
-# Byle — Comprehensive Implementation Guide for AI Agents
+# Byle — archivo de notas de implementación
 
-> **Documento integral para que otra inteligencia artificial implemente las features faltantes del lenguaje Byle.**
+> **Estado: histórico, no normativo y parcialmente desactualizado.** Este
+> archivo contiene propuestas y notas acumuladas de distintas etapas; sus
+> porcentajes, conteos, listas de bugs y afirmaciones de funcionamiento no
+> están validados contra el árbol actual y no deben usarse para declarar una
+> feature implementada ni para planificar un release.
 >
-> Versión: Jul 2026. Basado en commit `0864350` + múltiples fixes posteriores.
->
-> **Estado actual:** ✅ 243/243 features del core language funcionando. 4 bugs conocidos (ver §9).
-> **Lo que falta:** 3 features sin prioridad + 3 UI backends rotos.
->
-> **Backend packages:** See [`backend-packages-plan.md`](backend-packages-plan.md) for the active development plan.
+> La fuente vigente para cobertura del lenguaje es
+> [`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md). Para el estado
+> del ecosistema de paquetes, consultar
+> [`backend-packages-plan.md`](backend-packages-plan.md). Marcar una capacidad
+> como verificada requiere pruebas específicas que lleguen hasta el nivel
+> indicado en esa checklist; el número total de tests no demuestra cobertura.
+
+## Estado verificado en la revisión actual
+
+En la revisión del 2026-12-18, `scripts/pre-release-check.sh` pasó en macOS ARM:
+formato, enlaces, metadata, higiene de migración, workspace check, tests con
+todas las features, Clippy estricto, auditoría RustSec, build de release,
+290/290 E2E, cleanup instrumentado de agregados y smoke WASM. La matriz incluye
+argumentos y métodos genéricos, rechazo de métodos genéricos propios y
+fronteras de valores contract (fixtures 106–111), además de la cobertura de
+operadores y la suite estándar. `std.json` también prueba parseo/serialización
+de valores generales y liberación de handles.
+
+La E2E `tests/syntax/84_primitive_types.by` encontró y protege dos errores de
+codegen: extender `u8`/`u16` como signed, y comparar `f32` con `f64` sin
+normalizar el ancho. Se corrigieron en los caminos SSA y fallback. La fixture
+comprueba límites enteros, casts seleccionados, ambos caminos de codegen y
+comparaciones de flotantes. Después, fixtures 85–86 ejecutan los once operadores
+binarios, unary y de indexación; 86 incluye una clase con setter sin getter. El
+checker valida sus aridades y tipos, exige `bool` para `op_not`/comparaciones,
+retorno no-void para getters/unary y `void` explícito para `op_index_set`.
+Negativos 113–127 cubren firmas erróneas y métodos ausentes. La revisión halló
+y corrigió tres fallas en lowering MIR. Primero, `&=`, `|=`, `^=`, `<<=` y `>>=`
+caían al caso de suma; fixture 87 ahora ejecuta los diez operadores compuestos
+y confirma `2 ** 3 ** 2 == 512`. Segundo, las sobrecargas en clases genéricas no
+se especializaban y podían convertirse en operaciones estructurales; fixture
+88 verifica `op_eq`, `op_not`, `op_index` y `op_index_set` en `Box<i32>`, y
+negativo 128 rechaza `Box<str>` como operando incompatible. Tercero, las
+sobrecargas heredadas se consultaban solo en la tabla directa de la clase;
+fixture 89 ejecuta suma, igualdad, negación e indexación heredadas a través de
+dos niveles y confirma la selección del override más cercano. La conversión
+implícita de subclase a base para operandos sigue sin implementarse.
+
+La tabla normativa de precedencia quedó alineada con el parser, con pruebas
+unitarias de grupos y asociatividad. La fixture 90 comprueba dispatch dinámico
+por contract con una implementación heredada y un override en una subclase
+que hereda la conformidad. La gate completa pasó con 290/290 E2E. Dos bundles
+ARM64 independientes coincidieron en SHA-256
+`1ceb999373911213393989cf1504489519bed541b443a42e97ae38c9b40b0971`; el bundle
+extraído pasó versión, ayuda, hello, fixtures 85–90 y `std.math`.
+La medición del allocator comprueba balance agregado en los casos instrumentados;
+no prueba liberación individual exactamente una vez en todos los caminos. El
+linker sigue mostrando una advertencia de Homebrew `libunwind`, y los objetos
+instrumentados construidos para macOS 27.3 se enlazaron con un target 27.0.
+
+Se actualizó `serde_json` de 1.0.150 a 1.0.157 después de que RustSec añadiera los avisos RUSTSEC-2026-0650 y RUSTSEC-2026-0649; la nueva auditoría pasó sin vulnerabilidades. La gate pasó con `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld`; `cargo audit`
+actualizó el índice de crates.io y no encontró advisories en 165 dependencias.
+Fixtures 75–77 y 88–104 cubren `defer`, exhaustividad de `match` y prevención
+conservadora de escapes de borrows, con los límites detallados en
+[`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md). Los fixtures
+actuales 80–82 son `80_owned_aggregate_list_removal.by`,
+`81_option_owned_aggregate_transfer.by` y `82_option_aggregate_field.by`;
+prueban extracción/movimiento de agregados propietarios y un campo Option.
+Los bundles y hashes registrados en revisiones anteriores corresponden a un
+árbol anterior. La validación adicional encontró que el checker de sobrecargas
+no validaba el tipo y aridad del operando derecho ni el retorno booleano de las
+comparaciones; además, omitía exigir un retorno no `void`. Se corrigió y los
+negativos 113–117 verifican estos errores. Dos bundles ARM64 independientes en
+directorios aislados dieron SHA-256 idéntico:
+`ffbd4b53f78d6198c7b6097abc31bdbff87ee34c801144e60b8507f16f2c2231`. El bundle
+extraído pasó `--version`, `--help`, `examples/hello.by`, fixtures 84–86 y
+`tests/std_math.by`. La CI ahora usa tests con todas
+las features y Clippy estricto para todos los targets en Linux/macOS y Linux
+ARM; esos runners aún deben ejecutar esta configuración tras el cambio. Los
+demás targets no se consideran validados por la evidencia ARM64 local.
+
+Historial anterior: el gate tras constructores había pasado 212/212 y audit limpio; incluido el
+acceso a un campo de struct anidado y acceso/reemplazo/cleanup WASM de listas
+anidadas mediante un alias local prestado, rechazo de `Copy` inválido y de argumentos
+con tipos incorrectos en constructores, rechazo de interpolación sin cierre,
+`Option<T>` en `pop`/`pop_first`/`remove_at` para valores vacíos, índices inválidos y `Some(0)`, además de trap WASM para `unwrap(none)`; conversiones de bool/float/char Unicode, referencias mutables a enteros
+signed/unsigned de 8/16/32/64 bits, `f32`, `f64`, `bool` y `char` en nativo y
+WASM, y orden/única evaluación de expresiones interpoladas con efectos.
+`cargo audit --deny warnings` pasó con 165 dependencias y sin warnings denegados; se migró `chrono` sin mantenimiento a `time`, con pruebas de calendario, parseo RFC3339/UTC, aritmética y formato strftime. La fixture 60 transporta un enum propietario de nueve strings por `Result`, invalida el discriminante fuente al moverlo y se repite diez veces en E2E. Dos bundles ARM64 independientes construidos después de la gate coincidieron byte a byte (SHA-256 `32e7141f15cbdb6b2f7de6cac90b71df93a97ba9ca0e1815c5939439d26768f8`); el bundle extraído ejecutó `by --version`, `examples/hello.by` y fixtures 64 y 68 de reenvío heredado, incluido un campo `str` propietario con efectos laterales en el constructor padre. La gate emite una advertencia del linker de Homebrew sobre `libunwind`; no impide el build.
+La compilación se limitó a ARM64 nativo porque el entorno restringido no permite
+que Zig cree su caché fuera del workspace; las demás plataformas siguen pendientes.
+La verificación del 2026-12-06 también incluye `tests/negative/69_constructor_early_return.by` y `tests/negative/70_constructor_error_propagation.by`: los constructores rechazan `return` anticipado y `!`, pues no tienen retorno fallible. Los fixtures 71–73 y una prueba semántica requieren que cada campo propio se asigne en todos los caminos y rechazan campo ausente, rama incompleta y asignación compuesta. El fixture 74 rechaza un campo heredado sin inicializar cuando la subclase declara campos propios; la fixture 61 prueba la asignación explícita de ambos. Desde esa ejecución se implementó el encadenamiento `super(...)` y el reenvío de constructores heredados sin campos propios: fixtures 61–68 comprueban variantes explícitas, implícitas, multinivel y con defaults, y fixture negativo 75 comprueba la llamada requerida. La gate posterior pasó con 212/212 E2E y smoke WASM después de estos cambios; la revisión más reciente elevó el total a 216/216 al agregar cobertura de funciones variádicas. Ownership en flujo complejo sigue pendiente.
+La revisión adicional agregó `tests/negative/52_borrowed_alias_branch_reassignment.by`
+y `tests/syntax/52_borrowed_alias_sequential_reassignment.by`:
+el checker ahora une orígenes posibles cuando un alias se reasigna desde
+bloques distintos, para evitar que una rama oculte el origen previo. La prueba
+negativa y el caso de reasignación secuencial segura pasaron; los joins
+complejos aún se tratan conservadoramente. El typechecker también valida asignaciones mutables/compuestas, fields y aridad de tuplas; el reporter elimina diagnósticos idénticos y conserva los que apuntan a spans distintos. `read_str` infiere `str` y los miembros declarados prevalecen sobre builtins homónimos.
+La revisión detectó que `remove_at` podía dejar vivo un alias a otro índice
+aunque borrar desplaza los elementos; ahora invalida conservadoramente todos
+los aliases vivos. Fixture 61 verifica el rechazo y fixture 55 permite quitar
+el elemento después de la última lectura del alias. El gate y ambas pruebas
+pasaron.
+También se corrigió `List.clear()`: antes solo ponía la longitud a cero y
+filtraba los handles owned sin destruirlos; el lowering ahora usa
+`by_list_clear_owned` cuando el elemento tiene destructor conocido. Los tests
+nativos cuentan liberaciones exactas para strings y listas anidadas; WASM
+prueba esos mismos casos y conserva el handle reutilizable. Fixture 56 verifica
+el comportamiento observable, fixture negativo 64 rechaza el uso de un alias
+después de limpiar la lista, y el smoke WASM pasa. El gate completo terminó con
+185/185 E2E; dos bundles independientes ARM64 fueron idénticos y el bundle
+extraído ejecutó fixture 56 y rechazó fixture 64.
+Una revisión posterior detectó otro caso: una lectura al inicio de la siguiente
+iteración podía quedar fuera de la búsqueda de usos posteriores a una mutación
+en el mismo bloque. `tests/negative/62_borrowed_alias_loop_backedge.by` lo
+reproduce. El recorrido ahora visita el bloque tanto desde la instrucción
+posterior a la mutación como desde su comienzo. Pasaron 26 pruebas unitarias de
+`byc_mir` y 185/185 casos del runner E2E. El gate completo de pre-release
+volvió a pasar con este cambio, incluido Clippy estricto, `cargo-audit` y WASM.
+Dos builds independientes del bundle ARM64 anterior a `List.clear()` fueron
+idénticos byte a byte (SHA-256
+`8219479591f3b03459999a41304a287bd88d6a484a2365002536bd550451dfeb`);
+ambos bundles pasaron `by --version`; el bundle extraído ejecutó
+`tests/syntax/48_nested_owned_list_cleanup.by` y
+`tests/syntax/50_borrowed_nested_container_mutation.by` (ambos produjeron
+`new`), permitió el alias muerto de fixture 49 y rechazó los usos inválidos de
+fixtures 47–50, y `tests/syntax/51_borrowed_alias_other_slot_mutation.by` y
+`tests/syntax/52_borrowed_alias_sequential_reassignment.by` produjeron `one`;
+fixtures negativas 51 y 52 rechazaron un índice dinámico y una reasignación
+ambigua entre ramas, todo con el runtime empaquetado. También ejecutó `tests/syntax/53_mutable_assignment_type.by` (salida `2`), `tests/syntax/54_tuple_destructure_reassignment.by` (salida `7seven`) y `tests/syntax/46_owned_field_replacement.by` (salida `after2`); rechazó los casos negativos 52 (alias ambiguo), 55 (asignación simple incompatible), 59 (elementos de tupla incompatibles) y 60 (elemento de lista incompatible). Los targets cruzados
+compilaron su runtime; los bundles completos no nativos se omitieron
+correctamente en este host ARM64.
+El bundle extraído de la compilación actual informó `by v0.8.9`, ejecutó
+fixture 57 con salida `lastmiddlenestedremoved` y rechazó fixture negativo 65
+por índice no entero en `remove_at`. Dos bundles ARM64 independientes
+coincidieron byte a byte: SHA-256
+`f296d9409c9a3096d939d349f9259a397f9bdebf787184cde6fdeec897e6f7af`.
+La revisión añadió validación semántica de aridad/índice y lowering para
+`pop`, `pop_first` y `remove_at`. Se alineó el contrato con la hoja de ruta: las
+tres operaciones devuelven `Option<T>`, `Some` transfiere el elemento y los
+casos vacío/fuera de rango producen `none`. La fixture 57 cubre `Some(0)`,
+ausencia, índices inválidos, strings y listas anidadas; el negativo 68 confirma
+que el retorno no se puede asignar como `T` directo. El runtime WASM exporta las
+operaciones y `by_assert`; el smoke verifica `unwrap(none)` como trap en Node.
+La fixture 58 verifica literales de listas de structs escalares, `clear()` y
+reutilización; runtime y MIR tests comprueban la liberación de sus asignaciones
+de respaldo. En esa revisión todavía no estaban cubiertos structs propietarios
+ni enums. Después se añadió fixture 59 para structs con campo `str`: verifica
+lectura, reemplazo, `clear()`, reutilización y destrucción en nativo; el smoke
+WASM cubre el mismo ciclo salvo destrucción final explícita. El gate integrado
+ARM64 macOS pasó entonces con 192/192 casos E2E, Clippy estricto, auditoría
+limpia y smoke WASM. Dos bundles ARM64
+construidos de forma independiente coinciden con SHA-256
+`58012ebec7adb15dbfa96fb45c7c3bea7a53ca4a6bdd976daa3ddf7365260fa8`; el
+bundle extraído ejecutó fixture 58 correctamente. El checksum anterior al
+soporte de literales escalares se conserva arriba como evidencia histórica y no
+describe el árbol actual.
+
+El detalle
+de cobertura y las brechas vigentes están en
+[`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md). Esto verifica
+solo el árbol, herramientas y ambiente probados; no todos los APIs, targets,
+versiones de macOS ni una instalación limpia.
+
+El contenido restante de este archivo son snapshots históricos, incluso donde
+los títulos digan “lo que falta” o “roto”; no describen necesariamente el árbol
+actual. Confirmar cada afirmación contra el código y las pruebas antes de
+usarla. Este gate no significa que el lenguaje esté completo ni listo para
+declarar estabilidad.
+
+El contenido restante se conserva como inventario histórico de ideas y rutas
+de código. Antes de ejecutar cualquier propuesta, verificar los archivos y
+comportamientos actuales; varios nombres, estados y ejemplos pueden haber
+cambiado.
+
+**Backend packages:** consultar [`backend-packages-plan.md`](backend-packages-plan.md)
+como plan activo y confirmar cada estado con código y pruebas.
 
 ---
 
 ## Tabla de Contenidos
 
-1. [Resumen Ejecutivo](#1-resumen-ejecutivo)
+1. [Resumen Ejecutivo](#1-resumen-ejecutivo-reemplazado-por-evidencia-actual)
 2. [Features a Implementar](#2-features-a-implementar)
    - 2.1 [unsafe block (as_ptr)](#21-unsafe-block-as_ptr)
    - 2.2 [Macros (macro_rules!, derive, proc macros)](#22-macros)
    - 2.3 [Async/Await](#23-asyncawait)
 3. [UI Backends Rotos](#3-ui-backends-rotos)
-4. [Documentación del Lenguaje](#4-documentacin-del-lenguaje)
+4. [Documentación del Lenguaje](#4-documentación-del-lenguaje)
 5. [Arquitectura del Compilador](#5-arquitectura-del-compilador)
-6. [Patrones de Diseño del Código](#6-patrones-de-diseo-del-cdigo)
-7. [Guía de Pruebas](#7-gua-de-pruebas)
+6. [Patrones de Diseño del Código](#6-patrones-de-diseño-del-código)
+7. [Guía de Pruebas](#7-guía-de-pruebas)
 8. [Bugs Corregidos (no repetir)](#8-bugs-corregidos-no-repetir)
 
 ---
 
-## 1. Resumen Ejecutivo
+## 1. Resumen Ejecutivo — reemplazado por evidencia actual
 
-Byle es un lenguaje de programación compilado, estáticamente tipado, con sintaxis similar a Python, sistema de ownership similar a Rust, y generación de código nativo vía LLVM.
+Byle es un lenguaje compilado y estáticamente tipado que genera código nativo
+con LLVM. La arquitectura y el alcance real de las features deben verificarse
+en el workspace actual; el número de crates y la descripción de ownership de
+esta nota son históricos.
 
-**El compilador está escrito en Rust** y está organizado en 11 crates. El core language (.by) está completo al 100%. Quedan 3 features sin implementar (sin prioridad) y los backends de UI están rotos (Desktop SDL2, iOS SwiftUI, WASM).
-
-| Métrica | Valor |
-|---------|-------|
-| **Core language (.by) features** | ✅ **243/243 confirmados funcionando** |
-| Runtime-issues | **0** |
-| Syntax tests | **13/13 PASS** |
-| Rust tests (workspace) | **182+ PASS** |
-| Packages (by check) | http, sqlite, postgres, env, ui — **todos OK** |
+Las métricas antiguas (243/243, 100%, cero fallos, 13/13 y 182+ tests) se
+retiran: no tienen una matriz reproducible que las respalde. La ejecución
+registrada el 2026-11-09 pasó en macOS ARM con 185/185 casos E2E y smoke test
+WASM; la evidencia y brechas por feature están en
+[`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md).
+No se infiere de ese gate que todas las features, APIs std, plataformas o
+escenarios de instalación estén completos.
 
 ---
 
@@ -104,50 +270,27 @@ unsafe:
 
 ### 2.3 Async/Await
 
-**Archivos involucrados:**
-- `crates/byc_frontend/src/parser/expr.rs` — `await` expression parsing
-- `crates/byc_frontend/src/parser/decl.rs` — `async fn` parsing
-- `crates/byc_semantic/src/type_checker/mod.rs` — async type checking
-- `crates/byc_mir/src/lower/expr.rs` — await lowering
-- `crates/byc_mir/src/lower/stmt.rs` — async fn lowering
-- `crates/byc_backend/src/codegen/function.rs` — async codegen
-- `crates/byc_runtime/src/` — runtime support
+**Estado actualizado:** La lista que sigue a este encabezado es una nota
+histórica del plan inicial y ya no describe el estado del compilador:
+`async fn`, `await` y su llamada al runtime sí tienen lowering, codegen y type
+checking. No implementar state machines/coroutines a partir de la propuesta
+antigua sin una RFC nueva.
 
-**Documentación de sintaxis:**
-- `docs/03-language/concurrency/async-await.md`
-- `docs/03-language/concurrency/channels.md`
-- `docs/03-language/concurrency/threads.md`
-- `docs/09-specification/concurrency-model.md`
-- `docs/15-byle-syntax-reference.md` (sección 12: Async)
+El soporte actual es experimental y limitado a cero o un parámetro explícito;
+el typechecker rechaza más de uno (`tests/negative/11_async_multiple_parameters.by`).
+La prueba positiva `tests/syntax/18_async_single_parameter.by` cubre un
+parámetro entero. No se ha verificado ownership de handles heap entre threads,
+cancelación, propagación de panics ni scheduling.
 
-**Runtime existe:** El runtime en Rust ya tiene soporte (`crates/byc_runtime/src/task.rs`, `async_.rs`, `thread.rs`). **El compilador no tiene lowering** para `async fn` / `await`.
-
-**Sintaxis esperada:**
-```by
-async fn fetch_data(url: &str) str:
-    return http.get(url)
-
-async fn main():
-    result = await fetch_data("https://api.example.com")
-    print(result)
-
-# Channels
-ch: chan<i32> = channel()
-async fn producer(ch: chan<i32>):
-    for i in 0..10:
-        ch.send(i)
-```
-
-**Lo que ya funciona:**
-- `async` keyword es parseada
-- Runtime de channels (`by_channel_new`, `by_channel_send`, `by_channel_recv`) existe
-- Thread spawning (`by_spawn_thread`, `by_join_thread`) existe
-
-**Lo que falta:**
-1. Lowering de `async fn` a state machine + coroutines
-2. Lowering de `await` expression
-3. Integración con el runtime de tareas
-4. Type checking de async funciones
+**Estado corregido:** los handles ya no son punteros crudos. `by_await_task`
+usa IDs opacos registrados; los awaits directos liberan el handle temporal y
+`std.task.Task.release` permite liberar handles guardados de forma idempotente.
+Sigue pendiente el cleanup automático de handles guardados/detached y un tipo
+lineal `Task<T>` que haga cumplir su ciclo de vida. La transferencia de
+ownership entre threads también requiere especificación y pruebas. La
+implementación y su matriz de cobertura están descritas en
+[`docs/05-runtime/scheduler.md`](../05-runtime/scheduler.md) y
+[`docs/03-language/concurrency/async-await.md`](../03-language/concurrency/async-await.md).
 
 ---
 
@@ -276,7 +419,7 @@ El archivo más importante (663 líneas). Contiene ejemplos de código Byle vál
 2. **Funciones** — `fn`, default params, multi-return tuples, `extern fn`, `@link`
 3. **Control Flow** — `if/elif/else`, `while`, `for` (range, list, index), `for-else`, `break/continue`, `defer`, `guard`, binding `if`
 4. **Pattern Matching** — `match`, literals, identifiers, or-patterns `|`, range `..=`, guard `if`, `is` type test, enum variants, optional `some(v)/none`
-5. **Clases** — `final class`, `class` (heredable), `abstract class`, `enum`, herencia `::`, constructor, properties `get:/set:`, contracts `contract/implements`
+5. **Clases** — `final class`, `class` (heredable), `abstract class`, `enum`, herencia y conformidad a contracts con `::`, constructor, properties `get:/set:`
 6. **Genéricos** — `class Box<T>`, `fn first<T>`, constraints `T: copy`
 7. **Colecciones** — `{T}` list, `{K:V}` dict, `set<T>`, `[T,N]` array, `(T1,T2)` tuple, `&[T]` slice, iterators `map/filter/fold`
 8. **Punteros** — `ptr`, `box<T>`, `unsafe`, ptr arithmetic `p+N`, ptr indexing `p[0]`
@@ -562,7 +705,7 @@ pub extern "C" fn by_*(...) -> ... { ... }
 # Código Byle inyectado en cada compilación.
 # Patrón: extern fn + wrapper Byle
 
-extern fn by_fs_exists(ptr) i32
+extern fn by_fs_exists(path: ptr) i32
 
 fn fs_exists(path: &str) i32:
     by_fs_exists(path as ptr)    # ← NO usar by_ptr_read_ptr
@@ -598,7 +741,7 @@ by build examples/counter.byx
 
 # Debugging
 by parse file.by          # AST dump
-by check file.by          # type-check only
+by check file.by          # semantic + MIR ownership checks; no native binary
 by mir file.by            # MIR dump
 by build --emit-llvm file.by   # LLVM IR → .ll
 ```
@@ -634,6 +777,6 @@ Descubiertos al implementar los módulos `std.*`. Workarounds ya aplicados en `p
 | Bug | Síntoma | Workaround/aplicado | Nota |
 |-----|---------|---------------------|------|
 | Clase **sin campos** + método estático `new` | SSA: `ret %Foo` ≠ i64 (collisiona con el constructor default auto-sintetizado `Foo::new()` en `parser/decl.rs:459`) | `std/sync.by` usa `create` en vez de `new` | Fix real: no sintetizar ctor `new()` si hay `static fn new`; o manejar struct vacío en `ret` |
-| Clases con campo `str` **dentro de listas** | Leer el campo `str` de `list[i]` crashea/pierde el puntero (slot `i64` de 8 bytes) | `std::csv` usa API handle-based en vez de `[Row]` | Codemic `arr` de elementos; struct >8 B no cabe en slot `i64` |
+| Structs con campos propietarios dentro de listas | El caso histórico de struct con `str` fallaba porque el handle `i64` no se materializaba como el struct | Corregido para campos `str` soportados: fixture 59, WASM smoke y callbacks exactos nativo/WASM cubren lectura, reemplazo, clear, reutilización y destrucción. `tests/allocator/owned_aggregate_list_removal.by` mide balance agregado de asignaciones en `pop`, `pop_first` y `remove_at` para un struct con `str`. | Otros tipos/campos anidados y enum list elements siguen sin cobertura amplia; WASM no tiene la medición allocator compilada de esos caminos y el balance total no demuestra exactamente una liberación por cada puntero. |
 | Literal `[]` vacío en binding local | Infiere `list<i32>` aunque se anote `: [str]` | `out := src[0..0]` (slice vacío tipado) | Inferencia ignora la anotación de binding local |
 | `i32 as str` | Crashea en runtime | Usar `.to_str()` | `as str` es cast de puntero, no de dígito |

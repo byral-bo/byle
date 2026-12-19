@@ -1,10 +1,5 @@
 // byc_tools — Developer tooling
 
-#![allow(
-    clippy::if_same_then_else,
-    clippy::only_used_in_recursion,
-    clippy::should_implement_trait
-)]
 //
 // Depends on: byc_core, byc_frontend
 //

@@ -1,0 +1,23 @@
+use std.math.{Math}
+
+fn main() i32:
+    if Math.pow(2, 10) != 1024:
+        return 1
+    if Math.pow(3, 0) != 1:
+        return 2
+    if Math.add_pct(200, 10) != 220:
+        return 3
+    if Math.sub_pct(200, 10) != 180:
+        return 4
+    if Math.mul_pct(200, 10) != 20:
+        return 5
+    amount := Math.decimal_from_str("12.34")
+    if amount != 1234:
+        return 6
+    if Math.decimal_round(1267, 1) != 1270:
+        return 7
+    if Math.decimal_truncate(1299) != 1200:
+        return 8
+    if Math.decimal_to_str(amount) != "12.34":
+        return 9
+    return 0

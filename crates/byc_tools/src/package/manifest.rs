@@ -213,16 +213,10 @@ impl Manifest {
 
     // ── I/O ──
 
-    /// Parse manifest from TOML content.
-    /// Preserves the original `toml::de::Error` for line/column info.
-    pub fn from_str(content: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(content)
-    }
-
     pub fn read(path: &Path) -> Result<Self, String> {
         let content = fs::read_to_string(path)
             .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
-        Self::from_str(&content).map_err(|e| {
+        content.parse::<Self>().map_err(|e: toml::de::Error| {
             format!(
                 "Failed to parse {}: {}\nTip: check for syntax errors in by.toml",
                 path.display(),
@@ -386,6 +380,15 @@ impl Manifest {
             }
         }
         lines
+    }
+}
+
+impl std::str::FromStr for Manifest {
+    type Err = toml::de::Error;
+
+    /// Parse TOML while preserving source locations in deserialization errors.
+    fn from_str(content: &str) -> Result<Self, Self::Err> {
+        toml::from_str(content)
     }
 }
 

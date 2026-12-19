@@ -1,0 +1,19 @@
+abstract class Greeter:
+    label: str = "hello"
+
+    fn greet() str:
+        return this.label.clone()
+
+class Concrete :: Greeter:
+    count: i32
+
+fn report(valid: bool):
+    if valid:
+        print("PASS: concrete class inherits abstract-class field default and method")
+    else:
+        print("FAIL: abstract-class members were not lowered into the concrete class")
+
+fn main():
+    greeter = Concrete { count: 1 }
+    report(greeter.label == "hello" and greeter.greet() == "hello")
+    completed = true

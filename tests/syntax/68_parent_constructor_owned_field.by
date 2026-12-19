@@ -1,0 +1,17 @@
+class Parent:
+    name: str
+
+    Parent(name: str):
+        this.name = name.clone()
+        print("parent initialized")
+
+class Child :: Parent:
+    Child(name: str):
+        super(name.clone())
+
+fn main():
+    child = Child("Byle")
+    if child.name == "Byle":
+        print("PASS: parent constructor preserves owned string field")
+    else:
+        print("FAIL: parent constructor lost owned string field")

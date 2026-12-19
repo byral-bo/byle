@@ -30,7 +30,7 @@ Byle usa un **Git Flow simplificado**, pensado para equipos pequeños que quiere
 escalar sin fricción.
 
 ```
-main                (producción — siempre estable, protegida)
+main                (rama protegida de releases; los gates no garantizan ausencia de bugs)
  └── develop        (integración — donde se junta el trabajo en curso)
       ├── feature/xxx     ← nueva funcionalidad
       ├── fix/xxx         ← corrección de bug
@@ -45,7 +45,7 @@ main                (producción — siempre estable, protegida)
 
 | Rama | Quién puede escribir | Qué llega ahí |
 |------|---------------------|---------------|
-| `main` | **Nadie directamente.** Solo vía PR aprobado y mergeado | Código 100% estable, versionado |
+| `main` | **Nadie directamente.** Solo vía PR aprobado y mergeado | Cambios que cumplen los gates requeridos para su versión; esto no garantiza ausencia de bugs ni convierte cada feature en estable |
 | `develop` | Vía PR (preferido) o con criterio de mantenimiento | Funcionalidades listas para integrar |
 | `feature/*`, `fix/*`, etc. | Cualquier colaborador, en su propia rama | Trabajo en curso |
 
@@ -298,14 +298,17 @@ Documentación clave: `AGENTS.md`, `BUILD.md`, `docs/11-project/benchmarks.md` y
 
 ```bash
 # Build
+cargo build --release -p byc_runtime --locked
 cargo build --release --bin by --locked
 
 # Tests completos del workspace
 cargo test --workspace --locked
 
-# Tests de sintaxis
-for f in tests/syntax/*.by; do by run "$f"; done
-for f in tests/std_*.by; do by run "$f"; done
+# Suite nativa de sintaxis, std, proyectos y paquetes
+./scripts/test-by.sh ./target/release/by
+
+# Smoke de WebAssembly (requiere wasm32-unknown-unknown, wasm-ld y Node.js)
+bash scripts/test-wasm.sh
 
 # Clippy (sin warnings)
 cargo clippy --workspace --locked -- -D warnings
@@ -349,7 +352,7 @@ Los hotfixes son la única excepción al "todo entra por `develop`".
 
 ### Checklist previo al PR
 
-- [ ] Compila en local (`cargo build --release --bin by --locked`)
+- [ ] Compila runtime y compilador (`cargo build --release -p byc_runtime --locked` y `cargo build --release --bin by --locked`)
 - [ ] Tests pasan (workspace + sintaxis + std)
 - [ ] Clippy sin errores
 - [ ] Commit con formato convencional

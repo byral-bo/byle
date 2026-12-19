@@ -1,0 +1,4 @@
+from tests.fixtures.visibility import _HiddenState
+
+fn main():
+    pass

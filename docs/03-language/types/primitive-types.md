@@ -1,538 +1,73 @@
-# Types
+# Tipos primitivos y valores literales
 
-> **Leyenda:** `[x]` = implemented y funcional. `[x]` = All types implemented and tested.
-> La syntax mostrada is syntax FINAL de Byle. Lo que is `[ ]` aun no compila.
+La tabla describe tipos presentes en el sistema semántico, no una promesa de
+que todas las operaciones numéricas estén implementadas para todos ellos.
 
----
+| Tipo | Estado en el sistema de tipos | Nota |
+|---|---|---|
+| `i8`, `i16`, `i32`, `i64` | Reconocidos | `i32` es el tipo usual de enteros pequeños; suma, resta y multiplicación envuelven módulo `2^N`. |
+| `u8`, `u16`, `u32`, `u64` | Reconocidos | Suma, resta y multiplicación envuelven módulo `2^N`; los casts se validan por separado. |
+| `f32`, `f64` | Reconocidos | `f64` es el tipo usual de literales flotantes. |
+| `bool` | Reconocido | Literales `true` y `false`. |
+| `char` | Reconocido | El parser conserva el code point Unicode; interpolación y conversión UTF-8 están E2E-probadas en nativo y WASM. Indexado/iteración Unicode general aún requieren validación. |
+| `str` | Reconocido | String administrado por runtime; no es un C string. |
+| `ptr` | Reconocido | Puntero raw para FFI/unsafe. |
+| `void` | Reconocido | Retorno sin valor. |
+| `bytes` | AST/runtime | Tipo integrado con operaciones en `std.bytes`. |
+| `never` | **No implementado como tipo divergente** | Aparece en documentación previa; no hay variante `Never` en el tipo semántico. |
 
-## Copy vs Move semantics [x]
-
-| Semantics | Typis |
-|-----------|-------|
-| **Copy** (automatic en `y = x`) | `i8..u64`, `f32..f64`, `bool`, `char`, `ptr` |
-| **Move** (ownership transfer en `y = x`) | `str`, `{T}`, `{K:V}`, `[T, N]`, classes, structs, enums |
-
-```by
-x = 42; y = x # ambos vivos (Copy)
-s = "hola"; t = s # s invalido (Move)
-t = s.clone() # ambos vivos (copia explicita)
-```
-
-Ver `ownership.md` for detail completo.
-
----
-
-## Primitive typis [x]
-
-| Type | Copy? | Size | Description |
-|------|-------|------|-------------|
-| `i8` | ✅ | 1 | Signed 8-bit |
-| `i16` | ✅ | 2 | Signed 16-bit |
-| `i32` | ✅ | 4 | Signed 32-bit (default) |
-| `i64` | ✅ | 8 | Signed 64-bit |
-| `u8` | ✅ | 1 | Unsigned 8-bit |
-| `u16` | ✅ | 2 | Unsigned 16-bit |
-| `u32` | ✅ | 4 | Unsigned 32-bit |
-| `u64` | ✅ | 8 | Unsigned 64-bit |
-| `f32` | ✅ | 4 | 32-bit float |
-| `f64` | ✅ | 8 | 64-bit float (default) |
-| `bool` | ✅ | 1 | `true` or `false` |
-| `char` | ✅ | 4 | Unicode code point |
-| `str` | 🚫 | ptr | Heap-allocated string |
-| `ptr` | ✅ | 8 | Raw pointer (FFI/unsafe) |
-| `void` | — | 0 | No value (return only) |
-| `never` | — | 0 | Diverging functions |
+## Literales
 
 ```by
-x = 42 # i32
-x: i64 = 42 # i64 explicito
-x = 3.14 # f64
-b = true # bool
-c = 'a' # char
-s = "hello" # str
-p = 0 as ptr # ptr
+small = 42                  # entero inferido
+large = 3000000000          # entero inferido como i64
+hex = 0x2A
+binary = 0b101010
+fraction = 3.14
+enabled = true
+letter = 'B'
+message = "hello"
 ```
 
----
+El lexer no acepta separadores `_` dentro de literales numéricos; escribe los
+dígitos sin separadores. Los enteros se infieren como `i32` cuando caben y como
+`i64` cuando superan ese rango. Los casts a tipos más estrechos y sus límites
+deben verificarse por separado. La suma, resta y multiplicación enteras
+conservan los N bits bajos del resultado; por ejemplo, para operandos `i8`,
+`127 + 1` produce `-128`, y para operandos `u8`, `255 + 1` produce `0`. La regla
+no se extiende a división por cero, casts fuera de rango ni overflow de punto
+flotante.
 
-## Compound types
-
-### Array: `[T, N]` [x]
-
-Stack array, size fijo en compile-time. GEP directo, cero runtime calls.
-Soporta multidimensional via anidamiento `[[T, N], M]`.
+## Opcionales y null
 
 ```by
-# Unidimensional
-a = [1, 2, 3] # → [i32, 3]
-b = [0; 100] # → [i32, 100], repetido
-c = [1 as i64; 10000] # → [i64, 10000]
-first = a[0] # GEP + load
-a[0] = 99 # GEP + store
-
-# Multidimensional: [[T, N], M]
-matriz: [[i32, 4], 3] = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]
-x = matriz[1][2] # → 7
+maybe_count: i32? = none
 ```
 
-### List: `{T}` [x]
+`none` representa ausencia opcional; `null` es un literal de puntero nulo
+distinto. El typechecker rechaza `null` usado como valor opcional. `None` con
+mayúscula no es la forma canónica.
 
-Heap list dynamic.
+## Conversiones
 
 ```by
-v = {1, 2, 3} # → {i32}
-v.push(4)
-v.reserve(100) # pre-asigna capacidad
-x = v[0] # list_get (runtime)
-v[0] = 99 # list_set (runtime)
-v.pop() # list_pop (runtime)
-v.len() # list_len (runtime)
+wide = 42 as i64
 ```
 
-### Dict: `{K: V}` [x]
-
-Heap dictionary (hash map).
-
-```by
-d = {"name": "Byle", "age": 30} # → {str: i32}
-d["city"] = "NYC"
-name = d["name"]
-d.len()
-```
-
-### Tuple: `(T1, T2, ...)` [x]
-
-Fixed-size heterogeneous.
-
-```by
-t = (1, "hello", 3.14) # → (i32, str, f64)
-x = t.0 # → 1
-y = t.1 # → "hello"
-```
-
-### set: `set<T>` [x]
-
-Hash set. Construction via `set{...}` o constructor.
-
-```by
-s: set<i32> = set{1, 2, 3} # set literal
-s.add(4)
-s.contains(1) # → true
-s.remove(1)
-for val in s:
- println(val.to_str())
-```
-
-### Queue via list [x]
-
-No there is type `Queue<T>` dedicado. Usar `{T}` with `.push()` / `.pop_first()`:
-
-```by
-q = list_new()
-q.push(10) # enqueue
-q.push(20)
-val = q.pop_first() # dequeue → 10 (FIFO)
-q.len()
-```
-
-### Stack via list [x]
-
-No there is type `Stack<T>` dedicado. Usar `{T}` with `.push()` / `.pop()` — ya funciona:
-
-```by
-st = list_new()
-st.push(10) # push
-st.push(20)
-val = st.pop() # → 20 (LIFO)
-st.len()
-```
-
-> **Decision de diseno:** Stack y Queue no have typis dedicados porque `{T}` ya supports
-> todas operacionis necesarias with methods `.push()`, `.pop()`, `.pop_first()`.
-> Esto sigue enfoque de Go y JavaScript, where arrays/lists cubren ambos roles.
-
-### Slice: `&[T]` [x]
-
-> Vista de secuencia contigua. Un fat pointer (ptr + len), Copy semantics.
-
-```by
-arr: [i32, 5] = [10, 20, 30, 40, 50]
-s: &[i32] = arr[1..4]    # slice: [20, 30, 40]
-println(s.len().to_str()) # → 3
-println(s[0].to_str())    # → 20
-s2: &[i32] = arr[..]      # full slice: [10, 20, 30, 40, 50]
-```
-
-**Copy semantics:** `&[T]` es Copy → `s2 = s1` deja ambos vivos.
-
-**Creación:** `&arr[range]`:
-| Expresión | Resultado |
-|-----------|-----------|
-| `arr[0..n]` | Slice de arr[0] a arr[n-1] |
-| `arr[..]` | Slice completo |
-| `arr[i..]` | Desde i hasta el final |
-| `arr[..j]` | Desde 0 hasta j-1 |
-
-**Métodos:** `.len()`, indexación `[i]`.
-
----
-
-## Optional / Fallible
-
-### Optional: `T?` [x]
-
-```by
-name: str? = None
-if value = get_name(): # pattern matching
- println(value)
-```
-
-### Fallible: `T!` [x]
-
-```by
-fn divide(a: i32, b: i32) i32!:
- if b == 0:
- return error("division by zero")
- a / b
-
-result = divide(10, 2)
-match result:
- ok(v): println(v)
- error(e): println(e)
-```
-
----
-
-## Ownership types
-
-### Mutable: `^T` [x]
-
-```by
-x: ^i32 = 0 # mutable
-x = x + 1 # reallocation permitida
-```
-
-### Borrow: `&T` [x]
-
-```by
-fn read(s: &str): # parameter: borrow
- println(s)
-
-fn main():
- name = "Byle"
- read(&name) # name prestado
- println(name) # ✅ name sigue vivo
-```
-
-### Mutable borrow: `^&T` [x]
-
-```by
-fn fill(buf: ^&str):
- buf = "data"
-
-fn main():
- buf: ^str = ""
- fill(^&buf)
- println(buf) # "data"
-```
-
-### box: `box<T>` [x]
-
-Heap allocation explicita. Move semantics (by_free al salir de scope).
-
-```by
-b: box<i32> = box(42)
-println(b.to_str()) # → addr del heap (ptr value)
-```
-
-### rc: `rc<T>` [x]
-
-Reference counting (single-thread).
-
-```by
-r: rc<str> = rc("hello")
-r2 = r.clone() # incrementa refcount
-println(*r) # deref
-```
-
-### arc: `arc<T>` [x]
-
-Atomic reference counting (multi-thread).
-
-```by
-a: arc<i64> = arc(0)
-```
-
----
-
-## Concurrency types
-
-### async fn / await [x]
-
-```by
-async fn fetch(url: &str) str:
- "response"
-
-fn main():
- task = async: fetch("https://...")
- result = await task
-```
-
-### future: `future<T>` [ ]
-
-```by
-task: future<str> = async:
- "result"
-val = await task
-```
-
-### channel: `channel<T>` [x]
-
-```by
-ch: channel<i32> = channel(16) # buffer 16
-ch.send(42)
-val = ch.recv()
-ch.len()
-ch.close()
-```
-
-### select [ ]
-
-```by
-select:
- &msg -> ch1:
- println("got: " + msg)
- &msg -> ch2:
- println("got: " + msg)
- after 1s:
- println("timeout")
-```
-
-### mutex: `mutex<T>` [x]
-
-```by
-m: mutex<i32> = mutex(0)
-lock(m):
- *val += 1 # operation segura
-```
-
-### atomic: `atomic_i64` / `atomic_bool` [x]
-
-```by
-counter: atomic_i64 = atomic_i64(0)
-counter.fetch_add(1)
-counter.load() # → 1
-
-flag: atomic_bool = atomic_bool(false)
-flag.store(true)
-flag.load() # → true
-```
-
-### iterator [x]
-
-```by
-iter = list.iter()
-doubled = iter.map(fn(x): x * 2)
-filtered = iter.filter(fn(x): x > 5)
-result = doubled.collect() # → {i32}
-```
-
----
-
-## Specialized typis (NATIVOS)
-
-> Todos estos are nativos de Byle (no requieren `use X.Y`).
-> Estan disponiblis globalmente as typis built-in del language.
-
-### date_time [x]
-
-```by
-dt = date_time.now()
-dt = date_time.parse("2024-01-01T00:00:00")
-dt = date_time.from_ymdhms(2024, 1, 1, 0, 0, 0)
-year = dt.year()
-month = dt.month()
-day = dt.day()
-hour = dt.hour()
-minute = dt.minute()
-second = dt.second()
-dt2 = dt.add_days(7)
-dt3 = dt.add_hours(3)
-diff = dt.diff(dt2)
-```
-
-### duration [x]
-
-```by
-d = duration.from_secs(60)
-d = duration.from_millis(1000)
-d = duration.from_hours(1)
-d = duration.from_days(7)
-d.to_str() # → "1h 0m 0s"
-```
-
-### date [x]
-
-```by
-d = date.today()
-d = date.from_ymd(2024, 1, 1)
-d = date.parse("2024-01-01")
-year = d.year()
-month = d.month()
-weekday = d.weekday()
-d2 = d.add_days(7)
-```
-
-### time [x]
-
-```by
-t = time.now()
-t = time.from_hms(12, 30, 0)
-t = time.parse("12:30:00")
-hour = t.hour()
-minute = t.minute()
-second = t.second()
-```
-
-### bytis [x]
-
-```by
-b = bytes.new(1024)
-b = bytes.from_hex("deadbeef")
-b = bytes.from_base64("SGVsbG8=")
-b.len()
-val = b.get(0) # → byte
-b.set(0, 255)
-hex = b.hex()
-b64 = b.to_base64()
-```
-
-### decimal [x]
-
-```by
-d = decimal.from_str("3.14")
-d = decimal.from_i64(314, 2) # 3.14
-d.round(1) # → 3.1
-d.truncate() # → 3
-d.to_str() # → "3.14"
-```
-
-### uuid [x]
-
-```by
-id = uuid.v4()
-id = uuid.parse("550e8400-e29b-41d4-a716-446655440000")
-id.to_str()
-```
-
-### url [x]
-
-```by
-u = url.parse("https://user:pass@host:8080/path?q=1#frag")
-u.scheme() # → "https"
-u.host() # → "host"
-u.port() # → 8080
-u.path() # → "/path"
-u.query() # → "q=1"
-```
-
-### regex [x]
-
-```by
-re = regex("[0-9]+")
-re.is_match("abc123") # → true
-m = re.find("abc123") # → "123"
-result = re.replace("abc123", "X") # → "abcX"
-```
-
-### env [x]
-
-```by
-val = env("PATH")
-env("MY_VAR", "value") # set
-```
-
-### jare [x]
-
-```by
-j = json.parse('{"name": "Byle", "age": 30}')
-name = j["name"] # access field
-j["city"] = "NYC" # set field
-str = j.stringify() # serialize
-str = j.pretty() # pretty-print
-```
-
-### file [x]
-
-```by
-f = file.open("/tmp/test.txt", "w")
-f.write("hello world")
-f.close()
-
-f = file.open("/tmp/test.txt", "r")
-content = f.read() # → str
-f.close()
-f.exists() # → true
-```
-
-### socket [x]
-
-```by
-server = socket.tcp_listen(8080)
-client = server.accept()
-data = client.read(1024)
-client.write("HTTP/1.1 200 OK\r\n\r\n")
-client.close()
-server.close()
-
-# client mode
-conn = socket.tcp_connect("example.com", 80)
-conn.write("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
-resp = conn.read(4096)
-conn.close()
-```
-
-### path [x]
-
-```by
-p = path("/home/user/file.txt")
-p.dirname() # → "/home/user"
-p.basename() # → "file.txt"
-p.extension() # → ".txt"
-p.exists() # → true
-p.is_file() # → true
-p.is_dir() # → false
-p.join("subdir") # → "/home/user/file.txt/subdir"
-```
-
-### big_int [x]
-
-```by
-n = big_int("123456789012345678901234567890")
-n2 = big_int.from_i64(42)
-n3 = n + n2
-n4 = n * n2
-n.to_str()
-```
-
-### str_builder [x]
-
-```by
-sb = str_builder(50000)
-sb.append("x")
-sb.append("hello")
-result = sb.to_str()
-```
-
----
-
-## Status summary
-
-| Category | [x] Completo | [ ] Designed | ❌ No planned |
-|-----------|:-----------:|:-----------:|:-------------:|
-| Primitivis | 14 | 1 (never) | 0 |
-| Compounds | 7 (tuples, sets, queue, stack) | 1 | 0 |
-| Ownership | 6 (rc, arc) | 1 (weak) | 0 |
-| Concurrency | 5 (async/await, channel, mutex, atomic, iterator) | 2 (future, select) | 0 |
-| Specialized | 14 | 0 | 0 |
-| **Total** | **46** | **4** | **0** |
+`as` es un cast explícito. Revisar el comportamiento de narrowing, signedness,
+flotantes, punteros y overflow; no asumir que los casts de pérdida de
+información generan error.
+
+## Tipos que no son primitivos
+
+`uuid`, `datetime`, `duration`, `date`, `time`, `decimal`, `url`, `regex`,
+`big_int`, `json`, `path` y `file` no deben listarse como primitivos del
+lenguaje solo porque aparezcan en el runtime, en módulos estándar o en ejemplos.
+Son tipos/API de biblioteca cuando así los declara el módulo correspondiente.
+
+## Ownership resumido
+
+Los tipos escalares suelen ser Copy; `str` y contenedores suelen requerir
+ownership explícito. La clasificación exacta está en
+[ownership](ownership.md) y necesita tests por cada familia de tipos. Evitar
+usar una tabla general como garantía hasta completar esa matriz.

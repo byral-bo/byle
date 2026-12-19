@@ -1,3 +1,5 @@
+#![deny(clippy::not_unsafe_ptr_arg_deref)]
+
 use core::ptr;
 use std::alloc::{Layout, alloc, dealloc, realloc};
 
@@ -41,11 +43,16 @@ pub extern "C" fn by_str_builder_new(capacity: i64) -> *mut strBuilder {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_builder_append(builder: *mut strBuilder, data: *const u8) {
+/// # Safety
+/// `builder` must be null or a live handle returned by `by_str_builder_new`,
+/// exclusively accessed during mutation. Non-null `data` must be a readable
+/// NUL-terminated string.
+pub unsafe extern "C" fn by_str_builder_append(builder: *mut strBuilder, data: *const u8) {
     if builder.is_null() || data.is_null() {
         return;
     }
-    let len = crate::by_strlen(data) as i64;
+    // SAFETY: non-null `data` is covered by this function's contract.
+    let len = unsafe { crate::by_strlen(data) } as i64;
     if len <= 0 {
         return;
     }
@@ -73,7 +80,10 @@ pub extern "C" fn by_str_builder_append(builder: *mut strBuilder, data: *const u
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_builder_to_str(builder: *const strBuilder) -> *mut u8 {
+/// # Safety
+/// A non-null `builder` must be a live handle returned by
+/// `by_str_builder_new` and not be mutated concurrently.
+pub unsafe extern "C" fn by_str_builder_to_str(builder: *const strBuilder) -> *mut u8 {
     if builder.is_null() {
         return std::ptr::null_mut();
     }
@@ -99,7 +109,10 @@ pub extern "C" fn by_str_builder_to_str(builder: *const strBuilder) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_builder_free(builder: *mut strBuilder) {
+/// # Safety
+/// `builder` must be null or a live handle returned by `by_str_builder_new`
+/// that has not already been freed.
+pub unsafe extern "C" fn by_str_builder_free(builder: *mut strBuilder) {
     if builder.is_null() {
         return;
     }
@@ -113,7 +126,7 @@ pub extern "C" fn by_str_builder_free(builder: *mut strBuilder) {
     }
     // Struct was allocated via by_alloc, so release it there too (matches
     // the by_free that Byle's generic string cleanup uses).
-    crate::by_free(builder as *mut u8);
+    crate::memory::free_owned(builder as *mut u8);
 }
 
 /// Convert f32 to string (via integer formatting — fptosi result).
@@ -156,6 +169,22 @@ pub extern "C" fn by_i64_to_str(val: i64) -> *const u8 {
     buf.cast()
 }
 
+/// Convert a 32-bit boolean value to the lowercase text `true` or `false`.
+/// Returns a heap-allocated null-terminated string owned by the caller.
+#[unsafe(no_mangle)]
+pub extern "C" fn by_bool_to_str(val: i32) -> *const u8 {
+    let bytes: &[u8] = if val != 0 { b"true" } else { b"false" };
+    let buf = crate::by_alloc((bytes.len() + 1) as i64);
+    if buf.is_null() {
+        return std::ptr::null();
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+        *buf.add(bytes.len()) = 0;
+    }
+    buf.cast()
+}
+
 /// Convert an f64 to its string representation.
 /// Returns a heap-allocated null-terminated C string.
 /// Caller must free with by_free.
@@ -190,17 +219,24 @@ pub extern "C" fn by_f64_to_str(val: f64) -> *const u8 {
 /// digits. Overflow saturates to i64::MAX/MIN (no UB).
 ///
 /// This is the inverse of `by_i64_to_str`.
+///
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_to_i32(ptr: *const u8) -> i32 {
-    by_str_to_i64(ptr) as i32
+pub unsafe extern "C" fn by_str_to_i32(ptr: *const u8) -> i32 {
+    // SAFETY: forwarded from this function's caller contract.
+    unsafe { by_str_to_i64(ptr) as i32 }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_to_i64(ptr: *const u8) -> i64 {
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
+pub unsafe extern "C" fn by_str_to_i64(ptr: *const u8) -> i64 {
     if ptr.is_null() {
         return 0;
     }
-    let len = by_strlen(ptr) as usize;
+    // SAFETY: `ptr` is validated by this function's caller contract.
+    let len = unsafe { by_strlen(ptr) } as usize;
     if len == 0 {
         return 0;
     }
@@ -245,31 +281,40 @@ pub extern "C" fn by_str_to_i64(ptr: *const u8) -> i64 {
 }
 
 /// Get the length of a null-terminated C string (strlen).
+///
+/// # Safety
+/// `ptr` must be null or point to a readable allocation containing a NUL byte.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_strlen(ptr: *const u8) -> i32 {
+pub unsafe extern "C" fn by_strlen(ptr: *const u8) -> i32 {
     if ptr.is_null() {
         return 0;
     }
-    let mut len: i32 = 0;
+    let mut len: usize = 0;
     unsafe {
-        while *ptr.add(len as usize) != 0 {
-            len += 1;
+        while *ptr.add(len) != 0 {
+            len = len.saturating_add(1);
         }
     }
-    len
+    i32::try_from(len).unwrap_or(i32::MAX)
 }
 
 /// Concatenate two strings into a newly allocated buffer.
 /// Returns a pointer to the concatenated null-terminated string.
 /// The caller must free the result with by_free.
+///
+/// # Safety
+/// Each non-null input must be readable for its corresponding nonnegative
+/// length. A null input is allowed only when its length is zero.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_concat(a: *const u8, a_len: i32, b: *const u8, b_len: i32) -> *mut u8 {
-    if a.is_null() && b.is_null() {
+pub unsafe extern "C" fn by_concat(a: *const u8, a_len: i32, b: *const u8, b_len: i32) -> *mut u8 {
+    if a_len < 0 || b_len < 0 || (a_len > 0 && a.is_null()) || (b_len > 0 && b.is_null()) {
         return core::ptr::null_mut();
     }
-    let len = a_len + b_len;
-    let total = (len + 1) as usize;
-    let result = crate::by_alloc(total as i64);
+    let Some(len) = a_len.checked_add(b_len) else {
+        return core::ptr::null_mut();
+    };
+    let total = i64::from(len) + 1;
+    let result = crate::by_alloc(total);
     if result.is_null() {
         return core::ptr::null_mut();
     }
@@ -291,13 +336,18 @@ pub extern "C" fn by_concat(a: *const u8, a_len: i32, b: *const u8, b_len: i32) 
 
 /// Check if haystack contains needle.
 /// Returns 1 if found, 0 otherwise.
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_contains(haystack: *const u8, needle: *const u8) -> i32 {
+pub unsafe extern "C" fn by_str_contains(haystack: *const u8, needle: *const u8) -> i32 {
     if haystack.is_null() || needle.is_null() {
         return 0i32;
     }
-    let hl = by_strlen(haystack) as usize;
-    let nl = by_strlen(needle) as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let hl = unsafe { by_strlen(haystack) } as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let nl = unsafe { by_strlen(needle) } as usize;
     if nl == 0 {
         return 1i32;
     }
@@ -326,12 +376,16 @@ pub extern "C" fn by_str_contains(haystack: *const u8, needle: *const u8) -> i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_starts_with(s: *const u8, prefix: *const u8) -> i32 {
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated byte string.
+pub unsafe extern "C" fn by_str_starts_with(s: *const u8, prefix: *const u8) -> i32 {
     if s.is_null() || prefix.is_null() {
         return 0i32;
     }
-    let sl = by_strlen(s) as usize;
-    let pl = by_strlen(prefix) as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let sl = unsafe { by_strlen(s) } as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let pl = unsafe { by_strlen(prefix) } as usize;
     if pl > sl {
         return 0i32;
     }
@@ -346,12 +400,16 @@ pub extern "C" fn by_str_starts_with(s: *const u8, prefix: *const u8) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_ends_with(s: *const u8, suffix: *const u8) -> i32 {
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated byte string.
+pub unsafe extern "C" fn by_str_ends_with(s: *const u8, suffix: *const u8) -> i32 {
     if s.is_null() || suffix.is_null() {
         return 0i32;
     }
-    let sl = by_strlen(s) as usize;
-    let pl = by_strlen(suffix) as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let sl = unsafe { by_strlen(s) } as usize;
+    // SAFETY: both pointers are non-null and covered by the caller contract.
+    let pl = unsafe { by_strlen(suffix) } as usize;
     if pl > sl {
         return 0i32;
     }
@@ -366,9 +424,13 @@ pub extern "C" fn by_str_ends_with(s: *const u8, suffix: *const u8) -> i32 {
 }
 
 /// Convert string to uppercase. Returns heap-allocated string, caller must by_free.
+///
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_to_upper(ptr: *const u8) -> *mut u8 {
-    let len = by_strlen(ptr) as usize;
+pub unsafe extern "C" fn by_str_to_upper(ptr: *const u8) -> *mut u8 {
+    // SAFETY: this function forwards the caller's C-string contract.
+    let len = unsafe { by_strlen(ptr) } as usize;
     let result = crate::by_alloc((len + 1) as i64);
     if result.is_null() {
         return result;
@@ -384,9 +446,13 @@ pub extern "C" fn by_str_to_upper(ptr: *const u8) -> *mut u8 {
 }
 
 /// Convert string to lowercase. Returns heap-allocated string, caller must by_free.
+///
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_to_lower(ptr: *const u8) -> *mut u8 {
-    let len = by_strlen(ptr) as usize;
+pub unsafe extern "C" fn by_str_to_lower(ptr: *const u8) -> *mut u8 {
+    // SAFETY: this function forwards the caller's C-string contract.
+    let len = unsafe { by_strlen(ptr) } as usize;
     let result = crate::by_alloc((len + 1) as i64);
     if result.is_null() {
         return result;
@@ -402,9 +468,13 @@ pub extern "C" fn by_str_to_lower(ptr: *const u8) -> *mut u8 {
 }
 
 /// Trim whitespace from both ends. Returns heap-allocated string, caller must by_free.
+///
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_trim(ptr: *const u8) -> *mut u8 {
-    let len = by_strlen(ptr) as usize;
+pub unsafe extern "C" fn by_str_trim(ptr: *const u8) -> *mut u8 {
+    // SAFETY: this function forwards the caller's C-string contract.
+    let len = unsafe { by_strlen(ptr) } as usize;
     if len == 0 {
         return core::ptr::null_mut();
     }
@@ -429,14 +499,22 @@ pub extern "C" fn by_str_trim(ptr: *const u8) -> *mut u8 {
 }
 
 /// Replace all occurrences of `from` with `to`. Returns heap-allocated string, caller must by_free.
+///
+/// # Safety
+/// `ptr` must point to a readable NUL-terminated string. `from` and `to` may be
+/// null (treated as empty); otherwise each must point to a readable
+/// NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_replace(ptr: *const u8, from: *const u8, to: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_str_replace(ptr: *const u8, from: *const u8, to: *const u8) -> *mut u8 {
     if ptr.is_null() {
         return core::ptr::null_mut();
     }
-    let slen = by_strlen(ptr) as usize;
-    let flen = by_strlen(from) as usize;
-    let tlen = by_strlen(to) as usize;
+    // SAFETY: `ptr` is required to be a non-null C string by the contract.
+    let slen = unsafe { by_strlen(ptr) } as usize;
+    // SAFETY: `from` and `to` may be null; by_strlen maps null to zero.
+    let flen = unsafe { by_strlen(from) } as usize;
+    // SAFETY: `from` and `to` may be null; by_strlen maps null to zero.
+    let tlen = unsafe { by_strlen(to) } as usize;
     if flen == 0 || flen > slen {
         // no replacement possible, return copy
         let result = crate::by_alloc((slen + 1) as i64);
@@ -516,24 +594,31 @@ pub extern "C" fn by_str_replace(ptr: *const u8, from: *const u8, to: *const u8)
 /// Caller must free with by_free.
 #[unsafe(no_mangle)]
 pub extern "C" fn by_char_to_str(c: i32) -> *const u8 {
-    let buf = crate::by_alloc(2);
+    let scalar = char::from_u32(c as u32).unwrap_or('\u{FFFD}');
+    let mut encoded = [0; 4];
+    let bytes = scalar.encode_utf8(&mut encoded).as_bytes();
+    let buf = crate::by_alloc((bytes.len() + 1) as i64);
     if buf.is_null() {
         return std::ptr::null();
     }
     unsafe {
-        *buf = c as u8;
-        *buf.add(1) = 0;
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+        *buf.add(bytes.len()) = 0;
     }
     buf
 }
 
 /// Return the byte at position `index` in string `ptr`, or 0 if out of bounds.
+///
+/// # Safety
+/// A non-null `ptr` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_char_at(ptr: *const u8, index: i32) -> i32 {
+pub unsafe extern "C" fn by_char_at(ptr: *const u8, index: i32) -> i32 {
     if ptr.is_null() {
         return 0;
     }
-    let len = by_strlen(ptr);
+    // SAFETY: the non-null pointer is covered by this function's contract.
+    let len = unsafe { by_strlen(ptr) };
     if index < 0 || index >= len {
         return 0;
     }
@@ -606,29 +691,89 @@ pub extern "C" fn by_ord(c: i32) -> i32 {
 /// Extract a substring from a C string.
 /// Returns a heap-allocated, null-terminated string.
 /// start: byte offset, count: number of bytes to extract.
+///
+/// # Safety
+/// A non-null `s` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_substr(s: *const u8, start: i64, count: i64) -> *const u8 {
-    if s.is_null() || count <= 0 {
+pub unsafe extern "C" fn by_substr(s: *const u8, start: i64, count: i64) -> *const u8 {
+    if s.is_null() || start < 0 || count <= 0 {
         return std::ptr::null();
     }
-    let len = count as usize;
+    // SAFETY: `s` is non-null and covered by the caller contract.
+    let source_len = unsafe { by_strlen(s) } as usize;
+    let Ok(start) = usize::try_from(start) else {
+        return std::ptr::null();
+    };
+    if start > source_len {
+        return std::ptr::null();
+    }
+    let requested_len = usize::try_from(count).unwrap_or(usize::MAX);
+    let len = requested_len.min(source_len - start);
     let buf = crate::by_alloc((len + 1) as i64);
     if buf.is_null() {
         return std::ptr::null();
     }
     unsafe {
-        for i in 0..len {
-            *buf.add(i) = *s.add(start as usize + i);
+        if len > 0 {
+            std::ptr::copy_nonoverlapping(s.add(start), buf, len);
         }
         *buf.add(len) = 0;
     }
     buf.cast()
 }
 
+#[cfg(test)]
+mod substring_tests {
+    use super::by_substr;
+    use std::ffi::{CStr, CString};
+
+    unsafe fn read_and_free_substring(ptr: *const u8) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        let text = unsafe { CStr::from_ptr(ptr.cast()) }
+            .to_string_lossy()
+            .into_owned();
+        crate::memory::free_owned(ptr.cast_mut().cast());
+        Some(text)
+    }
+
+    #[test]
+    fn substring_clamps_count_to_source_bounds() {
+        // SAFETY: `source` is a live NUL-terminated CString for each call.
+        unsafe {
+            let source = CString::new("byle").unwrap();
+            assert_eq!(
+                read_and_free_substring(by_substr(source.as_ptr().cast(), 1, i64::MAX)),
+                Some("yle".to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn substring_handles_empty_and_invalid_ranges_without_reading_out_of_bounds() {
+        // SAFETY: non-null inputs are live CStrings and the null case is
+        // explicitly rejected before memory access.
+        unsafe {
+            let source = CString::new("byle").unwrap();
+            assert_eq!(
+                read_and_free_substring(by_substr(source.as_ptr().cast(), 4, 1)),
+                Some(String::new())
+            );
+            assert!(by_substr(source.as_ptr().cast(), 5, 1).is_null());
+            assert!(by_substr(source.as_ptr().cast(), -1, 1).is_null());
+            assert!(by_substr(source.as_ptr().cast(), 0, 0).is_null());
+            assert!(by_substr(std::ptr::null(), 0, 1).is_null());
+        }
+    }
+}
+
 /// Clone a substring given a pointer and length (no null termination needed).
 /// Returns a heap-allocated null-terminated copy. Caller must free with by_free.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_clone_substr(s: *const u8, len: i64) -> *const u8 {
+/// # Safety
+/// For positive `len`, `s` must be readable for at least `len` bytes.
+pub unsafe extern "C" fn by_clone_substr(s: *const u8, len: i64) -> *const u8 {
     if s.is_null() || len <= 0 {
         let buf = crate::by_alloc(1);
         if buf.is_null() {
@@ -639,7 +784,10 @@ pub extern "C" fn by_clone_substr(s: *const u8, len: i64) -> *const u8 {
         }
         return buf;
     }
-    let buf = crate::by_alloc(len + 1);
+    let Some(allocation_size) = len.checked_add(1) else {
+        return std::ptr::null();
+    };
+    let buf = crate::by_alloc(allocation_size);
     if buf.is_null() {
         return std::ptr::null();
     }
@@ -653,7 +801,9 @@ pub extern "C" fn by_clone_substr(s: *const u8, len: i64) -> *const u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_clone_str(s: *const u8) -> *const u8 {
+/// # Safety
+/// A non-null `s` must point to a readable NUL-terminated byte string.
+pub unsafe extern "C" fn by_clone_str(s: *const u8) -> *const u8 {
     if s.is_null() {
         // Return empty string instead of null to avoid crashes downstream
         let buf = crate::by_alloc(1);
@@ -665,7 +815,8 @@ pub extern "C" fn by_clone_str(s: *const u8) -> *const u8 {
         }
         return buf;
     }
-    let len = by_strlen(s);
+    // SAFETY: `s` is non-null and covered by the caller contract.
+    let len = unsafe { by_strlen(s) };
     let buf = crate::by_alloc((len + 1) as i64);
     if buf.is_null() {
         return std::ptr::null();
@@ -680,8 +831,11 @@ pub extern "C" fn by_clone_str(s: *const u8) -> *const u8 {
 }
 
 /// Compare two C strings for equality.
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_eq_str(a: *const u8, b: *const u8) -> i32 {
+pub unsafe extern "C" fn by_eq_str(a: *const u8, b: *const u8) -> i32 {
     if a.is_null() || b.is_null() {
         return 0;
     }
@@ -703,8 +857,11 @@ pub extern "C" fn by_eq_str(a: *const u8, b: *const u8) -> i32 {
 
 /// Compare two C strings lexicographically.
 /// Returns -1 if a < b, 0 if a == b, 1 if a > b.
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_cmp(a: *const u8, b: *const u8) -> i32 {
+pub unsafe extern "C" fn by_str_cmp(a: *const u8, b: *const u8) -> i32 {
     if a.is_null() && b.is_null() {
         return 0;
     }
@@ -735,12 +892,16 @@ pub extern "C" fn by_str_cmp(a: *const u8, b: *const u8) -> i32 {
 
 /// Convert a null-terminated C string pointer to a heap-allocated string.
 /// Returns null on null input.
+///
+/// # Safety
+/// A non-null `s` must point to a readable NUL-terminated byte string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_from_cstr(s: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_from_cstr(s: *const u8) -> *mut u8 {
     if s.is_null() {
         return core::ptr::null_mut();
     }
-    let len = by_strlen(s);
+    // SAFETY: `s` is non-null and covered by this function's contract.
+    let len = unsafe { by_strlen(s) };
     let buf = crate::by_alloc((len + 1) as i64);
     if buf.is_null() {
         return core::ptr::null_mut();
@@ -753,8 +914,13 @@ pub extern "C" fn by_from_cstr(s: *const u8) -> *mut u8 {
 }
 
 /// Set an environment variable. Returns 0 on success.
+///
+/// # Safety
+/// `name` and `value` must be null or readable NUL-terminated strings. The
+/// caller must ensure no concurrent process-environment access occurs while
+/// this function mutates the environment.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_setenv(name: *const u8, value: *const u8, overwrite: i32) -> i32 {
+pub unsafe extern "C" fn by_setenv(name: *const u8, value: *const u8, overwrite: i32) -> i32 {
     if name.is_null() || value.is_null() {
         return -1;
     }
@@ -764,8 +930,11 @@ pub extern "C" fn by_setenv(name: *const u8, value: *const u8, overwrite: i32) -
     let val_str = unsafe { std::ffi::CStr::from_ptr(value as *const std::os::raw::c_char) }
         .to_str()
         .unwrap_or("");
+    if name_str.is_empty() || name_str.contains('=') {
+        return -1;
+    }
     if overwrite != 0 || std::env::var(name_str).is_err() {
-        // SAFETY: single-threaded context (Byle FFI call)
+        // SAFETY: the caller promises exclusive access to process environment.
         unsafe {
             std::env::set_var(name_str, val_str);
         }
@@ -774,8 +943,12 @@ pub extern "C" fn by_setenv(name: *const u8, value: *const u8, overwrite: i32) -
 }
 
 /// Read environment variable by name. Returns heap-allocated string or null.
+///
+/// # Safety
+/// `name` must be null or a readable NUL-terminated string. No environment
+/// mutation may occur concurrently.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_getenv(name: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_getenv(name: *const u8) -> *mut u8 {
     if name.is_null() {
         return core::ptr::null_mut();
     }
@@ -799,20 +972,32 @@ pub extern "C" fn by_getenv(name: *const u8) -> *mut u8 {
 }
 
 /// Bootstrap helper: str_len(s) returns string length (matches Byle str→C mapping)
+///
+/// # Safety
+/// `s` must be null or point to a readable NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn str_len(s: *const u8) -> i32 {
-    by_strlen(s)
+pub unsafe extern "C" fn str_len(s: *const u8) -> i32 {
+    // SAFETY: forwarded from this helper's caller contract.
+    unsafe { by_strlen(s) }
 }
 
 /// Bootstrap helper: str_cat(a, b) concatenates two strings (simple ptr+ptr, no len args)
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn str_cat(a: *const u8, b: *const u8) -> *const u8 {
-    by_concat(a, by_strlen(a), b, by_strlen(b))
+pub unsafe extern "C" fn str_cat(a: *const u8, b: *const u8) -> *const u8 {
+    // SAFETY: each non-null string is covered by this function's contract;
+    // by_strlen maps null pointers to zero length and by_concat accepts that.
+    unsafe { by_concat(a, by_strlen(a), b, by_strlen(b)) }
 }
 
 /// Find index of first occurrence of a substring. Returns -1 if not found.
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_index_of(s: *const u8, substr: *const u8) -> i32 {
+pub unsafe extern "C" fn by_str_index_of(s: *const u8, substr: *const u8) -> i32 {
     if s.is_null() || substr.is_null() {
         return -1;
     }
@@ -826,10 +1011,12 @@ pub extern "C" fn by_str_index_of(s: *const u8, substr: *const u8) -> i32 {
 }
 
 /// Split a string by a delimiter. Returns a list of substrings.
+///
+/// # Safety
+/// Each non-null input must point to a readable NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_split(s: *const u8, delimiter: *const u8) -> *mut std::ffi::c_void {
+pub unsafe extern "C" fn by_str_split(s: *const u8, delimiter: *const u8) -> *mut std::ffi::c_void {
     use crate::list::{by_list_new, by_list_push};
-    use crate::string::by_clone_str;
     let result = by_list_new();
     if s.is_null() || delimiter.is_null() {
         return result as *mut std::ffi::c_void;
@@ -845,13 +1032,18 @@ pub extern "C" fn by_str_split(s: *const u8, delimiter: *const u8) -> *mut std::
         for c in s_str.chars() {
             let mut buf = [0u8; 8];
             let cs = c.encode_utf8(&mut buf);
-            let cstr = by_clone_str(cs.as_ptr());
-            by_list_push(result, cstr as i64);
+            // SAFETY: `cs` points to the encoded character bytes; however it
+            // is not NUL-terminated, so clone exactly its known byte length.
+            let cstr = unsafe { by_clone_substr(cs.as_ptr(), cs.len() as i64) };
+            // SAFETY: `result` was created above and is exclusively owned here.
+            unsafe { by_list_push(result, cstr as i64) };
         }
     } else {
         for part in s_str.split(delim_str) {
-            let cstr = by_clone_substr(part.as_ptr(), part.len() as i64);
-            by_list_push(result, cstr as i64);
+            // SAFETY: the part is a valid borrowed slice with its exact length.
+            let cstr = unsafe { by_clone_substr(part.as_ptr(), part.len() as i64) };
+            // SAFETY: `result` was created above and is exclusively owned here.
+            unsafe { by_list_push(result, cstr as i64) };
         }
     }
     result as *mut std::ffi::c_void
@@ -868,12 +1060,18 @@ pub extern "C" fn str_builder_new() -> *mut std::ffi::c_void {
 }
 
 /// Bootstrap helper: str_builder_append(sb, s) appends a string to the builder.
+///
+/// # Safety
+/// `sb` must be a live list handle returned by `str_builder_new`, exclusively
+/// accessed during mutation. Non-null `s` must be a readable NUL-terminated
+/// string.
 #[unsafe(no_mangle)]
-pub extern "C" fn str_builder_append(sb: *mut std::ffi::c_void, s: *const u8) {
+pub unsafe extern "C" fn str_builder_append(sb: *mut std::ffi::c_void, s: *const u8) {
     if sb.is_null() || s.is_null() {
         return;
     }
-    let len = by_strlen(s);
+    // SAFETY: `s` is non-null and covered by this function's contract.
+    let len = unsafe { by_strlen(s) };
     let list = sb as *mut u8 as _;
     for i in 0..len {
         unsafe {
@@ -884,13 +1082,18 @@ pub extern "C" fn str_builder_append(sb: *mut std::ffi::c_void, s: *const u8) {
 }
 
 /// Bootstrap helper: str_builder_to_str(sb) converts builder to a string.
+///
+/// # Safety
+/// `sb` must be a live list handle returned by `str_builder_new`, not mutated
+/// concurrently.
 #[unsafe(no_mangle)]
-pub extern "C" fn str_builder_to_str(sb: *mut std::ffi::c_void) -> *mut u8 {
+pub unsafe extern "C" fn str_builder_to_str(sb: *mut std::ffi::c_void) -> *mut u8 {
     if sb.is_null() {
         return std::ptr::null_mut();
     }
     let list = sb as *mut u8 as _;
-    let len = by_list_len(list) as usize;
+    // SAFETY: `list` was obtained from `by_list_new` and has not been freed.
+    let len = unsafe { by_list_len(list) } as usize;
     let result = crate::memory::by_alloc((len + 1) as i64);
     for i in 0..len {
         unsafe {
@@ -913,7 +1116,9 @@ pub extern "C" fn str_builder_free(_sb: *mut std::ffi::c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_str_to_list(s: *const u8) -> *mut std::ffi::c_void {
+/// # Safety
+/// A non-null `s` must point to a readable NUL-terminated byte string.
+pub unsafe extern "C" fn by_str_to_list(s: *const u8) -> *mut std::ffi::c_void {
     use crate::list::{by_list_new, by_list_push};
     let result = by_list_new();
     if result.is_null() {
@@ -922,7 +1127,8 @@ pub extern "C" fn by_str_to_list(s: *const u8) -> *mut std::ffi::c_void {
     if s.is_null() {
         return result as *mut std::ffi::c_void;
     }
-    let len = by_strlen(s);
+    // SAFETY: `s` is non-null and covered by this function's contract.
+    let len = unsafe { by_strlen(s) };
     for i in 0..len {
         unsafe {
             let c = *s.add(i as usize);
@@ -930,4 +1136,63 @@ pub extern "C" fn by_str_to_list(s: *const u8) -> *mut std::ffi::c_void {
         }
     }
     result as *mut std::ffi::c_void
+}
+
+#[cfg(test)]
+mod bool_string_tests {
+    use super::{by_bool_to_str, by_char_to_str};
+    use std::ffi::CStr;
+
+    #[test]
+    fn bool_to_string_returns_lowercase_words() {
+        for (value, expected) in [(0, "false"), (1, "true"), (-1, "true")] {
+            let text = by_bool_to_str(value);
+            assert!(!text.is_null());
+            // SAFETY: the returned buffer is runtime-owned and NUL-terminated.
+            let actual = unsafe { CStr::from_ptr(text.cast()) };
+            assert_eq!(actual.to_str().unwrap(), expected);
+            // SAFETY: consume the allocation returned by `by_bool_to_str` once.
+            crate::memory::free_owned(text.cast_mut().cast());
+        }
+    }
+
+    #[test]
+    fn char_to_string_encodes_unicode_scalars_as_utf8() {
+        for (value, expected) in [(b'Z' as i32, "Z"), ('λ' as i32, "λ")] {
+            let text = by_char_to_str(value);
+            assert!(!text.is_null());
+            // SAFETY: the returned buffer is runtime-owned and NUL-terminated.
+            let actual = unsafe { CStr::from_ptr(text.cast()) };
+            assert_eq!(actual.to_str().unwrap(), expected);
+            crate::memory::free_owned(text.cast_mut().cast());
+        }
+        let replacement = by_char_to_str(-1);
+        // SAFETY: the returned buffer is runtime-owned and NUL-terminated.
+        let actual = unsafe { CStr::from_ptr(replacement.cast()) };
+        assert_eq!(actual.to_str().unwrap(), "�");
+        crate::memory::free_owned(replacement.cast_mut().cast());
+    }
+}
+
+#[cfg(test)]
+mod ffi_tests {
+    use super::by_concat;
+    use std::ffi::{CStr, CString};
+
+    #[test]
+    fn concat_copies_both_slices_and_rejects_invalid_lengths() {
+        let left = CString::new("arm-").unwrap();
+        let right = CString::new("macos").unwrap();
+        // SAFETY: the two CStrings provide the exact readable lengths. The
+        // invalid cases are rejected before any pointer dereference.
+        unsafe {
+            let joined = by_concat(left.as_ptr().cast(), 4, right.as_ptr().cast(), 5);
+            assert!(!joined.is_null());
+            assert_eq!(CStr::from_ptr(joined.cast()).to_str().unwrap(), "arm-macos");
+            crate::memory::free_owned(joined);
+
+            assert!(by_concat(std::ptr::null(), 1, right.as_ptr().cast(), 5).is_null());
+            assert!(by_concat(left.as_ptr().cast(), -1, right.as_ptr().cast(), 5).is_null());
+        }
+    }
 }

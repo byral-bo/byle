@@ -1,0 +1,77 @@
+extern fn by_allocator_allocation_count() i64
+extern fn by_allocator_deallocation_count() i64
+
+struct StructMessage:
+    body: str
+    code: i32
+
+fn struct_code(fail: bool) i32!:
+    if fail:
+        return error("struct field failed")
+    return ok(204)
+
+fn build_struct(fail: bool, source: &str) StructMessage!:
+    message = StructMessage {
+        body: source.clone(),
+        code: struct_code(fail)!
+    }
+    return ok(message)
+
+fn class_code() i32!:
+    return error("class default failed")
+
+class ClassMessage:
+    body: str
+    code: i32 = class_code()!
+
+fn build_class(source: &str) ClassMessage!:
+    message = ClassMessage { body: source.clone() }
+    return ok(message)
+
+fn check_struct_failure() bool:
+    match build_struct(true, "partially initialized struct"):
+        ok(_):
+            return false
+        error(message):
+            return message == "struct field failed"
+
+fn check_struct_success_cleanup() bool:
+    match build_struct(false, "fully initialized struct"):
+        ok(message):
+            return message.body == "fully initialized struct" and message.code == 204
+        error(_):
+            return false
+
+fn check_class_failure() bool:
+    match build_class("partially initialized class"):
+        ok(_):
+            return false
+        error(message):
+            return message == "class default failed"
+
+fn allocations_balanced(before_allocations: i64, before_deallocations: i64) bool:
+    allocated = by_allocator_allocation_count() - before_allocations
+    deallocated = by_allocator_deallocation_count() - before_deallocations
+    return allocated > 0 and allocated == deallocated
+
+fn main() i32:
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_struct_failure() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: partial struct error cleanup is unbalanced\n")
+        return 1
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_struct_success_cleanup() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: complete struct cleanup is unbalanced\n")
+        return 2
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not check_class_failure() or not allocations_balanced(before_allocations, before_deallocations):
+        print("FAIL: partial class default cleanup is unbalanced\n")
+        return 3
+
+    print("PASS: partial struct and class initialization cleanup balances\n")
+    return 0

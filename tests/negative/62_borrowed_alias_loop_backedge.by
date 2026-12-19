@@ -1,0 +1,9 @@
+fn main() i32:
+    groups: ^[[str]] = [["old".clone()]]
+    borrowed_group: ^[str] = groups[0]
+    i: i32 = 0
+    while i < 2:
+        print(borrowed_group[0].clone())
+        groups[0] = ["new".clone()]
+        i += 1
+    return 0

@@ -1,0 +1,11 @@
+from tests.fixtures.public_enum import PublicStatus
+
+fn main() i32:
+    status = PublicStatus.Failed(7)
+    match status:
+        PublicStatus.Ready:
+            return 1
+        PublicStatus.Failed(code):
+            if code != 7:
+                return 2
+    return 0

@@ -1,0 +1,19 @@
+use std.process.{Process}
+
+fn main() i32:
+    key = "BYLE_PROCESS_E2E_VALUE"
+    if Process.getenv(key).len() != 0:
+        return 1
+    if not Process.setenv(key, "first"):
+        return 2
+    if Process.getenv(key) != "first":
+        return 3
+    if not Process.setenv(key, "overwritten"):
+        return 4
+    if Process.getenv(key) != "overwritten":
+        return 5
+    if Process.setenv("", "invalid"):
+        return 6
+    if Process.setenv("BYLE=INVALID", "invalid"):
+        return 7
+    return 0

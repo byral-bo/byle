@@ -1,0 +1,6 @@
+async fn add(left: i64, right: i64) i64:
+    return left + right
+
+fn main() i32:
+    result = await add(19, 23)
+    return result as i32

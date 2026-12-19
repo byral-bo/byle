@@ -1,3 +1,5 @@
+#![deny(clippy::not_unsafe_ptr_arg_deref)]
+
 // ─── Platform-specific socket operations ────────────────────
 
 #[cfg(unix)]
@@ -25,6 +27,17 @@ mod platform {
 
             let mut addr: libc::sockaddr_in = std::mem::zeroed();
             addr.sin_family = libc::AF_INET as libc::sa_family_t;
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd",
+                target_os = "dragonfly"
+            ))]
+            {
+                addr.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+            }
             addr.sin_port = (port as u16).to_be();
             addr.sin_addr.s_addr = 0;
 
@@ -206,8 +219,7 @@ mod platform {
         let mut map = handles()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        map.remove(&fd);
-        0
+        if map.remove(&fd).is_some() { 0 } else { -1 }
     }
 }
 
@@ -235,7 +247,7 @@ pub extern "C" fn by_tcp_read(fd: i32, count: i32) -> *mut u8 {
     }
     let n = platform::tcp_read(fd, buf, count as usize);
     if n <= 0 {
-        crate::by_free(buf);
+        crate::memory::free_owned(buf);
         return std::ptr::null_mut();
     }
     unsafe {
@@ -245,7 +257,9 @@ pub extern "C" fn by_tcp_read(fd: i32, count: i32) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_tcp_write(fd: i32, buf: *const u8, len: i32) -> i32 {
+/// # Safety
+/// For positive `len`, `buf` must point to at least `len` readable bytes.
+pub unsafe extern "C" fn by_tcp_write(fd: i32, buf: *const u8, len: i32) -> i32 {
     if fd < 0 || buf.is_null() || len <= 0 {
         return -1;
     }
@@ -260,56 +274,200 @@ pub extern "C" fn by_tcp_close(fd: i32) -> i32 {
 // ─── Memory access (cross-platform) ─────────────────────────
 
 /// Read an i32 value from a memory address.
+///
+/// # Safety
+/// `ptr` must be null or point to at least four readable bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ptr_read_i32(ptr: *const u8) -> i32 {
+pub unsafe extern "C" fn by_ptr_read_i32(ptr: *const u8) -> i32 {
     if ptr.is_null() {
         return 0;
     }
-    unsafe { *(ptr as *const i32) }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<i32>()) }
+}
+
+/// Read an i8 value from memory.
+///
+/// # Safety
+/// `ptr` must be null or point to one readable byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_read_i8(ptr: *const u8) -> i8 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<i8>()) }
+}
+
+/// Read an i16 value from memory.
+///
+/// # Safety
+/// `ptr` must be null or point to two readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_read_i16(ptr: *const u8) -> i16 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<i16>()) }
+}
+
+/// Read an i64 value from a memory address.
+///
+/// # Safety
+/// `ptr` must be null or point to at least eight readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_read_i64(ptr: *const u8) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<i64>()) }
+}
+
+/// Read an f64 value from a memory address.
+///
+/// # Safety
+/// `ptr` must be null or point to at least eight readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_read_f64(ptr: *const u8) -> f64 {
+    if ptr.is_null() {
+        return 0.0;
+    }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<f64>()) }
+}
+
+/// Read an f32 value from memory.
+///
+/// # Safety
+/// `ptr` must be null or point to four readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_read_f32(ptr: *const u8) -> f32 {
+    if ptr.is_null() {
+        return 0.0;
+    }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<f32>()) }
 }
 
 /// Read a pointer value from a memory address.
+///
+/// # Safety
+/// `ptr` must be null or point to at least `size_of::<*mut u8>()` readable
+/// bytes containing a valid pointer representation.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ptr_read_ptr(ptr: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_ptr_read_ptr(ptr: *const u8) -> *mut u8 {
     if ptr.is_null() {
         return std::ptr::null_mut();
     }
-    unsafe { *(ptr as *const *mut u8) }
+    unsafe { std::ptr::read_unaligned(ptr.cast::<*mut u8>()) }
 }
 
 /// Write i32 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to at least four writable bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ptr_write_i32(ptr: *mut u8, val: i32) {
+pub unsafe extern "C" fn by_ptr_write_i32(ptr: *mut u8, val: i32) {
     if ptr.is_null() {
         return;
     }
     unsafe {
-        *(ptr as *mut i32) = val;
+        std::ptr::write_unaligned(ptr.cast::<i32>(), val);
     }
 }
 
-/// Write pointer to memory.
+/// Write i8 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to one writable byte.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ptr_write_ptr(ptr: *mut u8, val: *mut u8) {
+pub unsafe extern "C" fn by_ptr_write_i8(ptr: *mut u8, val: i8) {
+    if ptr.is_null() {
+        return;
+    }
+    unsafe { std::ptr::write_unaligned(ptr.cast::<i8>(), val) };
+}
+
+/// Write i16 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to two writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_write_i16(ptr: *mut u8, val: i16) {
+    if ptr.is_null() {
+        return;
+    }
+    unsafe { std::ptr::write_unaligned(ptr.cast::<i16>(), val) };
+}
+
+/// Write i64 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to at least eight writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_write_i64(ptr: *mut u8, val: i64) {
     if ptr.is_null() {
         return;
     }
     unsafe {
-        *(ptr as *mut *mut u8) = val;
+        std::ptr::write_unaligned(ptr.cast::<i64>(), val);
+    }
+}
+
+/// Write f64 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to at least eight writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_write_f64(ptr: *mut u8, val: f64) {
+    if ptr.is_null() {
+        return;
+    }
+    unsafe {
+        std::ptr::write_unaligned(ptr.cast::<f64>(), val);
+    }
+}
+
+/// Write f32 to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to four writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_write_f32(ptr: *mut u8, val: f32) {
+    if ptr.is_null() {
+        return;
+    }
+    unsafe { std::ptr::write_unaligned(ptr.cast::<f32>(), val) };
+}
+
+/// Write pointer to memory.
+///
+/// # Safety
+/// `ptr` must be null or point to at least `size_of::<*mut u8>()` writable
+/// bytes. The storage must be suitable for retaining the pointer value.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn by_ptr_write_ptr(ptr: *mut u8, val: *mut u8) {
+    if ptr.is_null() {
+        return;
+    }
+    unsafe {
+        std::ptr::write_unaligned(ptr.cast::<*mut u8>(), val);
     }
 }
 
 // ─── Crypto & encoding (cross-platform) ─────────────────────
 
-/// SHA-1 hash of a byte buffer.
-/// `data` must be null-terminated. `out` must be 20 bytes.
-/// Returns 0 on success.
+/// SHA-1 hash of a NUL-terminated byte string. Returns a runtime-owned,
+/// NUL-terminated 20-byte digest buffer, or null on invalid input/allocation
+/// failure. Release the returned pointer with `by_free`.
+///
+/// # Safety
+/// A non-null `data` must point to a readable allocation containing a NUL
+/// terminator.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_sha1(data: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_sha1(data: *const u8) -> *mut u8 {
     if data.is_null() {
         return std::ptr::null_mut();
     }
-    let len = crate::by_strlen(data);
+    // SAFETY: non-null `data` is a readable NUL-terminated string per this
+    // function's safety contract.
+    let len = unsafe { crate::by_strlen(data) };
     let data_slice = unsafe { std::slice::from_raw_parts(data, len as usize) };
     let hash = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, data_slice);
     let hash_bytes = hash.as_ref();
@@ -325,13 +483,21 @@ pub extern "C" fn by_sha1(data: *const u8) -> *mut u8 {
     buf
 }
 
-/// Base64 encode bytes. Returns heap-allocated string.
+/// Base64-encode a NUL-terminated byte string. Returns a runtime-owned,
+/// NUL-terminated string, or null on invalid input/allocation failure. Release
+/// the returned pointer with `by_free`.
+///
+/// # Safety
+/// A non-null `data` must point to a readable allocation containing a NUL
+/// terminator.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_base64_encode(data: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_base64_encode(data: *const u8) -> *mut u8 {
     if data.is_null() {
         return std::ptr::null_mut();
     }
-    let data_len = crate::by_strlen(data);
+    // SAFETY: non-null `data` is a readable NUL-terminated string per this
+    // function's safety contract.
+    let data_len = unsafe { crate::by_strlen(data) };
     let data_slice = unsafe { std::slice::from_raw_parts(data, data_len as usize) };
     use base64::Engine;
     let encoded = base64::engine::general_purpose::STANDARD.encode(data_slice);
@@ -351,8 +517,12 @@ pub extern "C" fn by_base64_encode(data: *const u8) -> *mut u8 {
 /// Perform WebSocket server-side upgrade handshake.
 /// `key` is the Sec-WebSocket-Key header value (null-terminated).
 /// Returns accept value as heap-allocated string, or null on error.
+///
+/// # Safety
+/// A non-null `key` must point to a readable allocation containing a NUL
+/// terminator.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ws_accept(key: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn by_ws_accept(key: *const u8) -> *mut u8 {
     if key.is_null() {
         return std::ptr::null_mut();
     }
@@ -432,7 +602,7 @@ pub extern "C" fn by_ws_read_frame(fd: i32) -> *mut u8 {
     if payload_size > 0 {
         let n = platform::tcp_read(fd, payload_buf, payload_size);
         if n as usize != payload_size {
-            crate::by_free(payload_buf);
+            crate::memory::free_owned(payload_buf);
             return std::ptr::null_mut();
         }
         // Unmask if needed
@@ -452,7 +622,7 @@ pub extern "C" fn by_ws_read_frame(fd: i32) -> *mut u8 {
     // Allocate WsFrame struct: [opcode: i32, fin: i32, payload_len: i32, payload: ptr]
     let frame = crate::by_alloc(32) as *mut i32;
     if frame.is_null() {
-        crate::by_free(payload_buf);
+        crate::memory::free_owned(payload_buf);
         return std::ptr::null_mut();
     }
     unsafe {
@@ -466,14 +636,18 @@ pub extern "C" fn by_ws_read_frame(fd: i32) -> *mut u8 {
 
 /// Send a WebSocket frame.
 /// Returns bytes written or -1 on error.
+///
+/// # Safety
+/// For positive `payload_len`, `payload` must point to at least that many
+/// readable bytes. `fd` must be a live writable connection during the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_ws_send_frame(
+pub unsafe extern "C" fn by_ws_send_frame(
     fd: i32,
     opcode: i32,
     payload: *const u8,
     payload_len: i32,
 ) -> i32 {
-    if fd < 0 {
+    if fd < 0 || !valid_ws_payload(payload, payload_len) {
         return -1;
     }
     let plen = payload_len as usize;
@@ -503,4 +677,83 @@ pub extern "C" fn by_ws_send_frame(
         written += n2 as i32;
     }
     written
+}
+
+fn valid_ws_payload(payload: *const u8, payload_len: i32) -> bool {
+    payload_len >= 0 && (payload_len == 0 || !payload.is_null())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tcp_listener_binds_an_ephemeral_port_and_closes() {
+        let listener = by_tcp_listen(0);
+        if listener < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                eprintln!("skipping TCP bind assertion: local sockets are denied by the sandbox");
+                return;
+            }
+            panic!("ephemeral TCP listen failed: {error}");
+        }
+        assert_eq!(by_tcp_close(listener), 0);
+        assert_eq!(by_tcp_close(listener), -1);
+    }
+
+    #[test]
+    fn tcp_api_rejects_invalid_descriptors_and_port_ranges() {
+        assert_eq!(by_tcp_listen(-1), -1);
+        assert_eq!(by_tcp_listen(u16::MAX as i32 + 1), -1);
+        assert_eq!(by_tcp_accept(-1), -1);
+        assert!(by_tcp_read(-1, 16).is_null());
+        // SAFETY: the pointer addresses four static readable bytes; the
+        // invalid descriptor is rejected by the OS without accessing memory.
+        assert_eq!(
+            unsafe { by_tcp_write(-1, c"data".as_ptr() as *const u8, 4) },
+            -1
+        );
+        assert_eq!(by_tcp_close(-1), -1);
+    }
+
+    #[test]
+    fn raw_memory_helpers_support_unaligned_access() {
+        let mut bytes = [0_u8; 24];
+        // SAFETY: the selected byte ranges are within the initialized array.
+        unsafe {
+            by_ptr_write_i8(bytes.as_mut_ptr().add(1), -100);
+            assert_eq!(by_ptr_read_i8(bytes.as_ptr().add(1)), -100);
+
+            by_ptr_write_i16(bytes.as_mut_ptr().add(3), -12_345);
+            assert_eq!(by_ptr_read_i16(bytes.as_ptr().add(3)), -12_345);
+
+            by_ptr_write_i32(bytes.as_mut_ptr().add(1), 0x1234_5678);
+            assert_eq!(by_ptr_read_i32(bytes.as_ptr().add(1)), 0x1234_5678);
+
+            by_ptr_write_i64(bytes.as_mut_ptr().add(3), 0x1234_5678_9abc_def0);
+            assert_eq!(
+                by_ptr_read_i64(bytes.as_ptr().add(3)),
+                0x1234_5678_9abc_def0
+            );
+
+            by_ptr_write_f64(bytes.as_mut_ptr().add(5), -123.625);
+            assert_eq!(by_ptr_read_f64(bytes.as_ptr().add(5)), -123.625);
+
+            by_ptr_write_f32(bytes.as_mut_ptr().add(9), 3.125);
+            assert_eq!(by_ptr_read_f32(bytes.as_ptr().add(9)), 3.125);
+
+            let value = bytes.as_mut_ptr();
+            by_ptr_write_ptr(bytes.as_mut_ptr().add(5), value);
+            assert_eq!(by_ptr_read_ptr(bytes.as_ptr().add(5)), value);
+        }
+    }
+
+    #[test]
+    fn websocket_payload_validation_rejects_negative_lengths_and_missing_data() {
+        assert!(!valid_ws_payload(std::ptr::null(), -1));
+        assert!(!valid_ws_payload(std::ptr::null(), 1));
+        assert!(valid_ws_payload(std::ptr::null(), 0));
+        assert!(valid_ws_payload(c"x".as_ptr() as *const u8, 1));
+    }
 }

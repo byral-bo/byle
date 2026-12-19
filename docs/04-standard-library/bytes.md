@@ -1,113 +1,79 @@
-# bytes — Binary data manipulation
+# `std.bytes`
 
-> Hex encoding, endian conversion, and binary buffers.
-> Import: `use std.bytes`
+Wrapper de buffers de bytes, conversiones endian y hex/base64. Los buffers se
+representan como punteros/handles `i64`; no son un tipo `bytes` con ownership
+automático.
 
-## Hex encoding
-
-```by
-use std.bytes
-
-data: bytes = bytes.from_hex("48656C6C6F")
-println(data as str)  # "Hello"
-
-hex: str = bytes.to_hex(data)
-println(hex)          # "48656C6C6F"
-```
-
-## Base64 encoding
+## Funciones del módulo
 
 ```by
-encoded: str = bytes.to_base64(data)
-decoded: bytes = bytes.from_base64(encoded)
+size: ^i32 = 0
+raw = from_hex_with_size("4869", &size)
+text = to_hex(raw, size)
+first = byte_at_checked(raw, size, 0)
+bytes_free(raw, size)
 ```
 
-## Integer to/from bytes
+El módulo incluye `new`, los accesos legacy `byte_at`/`set_byte`, las variantes
+acotadas `byte_at_checked(ptr, size, index)` y
+`set_byte_checked(ptr, size, index, value)`, `bytes_free`, `to_hex`,
+`to_base64`, los decoders legacy `from_hex`/`from_base64` y las variantes
+recomendadas `from_hex_with_size(text, out_size)`/
+`from_base64_with_size(text, out_size)`. También ofrece conversiones endian
+`to_be_i32`, `to_le_i32`, `to_be_i64`, `to_le_i64`, sus inversas y lecturas
+`from_be_i32_at`/`from_be_i64_at`. Para lecturas endian acotadas hay
+`read_be_i32_checked`, `read_be_i64_checked`, `read_le_i32_checked` y
+`read_le_i64_checked`; reciben tamaño, offset y una referencia de salida.
+
+Los decoders reciben `str` por valor (`from_hex(text)` y
+`from_hex_with_size(text, out_size)`; equivalente para Base64). `str` ya es un
+handle/puntero en el ABI nativo; pasar `&str` aquí añadiría una indirección que
+el wrapper FFI no espera. `out_size` sí es una referencia mutable `^i32` y se
+pasa como `&size`.
+
+Los decoders legacy descartan el tamaño de salida y no permiten liberar de
+forma segura el puntero. Usa las variantes `_with_size`: escriben el tamaño
+exacto en `^i32` y lo dejan en cero si falla la decodificación. Libera el
+resultado con `bytes_free(ptr, size)`. Las conversiones enteras reservan 4 u 8
+bytes; libera pasando el tamaño correspondiente.
+
+`from_hex` acepta dígitos hexadecimales ASCII separados por whitespace ASCII o
+guiones; rechaza otros caracteres y cantidades impares de dígitos.
+`from_base64` rechaza entradas inválidas. Ambos decoders devuelven null para
+entrada vacía o inválida: el API de puntero no representa buffers vacíos.
+Las variantes `*_checked` rechazan tamaño no positivo, índice negativo y
+`index >= size`; la lectura devuelve `-1` ante error y la escritura devuelve
+`0`/`-1` para éxito/error. El caller todavía debe garantizar que el puntero
+corresponde a una asignación legible/escribible de al menos `size` bytes.
+Las lecturas endian `*_checked` verifican que los 4 u 8 bytes completos estén
+dentro del tamaño declarado, devuelven `0`/`-1` y no alteran la salida si
+fallan. Las lecturas endian `_at` siguen sin longitud y no verifican límites;
+el caller debe garantizar que hay 4 u 8 bytes desde el offset solicitado.
+
+## `Buffer`
 
 ```by
-# Big endian (network byte order)
-b: bytes = bytes.to_be_i32(1024)
-val: i32 = bytes.from_be_i32(b)
-
-b = bytes.to_be_i64(123456789)
-val = bytes.from_be_i64(b)
-
-# Little endian
-b = bytes.to_le_i32(1024)
-val = bytes.from_le_i32(b)
+buffer = Buffer.new(32)
+buffer.write_be_i32(42)
+size: ^i32 = 0
+raw = buffer.to_bytes(&size)
+buffer.free()
+bytes_free(raw, size)
 ```
 
-## Fixed-size byte arrays
+`Buffer` ofrece `new`, `free`, `len`, `write_byte`, escrituras endian,
+`write_str`, `to_bytes(out_size: ^i32)` y `clear`. La liberación es manual; no
+hay garantía de Drop automática. El resultado de `to_bytes` es una copia
+independiente que el caller debe liberar con su tamaño.
 
-```by
-# Read specific types from bytes
-b: bytes = bytes.from_hex("0004A200000005")
-i1: i32 = bytes.from_be_i32_at(b, 0)  # 1186  (0x0004A2)
-i2: i32 = bytes.from_be_i32_at(b, 4)  # 5     (0x00000005)
-```
+## Cobertura y límites
 
-## Buffer for building binary data
-
-```by
-buf: bytes.buffer = bytes.buffer(64)
-buf.write_be_i32(1024)
-buf.write_be_i64(123456789)
-buf.write_str("hello")
-
-data: bytes = buf.to_bytes()
-println(data.len().to_str())  # total bytes
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `to_hex(data)` | `fn(data: &bytes) str` | Encode bytes to hex |
-| `from_hex(s)` | `fn(s: &str) bytes` | Decode hex string |
-| `to_base64(data)` | `fn(data: &bytes) str` | Encode to base64 |
-| `from_base64(s)` | `fn(s: &str) bytes` | Decode base64 |
-| `to_be_i32(val)` | `fn(val: i32) bytes` | i32 to 4 bytes (big endian) |
-| `to_le_i32(val)` | `fn(val: i32) bytes` | i32 to 4 bytes (little endian) |
-| `to_be_i64(val)` | `fn(val: i64) bytes` | i64 to 8 bytes (big endian) |
-| `to_le_i64(val)` | `fn(val: i64) bytes` | i64 to 8 bytes (little endian) |
-| `from_be_i32(bytes)` | `fn(bytes: &bytes) i32` | 4 bytes to i32 (big endian) |
-| `from_le_i32(bytes)` | `fn(bytes: &bytes) i32` | 4 bytes to i32 (little endian) |
-| `from_be_i64(bytes)` | `fn(bytes: &bytes) i64` | 8 bytes to i64 (big endian) |
-| `from_le_i64(bytes)` | `fn(bytes: &bytes) i64` | 8 bytes to i64 (little endian) |
-| `from_be_i32_at(bytes, offset)` | `fn(bytes: &bytes, offset: i32) i32` | Read i32 at offset |
-| `from_be_i64_at(bytes, offset)` | `fn(bytes: &bytes, offset: i32) i64` | Read i64 at offset |
-
-## buffer
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `buffer(capacity)` | `fn(capacity: i32) buffer` | Create buffer |
-| `.write_be_i32(val)` | `fn(val: i32)` | Write i32 (big endian) |
-| `.write_le_i32(val)` | `fn(val: i32)` | Write i32 (little endian) |
-| `.write_be_i64(val)` | `fn(val: i64)` | Write i64 (big endian) |
-| `.write_le_i64(val)` | `fn(val: i64)` | Write i64 (little endian) |
-| `.write_str(s)` | `fn(s: &str)` | Write string bytes |
-| `.write_byte(b)` | `fn(b: i8)` | Write single byte |
-| `.to_bytes()` | `fn() bytes` | Get all bytes |
-| `.len()` | `fn() i32` | Current length |
-| `.clear()` | `fn()` | Reset buffer |
-
-## Example
-
-```by
-use std.bytes
-
-# Encode a network packet
-buf: bytes.buffer = bytes.buffer(32)
-buf.write_be_i32(0xDEADBEEF)  # magic number
-buf.write_be_i32(42)          # message length
-buf.write_str("hello")        # message body
-
-packet: bytes = buf.to_bytes()
-println(bytes.to_hex(packet))
-
-# Decode
-magic: i32 = bytes.from_be_i32_at(packet, 0)
-length: i32 = bytes.from_be_i32_at(packet, 4)
-println("magic: " + magic.to_str())   # 3735928559
-```
+[`tests/std_bytes.by`](../../tests/std_bytes.by) cubre round-trips, accesos
+acotados e índices límite, conversiones endian, buffer, errores de decoding,
+entradas vacías y tamaños de asignación no positivos; pruebas Rust comprueban
+separadores, errores y que no se creen layouts de tamaño cero. `byte_at`/
+`set_byte`, las conversiones directas y las lecturas `_at` siguen siendo APIs
+crudas; usa las variantes `_checked` para acceso por índice y lecturas endian
+por offset cuando se conoce el tamaño. Los punteros aún requieren ownership y
+tamaño exactos; hace falta un tipo/handle que gestione ambos para considerar
+este módulo plenamente seguro.

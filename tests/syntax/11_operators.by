@@ -13,8 +13,25 @@ final class Vec2:
     fn op_eq(this, other: Vec2) bool:
         return this.x == other.x and this.y == other.y
 
-fn main():
+fn main() i32:
     a = Vec2{x: 1, y: 2}
     b = Vec2{x: 3, y: 4}
-    c = a + b
-    print(a == b)
+    sum = a + b
+    difference = b - a
+
+    if sum.x != 4 or sum.y != 6:
+        return 1
+    if difference.x != 2 or difference.y != 2:
+        return 2
+    if not (a == a) or a == b:
+        return 3
+
+    # Built-in precedence and left associativity.
+    if 2 + 3 * 4 != 14:
+        return 4
+    if 10 - 3 - 2 != 5:
+        return 5
+    if not (true or false and false):
+        return 6
+
+    return 0

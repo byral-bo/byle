@@ -1,0 +1,9 @@
+fn collect_borrows(...values: &str) [str]:
+    return values
+
+fn forward_borrow(value: &str) [str]:
+    return collect_borrows(value)
+
+fn main():
+    value = "temporary"
+    collected = forward_borrow(value)

@@ -1,0 +1,5 @@
+fn leak_arguments(...values: i32) [i32]:
+    return values
+
+fn main():
+    leaked = leak_arguments(1, 2, 3)

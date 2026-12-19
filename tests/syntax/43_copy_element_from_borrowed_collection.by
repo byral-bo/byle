@@ -1,0 +1,11 @@
+fn first_number(items: &[i32]) i32:
+    return items[0]
+
+fn dictionary_number(values: &{str: i32}) i32:
+    return values.get("answer")
+
+fn main():
+    values: [i32] = [42]
+    print(first_number(&values).to_str())
+    numbers: {str: i32} = {"answer": 42}
+    print(dictionary_number(&numbers).to_str())

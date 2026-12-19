@@ -1,0 +1,5 @@
+use tests.fixtures.visibility
+
+fn main():
+    vault = PublicBox(1)
+    vault.private_value()

@@ -15,6 +15,18 @@ impl Parser {
                 span: self.span_from(start),
             });
         }
+        // In a pattern, `none` denotes the empty Option variant rather than a
+        // scalar literal. Normalize it here so semantic checking and lowering
+        // use the same variant path as `some(value)`.
+        if self.at(TokenKind::None) {
+            self.advance();
+            return Ok(Pattern::EnumVariant {
+                enum_name: "Option".to_string(),
+                variant: "None".to_string(),
+                args: vec![],
+                span: self.span_from(start),
+            });
+        }
         // Check for ok(v) pattern (keyword)
         if self.at(TokenKind::OkKw) {
             let start = self.pos;

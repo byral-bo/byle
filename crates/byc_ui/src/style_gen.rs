@@ -196,11 +196,7 @@ fn to_css_value(prop: &str, val: &str) -> String {
 fn to_media_condition(cond: &str) -> String {
     // Convert "min_width: 640" → "@media (min-width: 640px)"
     let c = cond.replace('_', "-");
-    if c.contains(':') {
-        format!("@media ({})", c)
-    } else {
-        format!("@media ({})", c)
-    }
+    format!("@media ({})", c)
 }
 
 // Apply styles with media query support

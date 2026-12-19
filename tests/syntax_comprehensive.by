@@ -34,13 +34,17 @@ line 2
 # --- Character operations (critical for lexer) ---
 fn test_chars():
     s = "Hello"
+    count = 0
     for c in s:
+        count += 1
         is_digit = by_is_digit(c)
         is_alpha = by_is_alpha(c)
         is_alnum = by_is_alnum(c)
         is_space = by_is_whitespace(c)
         is_upper = by_is_upper(c)
         is_lower = by_is_lower(c)
+    if count != 5:
+        print("FAIL: string iteration length")
 
 # --- Pattern matching (parser usa match constantemente) ---
 enum TokenKind:
@@ -93,6 +97,16 @@ fn describe_number(n: i32) str:
         m if m < 10: "small"
         _: "large"
 
+fn test_match_guards():
+    if describe_number(-2) != "negative":
+        print("FAIL: negative match guard")
+    if describe_number(0) != "zero":
+        print("FAIL: literal match arm")
+    if describe_number(7) != "small":
+        print("FAIL: identifier binding in match guard")
+    if describe_number(12) != "large":
+        print("FAIL: match guard fallthrough")
+
 # --- Lists (parser las usa para todo) ---
 fn test_lists():
     items: ^[i32] = []     # mutable list
@@ -102,7 +116,7 @@ fn test_lists():
     first = items[0]
     items[0] = 99
     len = items.len()
-    popped = items.pop()
+    popped = items.pop().unwrap()
     contains = items.contains(99)
 
     # Iteracion
@@ -151,27 +165,21 @@ fn fib(n: i32) i32:
     return fib(n - 1) + fib(n - 2)
 
 fn parse_expr(tokens: &[TokenKind], pos: ^i32) Expr:
-    token = tokens[pos.get()]
     pos.set(pos.get() + 1)
-    match token:
+    match tokens[pos.get() - 1]:
         TokenKind.Number(v): Expr.IntLiteral(v)
-        TokenKind.Ident(n): Expr.Ident(n)
         _: Expr.IntLiteral(0)
 
-# --- Option T? (parser ops returning optional) ---
-fn peek_token(tokens: &[TokenKind], pos: i32) TokenKind?:
-    if pos < tokens.len():
-        return tokens[pos]
-    return none
+# --- Parser lookahead without returning a borrow ---
+fn has_token(tokens: &[TokenKind], pos: i32) bool:
+    return pos < tokens.len()
 
 fn expect_token(tokens: &[TokenKind], pos: ^i32, kind: TokenKind) bool:
     p = pos.get()
-    token = peek_token(&tokens, p)
-    match token:
-        t: if t == kind:
-            pos.set(pos.get() + 1)
-            return true
-        none: return false
+    if p < tokens.len() and tokens[p] == kind:
+        pos.set(pos.get() + 1)
+        return true
+    return false
 
 # --- Result T! (fallible operations) ---
 fn safe_divide(a: i32, b: i32) i32!:
@@ -206,14 +214,14 @@ final class Scope:
     parent: Scope?
     symbols: ^{str: Type}
 
-fn scope_lookup(scope: Scope, name: &str) Type?:
+fn scope_has(scope: Scope, name: &str) bool:
     if scope.symbols.has(name):
-        return scope.symbols.get(name)
+        return true
     match scope.parent:
-        p: return scope_lookup(p, name)
-        none: return none
+        some(p): return scope_has(p, name)
+        none: return false
 
-fn scope_declare(scope: ^Scope, name: str, type: Type):
+fn scope_declare(scope: ^Scope, ^name: str, ^type: Type):
     scope.symbols.set(name, type)
 
 # --- Genericos ---
@@ -286,7 +294,7 @@ final class CFGGraph:
     blocks: ^{BasicBlock}
     entry: ^BasicBlock?
 
-fn cfg_add_block(graph: ^CFGGraph, block: BasicBlock):
+fn cfg_add_block(graph: ^CFGGraph, ^block: BasicBlock):
     graph.blocks.push(block)
     if graph.entry == none:
         graph.entry = block
@@ -313,7 +321,7 @@ fn find_dominators(cfg: &CFGGraph) ^{i32}:
 # --- FFI a C (codegen necesita LLVM C API) ---
 @link "c"
 extern fn malloc(size: i64) ptr
-extern fn free(ptr)
+extern fn free(arg0: ptr)
 extern fn write(fd: i32, buf: ptr, count: i64) i64
 extern fn read(fd: i32, buf: ptr, count: i64) i64
 extern fn open(path: ptr, flags: i32, mode: i32) i32
@@ -328,27 +336,33 @@ extern fn by_ptr_write_i32(p: ptr, val: i32)
 extern fn by_ptr_read_ptr(p: ptr) ptr
 
 fn test_pointers():
-    addr: ptr = 0 as ptr
-    val = by_ptr_read_i32(addr)
+    addr = by_alloc(4)
+    if addr == null:
+        print("FAIL: pointer allocation")
+        return
     by_ptr_write_i32(addr, 42)
+    val = by_ptr_read_i32(addr)
+    if val != 42:
+        print("FAIL: pointer read/write")
+    by_free(addr)
 
 # --- Runtime functions (las que usa el compilador) ---
 @link "c"
 extern fn by_alloc(size: i64) ptr
-extern fn by_free(ptr)
-extern fn by_print(ptr, i32)
-extern fn by_println(ptr, i32)
-extern fn by_strlen(ptr) i32
-extern fn by_concat(ptr, i32, ptr, i32) ptr
-extern fn by_str_to_i64(ptr) i64
+extern fn by_free(arg0: ptr)
+extern fn by_print(arg0: ptr, arg1: i32)
+extern fn by_println(arg0: ptr, arg1: i32)
+extern fn by_strlen(arg0: ptr) i32
+extern fn by_concat(arg0: ptr, arg1: i32, arg2: ptr, arg3: i32) ptr
+extern fn by_str_to_i64(arg0: ptr) i64
 extern fn by_i64_to_str(val: i64) ptr
-extern fn by_char_at(ptr, i32) i8
-extern fn by_substr(ptr, i64, i64) ptr
-extern fn by_str_contains(ptr, ptr) i32
-extern fn by_str_to_upper(ptr) ptr
-extern fn by_str_to_lower(ptr) ptr
-extern fn by_str_trim(ptr) ptr
-extern fn by_str_replace(ptr, ptr, ptr) ptr
+extern fn by_char_at(arg0: ptr, arg1: i32) i8
+extern fn by_substr(arg0: ptr, arg1: i64, arg2: i64) ptr
+extern fn by_str_contains(arg0: ptr, arg1: ptr) i32
+extern fn by_str_to_upper(arg0: ptr) ptr
+extern fn by_str_to_lower(arg0: ptr) ptr
+extern fn by_str_trim(arg0: ptr) ptr
+extern fn by_str_replace(arg0: ptr, arg1: ptr, arg2: ptr) ptr
 extern fn by_is_digit(c: i8) i32
 extern fn by_is_alpha(c: i8) i32
 extern fn by_is_alnum(c: i8) i32
@@ -358,81 +372,81 @@ extern fn by_is_lower(c: i8) i32
 
 # List operations
 extern fn by_list_new() ptr
-extern fn by_list_free(ptr)
-extern fn by_list_push(ptr, i64)
-extern fn by_list_pop(ptr) i64
-extern fn by_list_get(ptr, i64) i64
-extern fn by_list_set(ptr, i64, i64)
-extern fn by_list_len(ptr) i64
-extern fn by_list_contains(ptr, i64) i32
-extern fn by_list_map(ptr, ptr) ptr
-extern fn by_list_filter(ptr, ptr) ptr
-extern fn by_list_fold(ptr, i64, ptr) i64
+extern fn by_list_free(arg0: ptr)
+extern fn by_list_push(arg0: ptr, arg1: i64)
+extern fn by_list_pop(arg0: ptr) i64
+extern fn by_list_get(arg0: ptr, arg1: i64) i64
+extern fn by_list_set(arg0: ptr, arg1: i64, arg2: i64)
+extern fn by_list_len(arg0: ptr) i64
+extern fn by_list_contains(arg0: ptr, arg1: i64) i32
+extern fn by_list_map(arg0: ptr, arg1: ptr) ptr
+extern fn by_list_filter(arg0: ptr, arg1: ptr) ptr
+extern fn by_list_fold(arg0: ptr, arg1: i64, arg2: ptr) i64
 
 # Dict operations
 extern fn by_dict_new() ptr
-extern fn by_dict_set(ptr, ptr, i64)
-extern fn by_dict_get(ptr, ptr) i64
-extern fn by_dict_has(ptr, ptr) i32
-extern fn by_dict_remove(ptr, ptr) i64
-extern fn by_dict_free(ptr)
-extern fn by_dict_len(ptr) i64
+extern fn by_dict_set(arg0: ptr, arg1: ptr, arg2: i64)
+extern fn by_dict_get(arg0: ptr, arg1: ptr) i64
+extern fn by_dict_has(arg0: ptr, arg1: ptr) i32
+extern fn by_dict_remove(arg0: ptr, arg1: ptr) i64
+extern fn by_dict_free(arg0: ptr)
+extern fn by_dict_len(arg0: ptr) i64
 
 # DateTime
 extern fn by_datetime_now() i64
-extern fn by_datetime_year(i64) i32
-extern fn by_datetime_month(i64) i32
-extern fn by_datetime_day(i64) i32
-extern fn by_datetime_hour(i64) i32
-extern fn by_datetime_minute(i64) i32
-extern fn by_datetime_second(i64) i32
-extern fn by_datetime_format(i64, ptr) ptr
-extern fn by_datetime_parse(ptr) i64
-extern fn by_datetime_from_ymdhms(i32, i32, i32, i32, i32, i32) i64
+extern fn by_datetime_year(arg0: i64) i32
+extern fn by_datetime_month(arg0: i64) i32
+extern fn by_datetime_day(arg0: i64) i32
+extern fn by_datetime_hour(arg0: i64) i32
+extern fn by_datetime_minute(arg0: i64) i32
+extern fn by_datetime_second(arg0: i64) i32
+extern fn by_datetime_format(arg0: i64, arg1: ptr) ptr
+extern fn by_datetime_parse(arg0: ptr) i64
+extern fn by_datetime_from_ymdhms(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: i32) i64
 
 # Set operations
 extern fn by_set_new() ptr
-extern fn by_set_add(ptr, i64)
-extern fn by_set_contains(ptr, i64) i32
-extern fn by_set_remove(ptr, i64) i32
-extern fn by_set_len(ptr) i64
-extern fn by_set_free(ptr)
+extern fn by_set_add(arg0: ptr, arg1: i64)
+extern fn by_set_contains(arg0: ptr, arg1: i64) i32
+extern fn by_set_remove(arg0: ptr, arg1: i64) i32
+extern fn by_set_len(arg0: ptr) i64
+extern fn by_set_free(arg0: ptr)
 
 # IO operations
-extern fn by_open(ptr, ptr) i32
-extern fn by_read_str(i32, i32) ptr
-extern fn by_write_str(i32, ptr) i32
-extern fn by_close(i32) i32
-extern fn by_sleep(i32)
+extern fn by_open(arg0: ptr, arg1: ptr) i32
+extern fn by_read_str(arg0: i32, arg1: i32) ptr
+extern fn by_write_str(arg0: i32, arg1: ptr) i32
+extern fn by_close(arg0: i32) i32
+extern fn by_sleep(arg0: i32)
 
 # Thread operations
-extern fn by_spawn_thread(ptr, i64) i64
-extern fn by_join_thread(i64) i64
+extern fn by_spawn_thread(arg0: ptr, arg1: i64) i64
+extern fn by_join_thread(arg0: i64) i64
 
 # File system
-extern fn by_fs_exists(ptr) i32
-extern fn by_fs_is_dir(ptr) i32
-extern fn by_fs_is_file(ptr) i32
-extern fn by_fs_read_to_string(ptr) ptr
-extern fn by_fs_write_string(ptr, ptr) i32
-extern fn by_fs_copy(ptr, ptr) i32
-extern fn by_fs_remove(ptr) i32
-extern fn by_fs_create_dir(ptr) i32
-extern fn by_fs_list_dir(ptr) i64
+extern fn by_fs_exists(arg0: ptr) i32
+extern fn by_fs_is_dir(arg0: ptr) i32
+extern fn by_fs_is_file(arg0: ptr) i32
+extern fn by_fs_read_to_string(arg0: ptr) ptr
+extern fn by_fs_write_string(arg0: ptr, arg1: ptr) i32
+extern fn by_fs_copy(arg0: ptr, arg1: ptr) i32
+extern fn by_fs_remove(arg0: ptr) i32
+extern fn by_fs_create_dir(arg0: ptr) i32
+extern fn by_fs_list_dir(arg0: ptr) i64
 
 # Decimal
-extern fn by_decimal_from_str(ptr) i64
-extern fn by_decimal_to_str(i64) ptr
-extern fn by_decimal_round(i64, i32) i64
-extern fn by_decimal_truncate(i64) i64
+extern fn by_decimal_from_str(arg0: ptr) i64
+extern fn by_decimal_to_str(arg0: i64) ptr
+extern fn by_decimal_round(arg0: i64, arg1: i32) i64
+extern fn by_decimal_truncate(arg0: i64) i64
 
 # UUID
 extern fn by_uuid_v4() ptr
-extern fn by_uuid_parse(ptr) ptr
+extern fn by_uuid_parse(arg0: ptr) ptr
 
 # Crypto
-extern fn by_sha256(ptr, i32, ptr) ptr
-extern fn by_random_bytes(ptr, i64) i32
+extern fn by_sha256(arg0: ptr, arg1: i32, arg2: ptr) ptr
+extern fn by_random_bytes(arg0: ptr, arg1: i64) i32
 
 # ═══════════════════════════════════════════════════════════════
 # NIVEL 5: Features adicionales del lenguaje
@@ -472,9 +486,9 @@ fn test_break_continue():
 
 # --- Defer ---
 fn test_defer():
-    f = by_open("/tmp/test", "w")
+    f = by_open("/tmp/test" as ptr, "w" as ptr)
     defer by_close(f)
-    by_write_str(f, "data")
+    by_write_str(f, "data" as ptr)
 
 # --- Guard ---
 fn test_guard(val: i32?) i32:
@@ -527,8 +541,8 @@ fn test_arrays():
     first = arr[0]
 
 # --- Async/Channel ---
-extern fn by_spawn_task(ptr, i64) i64
-extern fn by_await_task(i64) i64
+extern fn by_spawn_task(arg0: ptr, arg1: i64) i64
+extern fn by_await_task(arg0: i64) i64
 
 fn test_async():
     t = 0
@@ -540,15 +554,15 @@ fn test_math():
 
 # --- Bytes ---
 extern fn by_bytes_new(size: i32) ptr
-extern fn by_bytes_get(ptr, i32) i32
-extern fn by_bytes_set(ptr, i32, i32)
-extern fn by_bytes_to_hex(ptr, i32) ptr
+extern fn by_bytes_get(arg0: ptr, arg1: i32) i32
+extern fn by_bytes_set(arg0: ptr, arg1: i32, arg2: i32)
+extern fn by_bytes_to_hex(arg0: ptr, arg1: i32) ptr
 
 fn test_bytes():
     buf = by_bytes_new(16)
-    by_bytes_set(buf, 0, 0xFF)
-    b = by_bytes_get(buf, 0)
-    hex = by_bytes_to_hex(buf, 16)
+    by_bytes_set(buf as ptr, 0, 0xFF)
+    b = by_bytes_get(buf as ptr, 0)
+    hex = by_bytes_to_hex(buf as ptr, 16)
 
 # --- UUID ---
 fn test_uuid():
@@ -574,6 +588,7 @@ fn main():
     test_while()
     test_for_else()
     test_break_continue()
+    test_match_guards()
     test_optional()
     test_null_coalescing()
     test_tuples()

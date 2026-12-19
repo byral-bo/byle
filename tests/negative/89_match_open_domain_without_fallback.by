@@ -1,0 +1,4 @@
+fn describe(value: i32) str:
+    match value:
+        0: "zero"
+        1: "one"

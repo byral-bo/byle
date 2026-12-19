@@ -1,161 +1,71 @@
-# Borrow Analysis
+# Análisis de ownership y préstamos
 
-> Analysis de ownership: verifica use-after-move, one-mut-XOR-many-immut, e inserta `by_free`.
-> Crate: `byc_mir/src/borrow_analysis.rs` (900 lines).
+El análisis se implementa en
+[`crates/byc_mir/src/borrow_analysis/mod.rs`](../../crates/byc_mir/src/borrow_analysis/mod.rs)
+y opera sobre MIR después del lowering y la optimización, antes de generar
+código. Comprueba usos después de movimiento, mantiene estado de préstamos y
+añade liberaciones nativas cuando el ownership local sigue vivo al retornar de
+una función. Un `Alloca` solo reserva un slot: la propiedad comienza cuando una
+instrucción lo inicializa (incluidas las escrituras a campos de un `Result`).
+Por eso los slots sin inicializar no reciben destructores.
 
-## Responsabilidad
+## Clasificación MIR
 
-El borrow analysis opera about MIR para:
+`is_move_type` determina qué locales participan en el seguimiento de moves.
+Actualmente incluye `str`, listas, diccionarios, sets, queues, stacks, deques,
+linked lists, `box<T>` y canales. Los escalares y punteros son Copy. Arrays,
+structs y `bytes` no se clasifican como Move en esta implementación; `bytes`
+usa gestión manual mediante su API específica. Esta clasificación describe el
+comportamiento del análisis actual, no una garantía general de seguridad de
+memoria.
 
-1. **Insertar `by_free`** for valueis Move (str, list, dict, array) al final de cada scope
-2. **Detectar use-after-move**: `y = x; println(x)` → error
-3. **Validar aliasing**: `r1 = ^&x; r2 = &x` → error (one mut XOR many immut)
-4. **Rastrear borrows**: mantener consistencia between referencias
+## Flujo
 
-## Classification de types
+1. El análisis obtiene los tipos/nombres de locales, parámetros y alias creados
+   por `Load`; propaga qué valores siguen vivos entre bloques y usa la
+   intersección en bloques de unión.
+2. Procesa instrucciones para detectar lecturas o moves de valores ya
+   consumidos. Las llamadas conocen los modos de parámetros de funciones Byle;
+   las funciones runtime/extern se tratan como préstamos y también se comprueba
+   que sus argumentos sigan vivos, excepto en operaciones ABI con transferencia
+   explícita de ownership.
+3. Al retornar, inserta `by_free` o el destructor correspondiente para valores
+   vivos elegibles. Omite parámetros prestados, alias de carga, literales
+   estáticos, valores prestados desde colecciones y valores reconocidos como
+   transferidos al retorno. Los parámetros `^name` sí son propiedad del callee
+   y se destruyen si no escapan ni se transfieren de nuevo.
+4. `DropIfOwned` es un marcador MIR interno para el final de un brazo
+   `Result.Err`. Si el payload todavía pertenece al brazo, el análisis lo
+   reemplaza por su liberación; si fue movido o transferido al retorno, no lo
+   libera. SSA y LLVM rechazan explícitamente cualquier marcador que no haya
+   sido resuelto.
 
-```rust
- fn is_move_type(t: &MirType) -> bool {
- match t {
- MirType::Str => true,
- MirType::List(_) => true,
- MirType::Dict(_, _) => true,
- // Array y Struct NO are heap-allocated — are value typis en stack.
- // Struct fields (str, list) se trackean independientemente.
- MirType::Struct(_, _) => false,
- _ => false,
- }
-}
+Los tipos de structs se representan por valor en MIR y no tienen todavía un
+protocolo general de destrucción recursiva de campos. El `Result` especializado
+sí limpia el payload activo al descartarse: el runtime nativo selecciona el
+destructor según el discriminante, y WASM soporta actualmente `str` y listas.
+La matriz de payloads y las combinaciones de ownership anidado aún requieren
+cobertura; ver [`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md).
+El análisis de préstamos y escapes tampoco constituye una prueba formal de
+memory safety.
+
+## Evidencia
+
+- Tests unitarios MIR de cleanup de clones descartados, cleanup de payload
+  `Result.Err` consumido y no liberar prematuramente un payload propagado:
+  `crates/byc_mir/src/borrow_analysis/mod.rs`.
+- E2E de `Result` y propagación en `tests/syntax/22_result_propagation.by`;
+  la suite nativa se ejecuta mediante `scripts/test-by.sh`.
+- `tests/negative/18_branch_dependent_use_after_move.by` verifica que un runtime
+  read tras un move condicional es rechazado; `tests/syntax_comprehensive.by`
+  prueba bindings de identificador en guardas de `match` para varias rutas.
+
+## Secuencia del pipeline
+
+```text
+AST tipado → MIR lowering → optimizaciones MIR → BorrowAnalysis
+           → generación nativa / conversión SSA según el backend
 ```
 
-- **Copy**: i8-u64, f32-f64, bool, char, void, ptr — se copian, no se rastrean
-- **Move**: str, {T}, {K:V}, [T, N], structs — ownership tracking
-
-## Algoritmo
-
-### 1. Compute alive_in (dataflow)
-
-Computation forward dataflow: determina que valueis Move are "vivos" en cada punto
-del program. Usa intersection en join points.
-
-```rust
-fn compute_alive_in(&self, func, move_locals, local_types, param_locals, func_map) -> Vec<BTreeSet<usize>> {
- // Initial: params are alive at entry
- // Propagation: forward dataflow with intersection at joins
- // Result: alive_in[block_idx] = set of alive locals entering each block
-}
-```
-
-### 2. Process instructions (error checking)
-
-Cada instruccion MIR se procesa for verify uso correcto de ownership:
-
-```rust
-fn process_inst(&mut self, inst: &MirInst, alive, ...) {
- match inst {
- MirInst::Store { dest, value } => {
- // MOVE: source is consumed
- if let MirValue::Local(src) = value {
- self.check_alive(src, alive, "move");
- alive.remove(src);
- // Also remove original if src was a Load alias
- if let Some(&orig) = load_map.get(src) {
- alive.remove(&orig);
- }
- }
- }
- MirInst::Call { name, args, .. } => {
- // Check param modis from func_map
- let modis = func_map.get(name);
- for (i, arg) in args.iter().enumerate() {
- match mode {
- Borrow → // Immutable borrow: check mutex
- MutableBorrow → // Mutable borrow: check mutex
- Move → // Move: check alive, then remove
- }
- }
- }
- MirInst::Load { dest, src } => {
- // Read access - check alive
- self.check_alive(src, alive, "read");
- alive.insert(dest);
- }
- }
-}
-```
-
-### 3. Insert by_free
-
-Al finalizar analysis, se insertan llamadas a `by_free` for valueis Move
-que salen de scope:
-
-```rust
-for local in &locals_to_free {
- match local_types.get(local) {
- Some(List(_)) => "by_list_free",
- Some(Dict(_, _)) => "by_dict_free",
- _ => "by_free",
- };
- block.insts.push(Call { name: free_name, args: [local] });
-}
-```
-
-## Mecanismo de deteccion
-
-### Use-after-move
-
-El analysis manhas un conjunto `alive` de localis Move que aun conhave valuees
-validos. Cuando un value se mueve (Store, Call with Move param), se elimina del conjunto.
-Cualquier Load posterior from ese local disfor un error.
-
-```by
-s = "hola" # s is alive
-t = s # Store: s se mueve → s eliminado de alive
-println(s) # Load: s no is en alive → ERROR
-```
-
-### Aliasing (one mut XOR many immut)
-
-```rust
-#[derive(Clone, Copy, PartialEq)]
-enum BorrowState {
- NotBorrowed,
- ImmBorrowed(u32), // count of active immutable borrows
- MutBorrowed,
-}
-```
-
-```by
-read(&x) # ImmBorrowed(1)
-read(&x) # ImmBorrowed(2)
-append(^&x) # ImmBorrowed → MutBorrowed → ERROR
-
-append(^&x) # MutBorrowed
-read(&x) # MutBorrowed → ImmBorrowed → ERROR
-```
-
-## Load Map
-
-Para rastrear alias, se construye un `load_map`: mapea destinos de Load a sus sources.
-
-```rust
-let mut load_map: HashMap<usize, usize> = HashMap::new();
-for block in &func.basic_blocks {
- for inst in &block.insts {
- if let MirInst::Load { dest, src } = inst {
- if local_types.get(dest).map_or(false, |t| is_move_type(t)) {
- load_map.insert(*dest, *src);
- }
- }
- }
-}
-```
-
-Cuando un temp que fue cargado from una variable se mueve, tambien se marca 
-variable original as movida.
-
-## See also
-
-- `mir.md` — MIR about que opera borrow analysis
-- `ssa.md` — Transformation SSA posterior
-- `03-language/memory/` — Reglas de ownership del language
+El pipeline está en
+[`crates/byc_driver/src/pipeline/mod.rs`](../../crates/byc_driver/src/pipeline/mod.rs).

@@ -1,92 +1,43 @@
-# math — Mathematical functions
+# `std.math`
 
-> Common mathematical operations.
-> Import: `use std.math`
-
-## Comparison
-
-```by
-use std.math
-
-x: i32 = math.max(10, 20)       # 20
-x = math.min(10, 20)            # 10
-x = math.clamp(15, 0, 10)       # 10
-```
-
-## Arithmetic
+`Math` is a final class with static wrappers for integer powers, integer
+percentage arithmetic and fixed-point decimal helpers. This module is smaller
+than a general-purpose floating-point math library; functions such as `sqrt`,
+trigonometry, `lerp`, `min`, `max` and constants are not exposed by the current
+wrapper.
 
 ```by
-x: i64 = math.pow(2, 10)        # 1024
-x: i32 = math.abs(-5)           # 5
+use std.math.{Math}
+
+fn main() i32:
+    if Math.pow(2, 10) != 1024:
+        return 1
+    if Math.add_pct(200, 10) != 220:
+        return 2
+    if Math.sub_pct(200, 10) != 180:
+        return 3
+    if Math.mul_pct(200, 10) != 20:
+        return 4
+    return 0
 ```
 
-## Floating point
+## Current API
 
-```by
-x: f64 = math.sqrt(144.0)       # 12.0
-n: i64 = math.floor(3.7)        # 3
-n = math.ceil(3.2)              # 4
-n = math.round(3.5)             # 4
-n = math.trunc(3.7)             # 3
-```
+| Method | Signature | Behavior |
+|---|---|---|
+| `Math.pow` | `(base: i64, exp: i64) -> i64` | Integer exponentiation; negative exponents return `0`; overflow wraps. |
+| `Math.add_pct` | `(value: i64, percent: i64) -> i64` | `value + value * percent / 100`. |
+| `Math.sub_pct` | `(value: i64, percent: i64) -> i64` | `value - value * percent / 100`. |
+| `Math.mul_pct` | `(value: i64, percent: i64) -> i64` | `value * percent / 100`. |
+| `Math.decimal_from_str` | `(value: &str) -> i64` | Parse fixed-point decimal with scale 100. |
+| `Math.decimal_to_str` | `(value: i64) -> str` | Format a scale-100 integer as decimal text. |
+| `Math.decimal_round` | `(value: i64, places: i32) -> i64` | Round the represented decimal to the requested places. |
+| `Math.decimal_truncate` | `(value: i64) -> i64` | Truncate the represented decimal to an integer. |
 
-## Interpolation
+The decimal representation is `integer / 100`; for example, `12.34` is stored
+as `1234`. Parsing errors currently collapse to zero, and the implementation
+does not report overflow or malformed input through a `Result`.
 
-```by
-t: f64 = math.lerp(0.0, 10.0, 0.5)   # 5.0
-```
-
-## Constants
-
-```by
-pi: f64 = math.pi    # 3.141592653589793
-e: f64 = math.e      # 2.718281828459045
-```
-
-## Trigonometric
-
-```by
-x: f64 = math.sin(math.pi / 2)    # 1.0
-x = math.cos(0.0)                 # 1.0
-x = math.tan(0.0)                 # 0.0
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `max(a, b)` | `fn(a: T, b: T) T` | Larger of two values |
-| `min(a, b)` | `fn(a: T, b: T) T` | Smaller of two values |
-| `abs(x)` | `fn(x: T) T` | Absolute value |
-| `pow(base, exp)` | `fn(base: i64, exp: i64) i64` | Exponentiation |
-| `clamp(val, min, max)` | `fn(val: T, min: T, max: T) T` | Constrain to range |
-| `lerp(a, b, t)` | `fn(a: f64, b: f64, t: f64) f64` | Linear interpolation |
-| `sqrt(x)` | `fn(x: f64) f64` | Square root |
-| `floor(x)` | `fn(x: f64) i64` | Round down |
-| `ceil(x)` | `fn(x: f64) i64` | Round up |
-| `round(x)` | `fn(x: f64) i64` | Round (0.5 up) |
-| `trunc(x)` | `fn(x: f64) i64` | Truncate decimal part |
-| `sin(x)` | `fn(x: f64) f64` | Sine (radians) |
-| `cos(x)` | `fn(x: f64) f64` | Cosine (radians) |
-| `tan(x)` | `fn(x: f64) f64` | Tangent (radians) |
-
-## Example
-
-```by
-use std.math
-
-fn solve_quadratic(a: f64, b: f64, c: f64) (f64, f64)!:
-    disc: f64 = b * b - 4 * a * c
-    if disc < 0:
-        return error("no real roots")
-    sqrt_disc: f64 = math.sqrt(disc)
-    x1: f64 = (-b + sqrt_disc) / (2 * a)
-    x2: f64 = (-b - sqrt_disc) / (2 * a)
-    ok((x1, x2))
-
-match solve_quadratic(1.0, -3.0, 2.0):
-    ok((x1, x2)):
-        println("x1: " + x1.to_str() + ", x2: " + x2.to_str())
-    error(e):
-        println(e)
-```
+Behavioral coverage: [`tests/std_math.by`](../../tests/std_math.by). The suite
+covers representative calculations and decimal conversion, not overflow or
+malformed decimal inputs.

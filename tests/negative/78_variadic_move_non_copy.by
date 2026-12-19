@@ -1,0 +1,5 @@
+fn consume(^...values: str):
+    print(values.len())
+
+fn main():
+    consume("owned")

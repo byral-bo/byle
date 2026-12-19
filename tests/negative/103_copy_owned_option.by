@@ -1,0 +1,12 @@
+struct OwnedItem:
+    name: str
+
+fn consume(value: OwnedItem?) i32:
+    return 0
+
+fn main() i32:
+    original = some(OwnedItem { name: "owned".clone() })
+    consume(original)
+    typed_copy: OwnedItem? = original
+    copied = original
+    return 0

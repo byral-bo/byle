@@ -1,4 +1,11 @@
-# Roadmap
+# Roadmap histórico de visión del producto
+
+> **No es una declaración del estado implementado.** Este documento mezcla
+> aspiraciones de plataforma, snapshots de desarrollo y cifras que no están
+> verificadas contra el workspace actual. No usar sus checks, porcentajes ni
+> tablas de “completo/pendiente” para evaluar un release. La evidencia actual
+> por feature está en [`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md)
+> y el estado de lanzamiento en [`docs/11-project/release.md`](../11-project/release.md).
 
 ## Platform Architecture
 
@@ -22,11 +29,12 @@ Byle Runtime (memory, strings, collections)
 Byle Language (compiler)
 ```
 
-The **compiler and runtime are complete** (Phasis 1-17). 
-The **upper layers (Windowing → Applications) are aspirational — without fecha estimada**. 
-El foco current are **packagis backend** (HTTP, SQLite, Postgres, websocket).
+El diagrama siguiente expresa la visión original por capas, no una garantía de
+que cada capa esté completa. El compilador/runtime deben evaluarse mediante
+las pruebas de conformidad; los sistemas UI y de plataforma tienen estados y
+alcances propios. El foco anunciado aquí también puede haber cambiado.
 
-### Current crate structure
+### Crate structure (inventario histórico; no equivale a completitud)
 
 ```
 byc_core/ ✅ foundation
@@ -285,7 +293,7 @@ See `docs/05-packages/registry.md` for full documentation.
 
 ## Typis faltbefore — Plan de implementation
 
-> La specification completa de cada type is en [`docs/03-language-reference/types.md`](docs/03-language-reference/types.md) section "Platform typis (futuro)".
+> La referencia actual de tipos está en [`docs/03-language/types/README.md`](../03-language/types/README.md); las propuestas de plataforma de esta sección son históricas.
 > Todos nombris de type van en **minuscula**: `datetime`, `bytes`, `decimal`, `uuid`, `url`, `regex`, `duration`.
 
 ### Typis currentis de Byle
@@ -343,21 +351,35 @@ See `docs/05-packages/registry.md` for full documentation.
 | **Queue** | ❌ No there is type dedicado | `{T}` with `push()`/`pop_first()` cubre FIFO. |
 | **set** | ✅ Si, type dedicado | Requiere hash set (without duplicados, O(1) lookup). |
 
-## ⚠️ Option<T> y Result<T,E> — What does it mean?
+## ⚠️ Option<T> y Result<T,E> — estado del lenguaje
 
-`Option<T>` (`T?`) y `Result<T, str>` (`T!`) existen as **enums genericos** del compiler:
+Esta sección conserva notas de diseño históricas; no es la referencia
+normativa. Para el estado actual consultar
+[`docs/04-standard-library/result.md`](../04-standard-library/result.md).
 
-```byle
-x = maybe_value? # T? = Option<T>
-y = fallible_operation! # T! = Result<T, str>
+En el compilador actual, `T?` y `T!` son formas de tipo intrínsecas; no son
+enums genéricos declarados por el usuario. `T?` representa ausencia opcional y
+`T!` representa éxito o error, cuyo payload de error es actualmente `str`.
+Esta nota es histórica y no normativa; la referencia vigente está en
+[`docs/04-standard-library/result.md`](../04-standard-library/result.md).
 
-if x is Some(val): # pattern matching en Option
- print(val)
+```by
+maybe: i32? = some(42)
+fallible: i32! = ok(42)
+
+match maybe:
+    some(value): print(value.to_str())
+    none: print("sin valor")
 ```
 
-Estan implementeds with `Option.Some(value)` / `Option.None` y `Result.Ok(value)` / `Result.Error(msg)`. La syntax `T?` y `T!` is azucar del compiler.
+La sintaxis actual usa `some(value)` / `none` y `ok(value)` / `error(message)`.
+La propagación `expr!` solo opera con valores fallibles; no es el operador de
+unwrap de un opcional.
 
-**Limitations:** No have methods ricos as `map()`, `and_then()`, `unwrap_or()` (tipicos de Rust). Solo pattern matching basico y operador `??` (default).
+**Estado actual:** Option expone por lowering nativo `is_some()`, `is_none()`,
+`unwrap()` y `unwrap_or(default)`. `unwrap()` aborta ante `none`. Métodos
+funcionales como `map`/`and_then` y métodos convenientes de Result (`is_ok`,
+`unwrap_error`, etc.) no están implementados. `std.result` no provee wrappers.
 
 ### Plan de fases
 
@@ -699,9 +721,13 @@ Cada type package → integration nativa requiere:
 
 | Category | Completed | En progreso | Pending |
 |-----------|:----------:|:-----------:|:---------:|
-| Primitivos | 10/17 | 4 (u8-u64) | 3 (byte, void, never) |
-| Compuestos | 9/15 | 1 (tuple) | 5 (set, Queue, Stack, Deque, LinkedList) |
-| Ownership | 3/7 | 0 | 4 (box, rc, arc, weak) |
-| Concurrency | 3/13 | 2 (channel, iterator) | 8 (future, select, mutex, RwLock, Atomic*2, Barrier, Condvar) |
-| Especializados nativos | 0/15 | 10 (migrar de packages) | 5 (file, socket, path, json, big_int) |
-| **Total** | **~25** | **~17** | **~25** |
+| Estado de este snapshot | Valor |
+|---|---|
+| Porcentajes de features | Retirados: no hay matriz reproducible asociada. |
+| Conteos de implementadas/pendientes | Retirados: varias entradas contradicen el código actual. |
+| Cómo evaluar una capacidad | Revisar implementación y tests específicos en `tests/SYNTAX_CHECKLIST.md`. |
+
+La tabla numérica anterior describía un snapshot obsoleto y mezclaba tipos
+ausentes del lenguaje con contenedores que sí existen. No es una lista de
+faltantes actual. `never`, por ejemplo, no forma parte del inventario de tipos
+soportados en la referencia vigente.

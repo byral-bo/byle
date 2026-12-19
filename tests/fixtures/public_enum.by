@@ -1,0 +1,3 @@
+enum PublicStatus:
+    Ready
+    Failed(i32)

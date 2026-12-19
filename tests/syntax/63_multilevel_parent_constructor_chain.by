@@ -1,0 +1,26 @@
+class Root:
+    root_value: i32
+
+    Root(root_value: i32):
+        this.root_value = root_value
+
+class Middle :: Root:
+    middle_value: i32
+
+    Middle(root_value: i32, middle_value: i32):
+        super(root_value)
+        this.middle_value = middle_value
+
+class Leaf :: Middle:
+    leaf_value: i32
+
+    Leaf(root_value: i32, middle_value: i32, leaf_value: i32):
+        super(root_value, middle_value)
+        this.leaf_value = leaf_value
+
+fn main():
+    leaf = Leaf(11, 22, 33)
+    if leaf.root_value == 11 and leaf.middle_value == 22 and leaf.leaf_value == 33:
+        print("PASS: constructor chain initializes every inheritance level")
+    else:
+        print("FAIL: a parent constructor was skipped")

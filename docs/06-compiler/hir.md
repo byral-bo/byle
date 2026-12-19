@@ -16,8 +16,8 @@ Operacionis as `for-in-range` se convierten a `while`, operadoris compuestos
 | `for i in 0..10:` | `i = 0; while i < 10: ... i += 1` |
 | `x += expr` | `x = x + expr` |
 | `x ?? default` | `if x is Some(v): v else: default` |
-| `T?` optional | `Option<T>` struct |
-| `T!` fallible | `Result<T, str>` struct |
+| `T?` optional | internal Option representation |
+| `T!` fallible | internal Result representation; error typing/ABI remains incompletely specified |
 | Tuple destructuring | Variable assignments |
 | String interpolation | String concatenation |
 

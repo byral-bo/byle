@@ -125,7 +125,7 @@ final class UploadResult:
     )
 
     <file_picker accept="image/*" on_select=@handle_file />
-    @if preview != None:
+    @if preview != none:
         <image src=@preview width=300 />
 </view>
 ```

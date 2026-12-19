@@ -1,0 +1,7 @@
+fn identity(value: &str) &str:
+    return value
+
+fn main():
+    text := "safe while this scope is alive"
+    dangling = identity(text)
+    println(&dangling)

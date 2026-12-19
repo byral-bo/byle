@@ -47,9 +47,10 @@ Module
 }
 ```
 
-> **Note:** `{T}` (list) y `{K:V}` (dict) NO are `AstType` variants propios.
-> Se representsn as `Generic { name: "list" }` / `Generic { name: "dict" }` en AST.
-> Los structs literalis tamlittle have variant propia — se resuelven as typis usuario.
+> **Nota:** `[T]` produce `AstType::List`; `{T}` y `list<T>` se normalizan
+> también a `List` por compatibilidad. `{K: V}` produce `AstType::Dict`.
+> Los tipos de array fijo usan `AstType::Array`; los literales de struct se
+> representan en la variante de expresión correspondiente.
 
 ## Span
 

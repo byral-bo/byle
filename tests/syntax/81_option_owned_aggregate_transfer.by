@@ -1,0 +1,53 @@
+struct OwnedItem:
+    name: str
+    score: i32
+
+fn make_returned_item() OwnedItem?:
+    item = OwnedItem { name: "return".clone(), score: 9 }
+    return item
+
+fn main() i32:
+    unwrapped = some(OwnedItem { name: "unwrap".clone(), score: 1 }).unwrap()
+    if unwrapped.name != "unwrap" or unwrapped.score != 1:
+        return 1
+
+    unwrapped_or = some(OwnedItem { name: "unwrap_or".clone(), score: 2 }).unwrap_or(OwnedItem { name: "unused".clone(), score: 0 })
+    if unwrapped_or.name != "unwrap_or" or unwrapped_or.score != 2:
+        return 2
+
+    direct_item = OwnedItem { name: "assignment".clone(), score: 10 }
+    assigned: OwnedItem? = direct_item
+    assigned_value = assigned.unwrap()
+    if assigned_value.name != "assignment" or assigned_value.score != 10:
+        return 9
+
+    returned = make_returned_item().unwrap()
+    if returned.name != "return" or returned.score != 9:
+        return 10
+
+    absent: OwnedItem? = none
+    defaulted = absent.unwrap_or(OwnedItem { name: "default".clone(), score: 3 })
+    if defaulted.name != "default" or defaulted.score != 3:
+        return 3
+
+    coalesced = some(OwnedItem { name: "coalesce".clone(), score: 4 }) ?? OwnedItem { name: "unused".clone(), score: 0 }
+    if coalesced.name != "coalesce" or coalesced.score != 4:
+        return 4
+
+    fallback = absent ?? OwnedItem { name: "fallback".clone(), score: 5 }
+    if fallback.name != "fallback" or fallback.score != 5:
+        return 5
+
+    matched = 0
+    match some(OwnedItem { name: "match".clone(), score: 6 }):
+        some(item):
+            if item.name != "match" or item.score != 6:
+                return 6
+            matched = 1
+        none:
+            return 7
+    if matched != 1:
+        return 8
+
+    discarded = some(OwnedItem { name: "drop".clone(), score: 11 })
+    return 0

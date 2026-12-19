@@ -1,0 +1,33 @@
+contract Describable:
+    fn describe() str
+
+class BaseDescription:
+    fn describe() str:
+        return "base-description"
+
+class DerivedDescription :: BaseDescription, Describable:
+    fn marker() i32:
+        return 0
+
+class ContractRoot :: Describable:
+    fn describe() str:
+        return "contract-root"
+
+class ContractChild :: ContractRoot:
+    fn describe() str:
+        return "contract-child"
+
+fn describe(value: Describable) str:
+    return value.describe()
+
+fn main() i32:
+    value = DerivedDescription()
+    if describe(value) != "base-description":
+        return 1
+    root = ContractRoot()
+    if describe(root) != "contract-root":
+        return 2
+    child = ContractChild()
+    if describe(child) != "contract-child":
+        return 3
+    return 0

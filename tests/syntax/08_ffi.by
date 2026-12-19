@@ -2,7 +2,7 @@
 
 @link "c"
 extern fn malloc(size: i64) ptr
-extern fn free(ptr)
+extern fn free(arg0: ptr)
 extern fn strlen(s: ptr) i64
 
 fn test_ffi():
@@ -10,10 +10,10 @@ fn test_ffi():
     free(buf)
 
 @link "c"
-extern fn by_print(ptr, i32)
-extern fn by_strlen(ptr) i32
+extern fn by_print(arg0: ptr, arg1: i32)
+extern fn by_strlen(arg0: ptr) i32
 extern fn by_alloc(size: i64) ptr
-extern fn by_free(ptr)
+extern fn by_free(arg0: ptr)
 
 fn main():
     test_ffi()

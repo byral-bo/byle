@@ -1,64 +1,48 @@
-# FAQ
+# Preguntas frecuentes
 
-> Questions frecuentis about Byle.
+## ¿Byle es de alto o bajo nivel?
 
-## Generales
+Byle es un lenguaje compilado con acceso a punteros raw y FFI, además de una
+sintaxis de alto nivel. El compilador genera ejecutables nativos mediante
+LLVM. Que permita operaciones de bajo nivel no significa que todas las
+garantías de memoria o todas las plataformas estén completamente verificadas.
 
-### Is Byle a high or low level language?
+## ¿Byle ofrece las mismas garantías de seguridad que Rust?
 
-**Bajo nivel.** Compila a nativo via LLVM, has control de memory manual
-(ownership, borrow checker), pointers raw, FFI directo with C. Pero with syntax
-simple y legible as Python.
+No. Byle tiene análisis de Move y préstamos para casos seleccionados, pero aún
+no implementa ni verifica un modelo completo de ownership, lifetimes y
+destrucción recursiva. Hay límites conocidos en `bytes`, structs/arrays con
+campos owning, combinaciones de payloads `Result` y FFI. Consulta
+[ownership](../03-language/types/ownership.md) y la
+[matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md).
 
-### �Does Byle compete with Rust?
+## ¿Byle tiene recolector de basura?
 
-Si, en sentido de be un language de sistemas seguro y rapido. Pero Byle
-prioriza simplicidad sintactica about exhaustividad del type system.
-Menos features, less complejidad.
+No tiene un garbage collector. El runtime expone allocación/liberación y el
+análisis MIR inserta algunos destructores para valores Move vivos al retornar
+de funciones y para payloads `Result` cubiertos por `match`. No garantiza
+liberación automática universal ni finalización LIFO de todos los recursos;
+los punteros raw y `bytes` requieren especial cuidado.
 
-### �Does Byle have a garbage collector?
+## ¿Por qué no hay `let`, `var` o `mut`?
 
-**No.** La memory se gestiona using ownership (move by defecto) y 
-borrow checker inserta `by_free` automaticamente.
+Las variables son inmutables por defecto y se declaran con `name = value`.
+`^T` marca un binding mutable:
 
-## Syntax
+```by
+count: ^i32 = 0
+count += 1
+```
 
-### �Why snake_case and not camelCase?
+## ¿Por qué se usa `^` para mutabilidad y `&` para préstamos?
 
-snake_case is more legible for code with nombris largos y is consistente
-with philosophy de "without ruido sintactico".
+Es una decisión sintáctica del lenguaje. Los símbolos tienen usos
+contextuales: `^` también aparece como operador XOR; `&T` y `^&T` describen
+formas de préstamo. Su presencia en la sintaxis no implica enforcement
+completo de aliasing o lifetimes.
 
-### �Why is there no `let`/`var`/`mut`?
+## ¿Dónde está el runtime?
 
-Para reducir ruido. La declaration is `name = value`. La mutabilidad se
-marca with `^`: `x: ^i32 = 0`.
-
-### �Why `^` for mutable and `&` for borrow?
-
-`^` is un sigilo minimalist que no compite with operadoris existentes.
-`&` for borrow is familiar for programadoris Rust.
-
-## Rendimiento
-
-| Benchmark | Byle vs C | Gap | Causa principal |
-|-----------|:---------:|:---:|-----------------|
-| Fib | 1.6× | Register alloc | Optimizar `^i32` en codegen |
-| Concat | 1.1× | FFI call overhead | strBuilder inline hints |
-| Primis | 2.7× | List push overhead | `reserve()` + batch push |
-| Matmul | 7.8× | List get/set calls | Arrays nativos pass-by-ref |
-
-## Paquetes
-
-### �Why are DateTime, Regex, UUID native and not packages?
-
-Porque are typis base que cualquier application necesita. Solo HTTP, SQLite y
-PostgreSQL are packagis porque are protocolos/basis de data especificos.
-
-### �Where are the runtime files?
-
-En `crates/byc_runtime/src/`. 3350 lines de Rust, 88 functions `extern "C"`.
-
-## See also
-
-- `pthreadsophy.md` — Philosophy del language
-- `architecture.md` — Arquitectura del ecosistema
+El runtime nativo vive en `crates/byc_runtime/src/`; el subconjunto WASM está
+en `crates/byc_runtime_wasm/`. La lista de módulos y su cobertura se mantiene
+en [la documentación de la biblioteca estándar](../04-standard-library/README.md).

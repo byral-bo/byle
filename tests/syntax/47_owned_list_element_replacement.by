@@ -1,0 +1,6 @@
+fn main() i32:
+    values: ^[str] = ["old".clone()]
+    values[0] = "new".clone()
+    values.set(0, "final".clone())
+    print(values[0].clone())
+    return 0

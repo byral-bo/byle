@@ -1,6 +1,6 @@
 // byc_core::diagnostic — Error and warning reporting system
 //
-// Reference: docs/14-error-catalog.md, docs/05-error-system.md
+// Reference: docs/03-language/error-handling/diagnostics.md
 
 use crate::source_map::SourceMap;
 use crate::span::Span;
@@ -36,6 +36,8 @@ pub enum ErrorCode {
     E0018,
     E0019,
     E0020,
+    E0021,
+    E0022,
     W0001,
     W0002,
     W0003,
@@ -65,6 +67,8 @@ impl ErrorCode {
             ErrorCode::E0018 => "E0018",
             ErrorCode::E0019 => "E0019",
             ErrorCode::E0020 => "E0020",
+            ErrorCode::E0021 => "E0021",
+            ErrorCode::E0022 => "E0022",
             ErrorCode::W0001 => "W0001",
             ErrorCode::W0002 => "W0002",
             ErrorCode::W0003 => "W0003",
@@ -94,6 +98,8 @@ impl ErrorCode {
             ErrorCode::E0018 => "Fallible function not handled",
             ErrorCode::E0019 => "Cannot inherit from final class",
             ErrorCode::E0020 => "Invalid attribute argument",
+            ErrorCode::E0021 => "Unsupported async function signature",
+            ErrorCode::E0022 => "Contract method must be public",
             ErrorCode::W0001 => "Unused variable",
             ErrorCode::W0002 => "Shadowed variable",
             ErrorCode::W0003 => "Redundant cast",
@@ -123,6 +129,7 @@ impl ErrorCode {
             | ErrorCode::E0018
             | ErrorCode::E0019
             | ErrorCode::E0020 => Severity::Error,
+            ErrorCode::E0021 | ErrorCode::E0022 => Severity::Error,
             ErrorCode::W0001 | ErrorCode::W0002 | ErrorCode::W0003 => Severity::Warning,
             ErrorCode::P0001 => Severity::Ice,
         }
@@ -204,6 +211,16 @@ impl DiagnosticReporter {
     }
 
     pub fn report(&mut self, diag: Diagnostic) {
+        if self.diagnostics.iter().any(|existing| {
+            existing.severity == diag.severity
+                && existing.code == diag.code
+                && existing.message == diag.message
+                && existing.span == diag.span
+                && existing.suggestions == diag.suggestions
+                && existing.notes == diag.notes
+        }) {
+            return;
+        }
         self.diagnostics.push(diag);
     }
 
@@ -322,5 +339,53 @@ impl DiagnosticReporter {
         }
 
         eprintln!();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Diagnostic, DiagnosticReporter, ErrorCode};
+    use crate::span::{Position, Span};
+
+    fn span(start: usize) -> Span {
+        Span {
+            start: Position {
+                line: 1,
+                column: start + 1,
+                offset: start,
+            },
+            end: Position {
+                line: 1,
+                column: start + 2,
+                offset: start + 1,
+            },
+            file_id: 0,
+        }
+    }
+
+    #[test]
+    fn reporter_deduplicates_identical_diagnostics() {
+        let mut reporter = DiagnosticReporter::new();
+        let diag =
+            Diagnostic::error(ErrorCode::E0009, "undefined symbol 'missing'").with_span(span(4));
+
+        reporter.report(diag.clone());
+        reporter.report(diag);
+
+        assert_eq!(reporter.diagnostics().len(), 1);
+    }
+
+    #[test]
+    fn reporter_preserves_same_diagnostic_at_distinct_spans() {
+        let mut reporter = DiagnosticReporter::new();
+
+        reporter.report(
+            Diagnostic::error(ErrorCode::E0009, "undefined symbol 'missing'").with_span(span(4)),
+        );
+        reporter.report(
+            Diagnostic::error(ErrorCode::E0009, "undefined symbol 'missing'").with_span(span(18)),
+        );
+
+        assert_eq!(reporter.diagnostics().len(), 2);
     }
 }

@@ -1,103 +1,70 @@
-# Async Scheduler
+# Runtime de tareas async
 
-> Scheduler de tasks asincronas: thread pool for async/await.
-> Crate: `byc_runtime/src/async_.rs` (152 lines), `byc_runtime/src/task.rs` (41 lines).
+Implementación: `crates/byc_runtime/src/async_.rs`. Byle ofrece una capa
+experimental de tareas sobre un pool global de threads; no es un executor de
+`Future` ni una máquina de estados async.
 
-## Responsabilidad
+## Pool de workers
 
-El scheduler gestiona execution de tasks `async fn` y bloquis `async:` using
-un thread pool global. Cada task se ejecuta en un thread del pool y returns un
-resultado i64 que se obhas via `await`.
+El executor se inicializa de forma diferida en la primera llamada a
+`by_spawn_task`. Usa `std::sync::mpsc`, un receptor compartido protegido por
+`Mutex` y `available_parallelism()` workers por defecto. `BYLE_WORKERS` permite
+configurar el número; los valores no numéricos usan el default y cero se
+normaliza a un worker.
 
-## Thread Pool
+Cada worker ejecuta closures `FnOnce + Send`. No hay API pública para apagar el
+pool, cancelar tareas, propagar errores/panics como valores ni configurar
+prioridades o backpressure.
 
-```rust
-type TaskFn = Box<dyn FnOnce() + Send>;
-
- struct Executor {
- running: Arc<AtomicBool>,
- task_sender: mpsc::Sender<TaskFn>,
- workers: Vec<thread::JoinHandle<()>>,
-}
-```
-
-- Pool global inicializado with `available_parallelism()` workers
-- Configurable via variable de entorno `BYLE_WORKERS`
-- Communication using `std::sync::mpsc` channel
-
-## Functions
-
-### by_spawn_task
+## ABI del runtime
 
 ```rust
-#[unsafe(no_mangle)]
- extern "C" fn by_spawn_task(
- func: Option<unsafe extern "C" fn(i64) -> i64>,
- arg: i64,
-) -> i64
+extern "C" fn by_spawn_task(
+    func: Option<unsafe extern "C" fn(i64) -> i64>,
+    arg: i64,
+) -> i64;
+
+extern "C" fn by_await_task(handle: i64) -> i64;
+extern "C" fn by_task_release(handle: i64) -> i64;
+extern "C" fn by_yield();
 ```
 
-Spawnear una funcion en thread pool.
+`by_spawn_task` agenda `func(arg)` y devuelve un handle opaco. El compilador
+solo admite funciones async con cero o un parámetro explícito: el caso sin
+argumentos transmite `0`; el caso con uno transmite el valor ensanchado a
+`i64`. Un argumento de tipo handle se transporta como su representación
+numérica; esto no demuestra que transferir ownership de valores heap entre
+threads sea seguro.
 
-- `func`: pointer a funcion with C calling convention
-- `arg`: argumento i64 unico
-- Retorna: handle i64 opaco for `by_await_task` (un `Arc` convertido a i64)
+`by_await_task` espera ocupando el thread llamador y devuelve el resultado como
+`i64`. El registro de runtime conserva el resultado hasta liberar el handle,
+así que puede aguardarse varias veces. Un handle desconocido o liberado produce
+`0`.
 
-```by
-task = async: heavy_computation()
-result = await task
-```
+`by_task_release` quita el handle del registro y devuelve `1` si estaba vivo o
+`0` si era inválido/ya liberado. Es seguro liberar mientras el worker corre:
+este retiene su estado hasta terminar, pero el resultado ya no podrá
+recuperarse. Los awaits directos de llamadas async, expresiones y bloques
+liberan automáticamente el handle temporal después de leer el resultado. Para
+handles almacenados o detached, usar `Task.release` de `std.task`. El lenguaje
+aún no tiene un tipo lineal `Task<T>` ni cleanup automático de handles al salir
+de scope, así que omitir `await` y `Task.release` conserva una entrada en el
+registro; el ownership concurrente continúa sin verificarse.
 
-### by_await_task
+`by_yield` llama a `std::thread::yield_now`; no garantiza que otra tarea
+específica avance.
 
-```rust
-#[unsafe(no_mangle)]
- extern "C" fn by_await_task(handle: i64) -> i64
-```
+## Alcance y pruebas
 
-Esperar resultado de una task asincrona.
+La prueba positiva
+[`tests/syntax/18_async_single_parameter.by`](../../tests/syntax/18_async_single_parameter.by)
+verifica una función de un argumento `i64`, `await` y su resultado. La prueba
+negativa
+[`tests/negative/11_async_multiple_parameters.by`](../../tests/negative/11_async_multiple_parameters.by)
+confirma que varios parámetros se rechazan para evitar perder argumentos.
+`tests/std_task.by` cubre liberación explícita idempotente y await directo.
+Estas pruebas no certifican ownership concurrente, cancelación, recuperación
+de panic ni scheduling.
 
-- `handle`: i64 devuelto by `by_spawn_task`
-- Bloquea thread current hasta que task completa
-- Retorna: value i64 producido by task
-
-### by_yield
-
-```rust
-#[unsafe(no_mangle)]
- extern "C" fn by_yield()
-```
-
-Cede paso al scheduler. Permite que otra task se ejecute.
-
-## Task internals
-
-```rust
- struct Task<T> {
- id: u64,
- future: Arc<Mutex<BoxedFuture<T>>>,
-}
-```
-
-Donde `BoxedFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>`.
-
-## Initialization lazy
-
-El scheduler se inicializa bajo demanda. La primera llamada a `by_spawn_task`
-crea thread pool.
-
-```rust
-static EXECUTOR: OnceLock<Executor> = OnceLock::new();
-```
-
-## Configuration
-
-```bash
-export BYLE_WORKERS=8 # Limitar a 8 workers (default: available_parallelism)
-```
-
-## See also
-
-- `03-language/concurrency/async-await.md` — Syntax async/await
-- `thread.md` — Threads del sistema operativo
-- `startup.md` — Initialization del runtime
+Ver también [async/await del lenguaje](../03-language/concurrency/async-await.md)
+y el [checklist de conformidad](../../tests/SYNTAX_CHECKLIST.md).

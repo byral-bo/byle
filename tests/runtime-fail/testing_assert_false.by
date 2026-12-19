@@ -1,0 +1,4 @@
+use std.testing.{Assert}
+
+fn main():
+    Assert.true(false)

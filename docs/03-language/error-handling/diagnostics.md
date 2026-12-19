@@ -1,59 +1,52 @@
 # Diagnostics
 
-> Sistema de errors y diagnosticos del compiler Byle.
-> Reporta errors with code, mensaje y ubicacion precisa.
+El compilador reporta errores con código, mensaje y ubicación en el archivo
+fuente. Los códigos implementados están definidos en
+`crates/byc_core/src/diagnostic.rs`; esta tabla resume los códigos actuales.
 
 ## Formato de error
 
-```
-BYLE-E0001: Type mismatch
-
- expected 'i32', found 'str'
-
- --> file.by:10:5
- |
-10 | x = "hello" + 42
- | ^^^^^^^^^^^^^ expected i32 here
- |
-```
+La ubicación incluye el nombre, línea y columna del archivo. Las posiciones
+de diagnósticos sobre código de usuario se mantienen relativas al archivo, aun
+cuando el compilador antepone su prelude interno.
 
 ## Codis de error
 
-| Code | Significado |
-|--------|-------------|
+| Código | Significado |
+|---|---|
 | `BYLE-E0001` | Type mismatch |
-| `BYLE-E0002` | Syntax error |
-| `BYLE-E0003` | Undefined type |
-| `BYLE-E0004` | Cannot modify immutable |
-| `BYLE-E0005` | Undefined function |
-| `BYLE-E0006` | Wrong number of arguments |
+| `BYLE-E0002` | Unhandled error value |
+| `BYLE-E0003` | Unsafe operation outside unsafe block |
+| `BYLE-E0004` | Non-exhaustive match |
+| `BYLE-E0005` | Unreachable code |
+| `BYLE-E0006` | Circular dependency detected |
 | `BYLE-E0007` | Cannot modify constant |
-| `BYLE-E0008` | Invalid assignment target |
+| `BYLE-E0008` | Optional value not checked |
 | `BYLE-E0009` | Undefined symbol |
-| `BYLE-E0010` | Wrong number of type arguments |
-| `BYLE-E0011` | Ambiguous type |
-| `BYLE-E0012` | Return type mismatch |
-| `BYLE-E0013` | Move analysis error |
+| `BYLE-E0010` | Potential data loss |
+| `BYLE-E0011` | Integer overflow |
+| `BYLE-E0012` | Division by zero |
+| `BYLE-E0013` | Invalid UTF-8 sequence |
+| `BYLE-E0014` | Cannot access private member |
+| `BYLE-E0015` | Unused import |
+| `BYLE-E0016` | Dead code |
+| `BYLE-E0017` | Unknown generic type |
+| `BYLE-E0018` | Fallible function not handled |
+| `BYLE-E0019` | Cannot inherit from final class |
+| `BYLE-E0020` | Invalid attribute argument |
+| `BYLE-E0021` | Unsupported async function signature (currently more than one parameter) |
+| `BYLE-E0022` | Contract method implementation is not public |
 
 ## Warnings
 
-| Warning | Condition |
-|---------|-----------|
-| Variable no usada | Declarada pero nunca leida |
-| Import no usado | Module importado no utilizado |
-| Code muerto | Code after de `return`/`break` |
-| Conversion implicita | Sin `as` cast explicito |
-
-## Move analysis errors
-
-El borrow checker produce errors especificos:
-
-```
-BYLE-E0013: use-after-move: cannot move `s` (local #2) — value has been moved
-BYLE-E0013: cannot mutably borrow `s` — it is already borrowed immutably
-```
+| Código | Condición |
+|---|---|
+| `BYLE-W0001` | Unused variable |
+| `BYLE-W0002` | Shadowed variable |
+| `BYLE-W0003` | Redundant cast |
 
 ## See also
 
-- `06-compiler/diagnostics.md` — Implementation del sistema de diagnosticos
-- `06-compiler/borrow-analysis.md` — Errors del borrow checker
+- [`../syntax/error-propagation.md`](../syntax/error-propagation.md) — propagación de errores Byle
+- [`../../06-compiler/diagnostics.md`](../../06-compiler/diagnostics.md) — implementación de diagnósticos
+- [`../../06-compiler/borrow-analysis.md`](../../06-compiler/borrow-analysis.md) — análisis de ownership

@@ -1,0 +1,14 @@
+class Inner<T>:
+    value: T
+
+class Middle<T>:
+    value: T
+
+class Outer<T>:
+    value: T
+
+fn accept_nested(value: Outer<Middle<Inner<i32>>>):
+    println("nested generic accepted")
+
+fn main():
+    println("nested generics: ok")

@@ -1,0 +1,4 @@
+use tests.fixtures.private_contract_impl.{PrivateAction}
+
+fn main():
+    action = PrivateAction()

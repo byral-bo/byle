@@ -1,0 +1,22 @@
+enum LargePayload:
+    Many(str, str, str, str, str, str, str, str, str)
+
+fn make_payload() LargePayload!:
+    return ok(LargePayload.Many("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"))
+
+fn main():
+    direct = LargePayload.Many("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+    match direct:
+        LargePayload.Many(_, _, _, _, _, _, _, _, last):
+            if last != "nine":
+                print("FAIL: large enum constructor truncated a payload")
+    match make_payload():
+        ok(payload):
+            match payload:
+                LargePayload.Many(_, _, _, _, _, _, _, _, last):
+                    if last == "nine":
+                        print("PASS: large enum payload survives Result transport")
+                    else:
+                        print("FAIL: large enum payload was truncated")
+        error(_):
+            print("FAIL: large enum payload unexpectedly failed")

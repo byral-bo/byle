@@ -1,117 +1,47 @@
-# cli — Command-line argument parsing
+# `std.cli`
 
-> Parse command-line flags and positional arguments.
-> Import: `use std.cli`
-
-## Quick start
+Wrapper de argumentos de línea de comandos. La API está expuesta como métodos
+estáticos de `Cli`, no como el objeto dictado por ejemplos previos.
 
 ```by
-use std.cli
-
-args: {str: str} = cli.parse()
-name: str = args["name"] ?? "world"
-verbose: bool = cli.has("verbose")
-println("hello " + name)
+Cli.define("name", "n", "name", "world")
+Cli.parse()
+name = Cli.get("name")
+verbose = Cli.has("verbose")
 ```
 
-## Running
+## API del wrapper
 
-```bash
-by run app.by --name=Byle --verbose
-# hello Byle
-```
+| Método | Retorno |
+|---|---|
+| `Cli.parse()` | `void` (inicializa el estado global del parser) |
+| `Cli.arg(index: i32)` | `str` |
+| `Cli.argc()` | `i32` |
+| `Cli.has(name: &str)` | `bool` |
+| `Cli.get(name: &str)` | `str` |
+| `Cli.get_int(name: &str)` | `i64` |
+| `Cli.get_bool(name: &str)` | `bool` |
+| `Cli.define(name, short, description, default)` | `void` |
+| `Cli.help()` | `str` |
 
-## Positional arguments
+`Cli.parse()` no devuelve un handle: inicializa el estado global que consultan
+`argc`, `arg`, `has` y `get*`; no existe una API `args["name"]`. El parser acepta `--name=value` y
+`--name value`. Las definiciones cuyo default es exactamente `true` o `false`
+se tratan como flags booleanas: `--verbose` las activa sin consumir el
+argumento posicional siguiente; para asignar explícitamente `false`, usa
+`--verbose=false`. Si falta el valor de una opción no booleana, se conserva el
+default declarado. Los números negativos son valores separados válidos.
+El marcador `--` termina el parsing de opciones; los argumentos restantes se
+conservan como posicionales incluso si empiezan con guion.
+`get_bool` acepta `1/0`, `true/false`, `yes/no` y `on/off` (sin distinguir
+mayúsculas); cualquier otro valor se interpreta como `false`. Los índices
+posicionales negativos o fuera de rango producen `""`.
 
-```by
-use std.cli
-
-cli.parse()  # must be called first
-first: str = cli.arg(0)
-second: str = cli.arg(1)
-println("first: " + first + ", second: " + second)
-```
-
-```bash
-by run app.by input.txt output.txt
-# first: input.txt, second: output.txt
-```
-
-## Default values
-
-```by
-args: {str: str} = cli.parse()
-port: str = args["port"] ?? "8080"
-host: str = args["host"] ?? "localhost"
-mode: str = args["mode"] ?? "release"
-```
-
-```bash
-by run app.by --port=3000
-# port=3000, host=localhost, mode=release
-```
-
-## Flag definitions with type hints
-
-```by
-cli.define("port", "p", "server port", "8080")
-cli.define("host", "h", "server host", "localhost")
-cli.define("verbose", "v", "enable verbose output", "false")
-
-args: {str: str} = cli.parse()
-
-port: i32 = cli.get_int("port")
-verbose: bool = cli.get_bool("verbose")
-```
-
-```bash
-by run app.by -p 9000 -v
-```
-
-## Help text
-
-If you define flags, `--help` is auto-generated:
-
-```by
-cli.define("port", "p", "server port", "8080")
-cli.define("host", "h", "server host", "localhost")
-cli.parse()
-```
-
-```bash
-by run app.by --help
-# Usage: app.by [options]
-#   --port, -p   server port       (default: 8080)
-#   --host, -h   server host       (default: localhost)
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `parse()` | `fn() {str: str}` | Parse CLI args, returns flag dict |
-| `arg(n)` | `fn(n: i32) str` | Get positional argument at index |
-| `has(name)` | `fn(name: &str) bool` | Check if flag was provided |
-| `get_int(name)` | `fn(name: &str) i32` | Get flag as integer (with default) |
-| `get_bool(name)` | `fn(name: &str) bool` | Get flag as boolean |
-| `define(name, short, desc, default)` | `fn(name: &str, short: &str, desc: &str, default: &str)` | Define a flag with metadata |
-
-## Example
-
-```by
-use std.cli
-
-cli.define("port", "p", "server port", "8080")
-cli.define("db", "d", "database URL", "localhost")
-cli.define("verbose", "v", "verbose output", "false")
-
-args: {str: str} = cli.parse()
-
-port: i32 = cli.get_int("port")
-db: str = args["db"]
-verbose: bool = cli.get_bool("verbose")
-
-println("starting on port " + port.to_str())
-if verbose:
-    println("database: " + db)
-```
+El E2E [`tests/std_cli.by`](../../tests/std_cli.by) comprueba flags con valor,
+flags booleanos, argumentos posicionales y ayuda; el runner lo invoca con
+`--port 9000 -v in.txt`. También comprueba que un flag omitido no
+aparezca en `has`, que `get` devuelva vacío y que `get_int` use el default
+declarado. La suite trata cualquier salida `FAIL:` como fallo, incluso si el
+proceso termina con código cero. Tests Rust cubren también `--port=9001`,
+valores negativos, flags cortas y opciones sin valor. La conversión numérica
+inválida aún requiere un caso dedicado.

@@ -1,64 +1,33 @@
-# thread — OS threads
+# `std.thread`
 
-> Spawn and manage operating system threads.
-> Import: `use std.thread`
-
-## Spawning and joining
-
-```by
-use std.thread
-
-fn worker(n: i64) i64:
-    i: ^i64 = 0
-    result: ^i64 = 0
-    while i < n:
-        result = result + i
-        i = i + 1
-    result
-
-handle: thread = thread.spawn(worker, 1000000)
-result: i64 = thread.join(handle)
-println(result.to_str())
-```
-
-## Sleeping
+The current wrapper exposes operating-system threads and a blocking parallel
+range operation. A callback must have the C-compatible shape
+`fn(i64) i64` and be cast to `ptr`:
 
 ```by
-thread.sleep(1000)   # milliseconds
+use std.thread.{Thread}
+
+fn worker(value: i64) i64:
+    return value * 2
+
+fn main() i32:
+    handle = Thread.spawn(worker as ptr, 21)
+    if handle == 0:
+        return 1
+    result = Thread.join(handle)
+    if result != 42:
+        return 2
+    return 0
 ```
 
-## Current thread
+| API | Contract |
+|---|---|
+| `Thread.spawn(fn_ptr, arg)` | Spawn a callback with one `i64` argument; return an opaque handle or `0` when the callback pointer is null. |
+| `Thread.join(handle)` | Block and return the callback result. Joining consumes the handle; a second/unknown handle returns `0`. A null handle returns `0`. A callback panic is mapped to `0`. |
+| `Thread.parallel_for(fn_ptr, start, end)` | Run the callback for each index in `[start, end)` on the runtime worker pool and wait for all work. Null callbacks and empty/reversed ranges return `0`; an overflowing range returns `-1`. Callback return values are ignored. |
 
-```by
-id: i64 = thread.id()
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `spawn(fn_ptr, arg)` | `fn(fn(T) R, T) thread` | Create new OS thread |
-| `join(handle)` | `fn(handle: thread) R` | Wait for thread to finish |
-| `sleep(ms)` | `fn(ms: i64)` | Sleep current thread |
-| `yield()` | `fn()` | Yield CPU to scheduler |
-| `id()` | `fn() i64` | Current thread ID |
-
-## Example
-
-```by
-use std.thread
-
-fn compute(n: i64) i64:
-    i: ^i64 = 0
-    result: ^i64 = 0
-    while i < n:
-        result = result + i
-        i = i + 1
-    result
-
-h1: thread = thread.spawn(compute, 1000000)
-h2: thread = thread.spawn(compute, 2000000)
-r1: i64 = thread.join(h1)
-r2: i64 = thread.join(h2)
-println("total: " + (r1 + r2).to_str())
-```
+The current API does not provide sleep, thread IDs, cancellation, scoped
+lifetimes, panic propagation, or a typed function-pointer abstraction. Callback
+code must not retain pointers to stack data that may expire before the thread
+finishes. See [`tests/std_thread.by`](../../tests/std_thread.by); the runtime
+parallel-range test verifies every index executes once.

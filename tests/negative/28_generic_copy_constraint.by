@@ -1,0 +1,9 @@
+class Box<T: Copy>:
+    value: T
+
+    fn get() T:
+        return this.value
+
+fn main():
+    box = Box { value: "owned" }
+    print(box.get().to_str())

@@ -1,58 +1,46 @@
-# Clone
+# `clone()` y copias explícitas
 
-> Copia explicita for typis Move using `.clone()`.
+`clone()` no es una operación universal para todos los tipos no-Copy. En el
+lowering actual hay implementaciones integradas para `str`, listas dinámicas y
+diccionarios. Otros tipos pueden ofrecer un método de usuario llamado
+`clone`, pero su comportamiento lo define ese método.
 
-## Purpose
+## Strings
 
-Los typis Move (`str`, `{T}`, `{K:V}`, `[T, N]`, clases) no se can copiar
-implicitamente with `y = x`. Para create una copia independiente se usa `.clone()`.
-
-## Uso
-
-```by
-a: str = "hello"
-b: str = a.clone() # COPY explicita: ambos vivos
-println(a) # ✅ "hello"
-println(b) # ✅ "hello"
-```
-
-## Clone en lists
+Para `str`, `clone()` crea una nueva asignación con una copia de los bytes:
 
 ```by
-original: {i32} = {1, 2, 3}
-copia: {i32} = original.clone()
-original.push(4)
-println(copia.len().to_str()) # 3 (independiente)
-println(original.len().to_str()) # 4
+original = "hola"
+copia = original.clone()
+print(original)
+print(copia)
 ```
 
-## Clone en arrays
+Ambos valores son strings owned independientes y deben liberarse según el
+ownership administrado por el compilador/runtime. La limpieza automática de
+resultados `by_clone_str` aún requiere cobertura adicional en paths con varias
+salidas; consulta la [matriz de conformidad](../../../tests/SYNTAX_CHECKLIST.md)
+antes de depender de esos casos.
 
-```by
-arr: [i32, 3] = [1, 2, 3]
-copia: [i32, 3] = arr.clone()
-```
+## Listas y diccionarios
 
-## Clone en clases
+El runtime crea un contenedor nuevo y copia sus elementos/entradas. En listas,
+los elementos se copian como valores de máquina (`i64`); no se clonan
+recursivamente los objetos a los que esos valores pudieran apuntar. Por eso,
+`list.clone()` es una copia del contenedor, no una garantía de copia profunda
+de sus elementos. El diccionario actual almacena claves `str` y valores `i64`.
 
-```by
-class Point:
- x: i32
- y: i32
+La API integrada no promete `clone()` para arrays fijos ni clases. Un método
+`clone` definido por el usuario en una clase es una llamada ordinaria y no
+recibe automáticamente una implementación de copia.
 
- fn clone() Point:
- Point(x, y)
+## Estado y límites
 
-p: Point = Point { x: 10, y: 20 }
-q: Point = p.clone()
-```
+El parser/typechecker y el lowering deben verificarse juntos para cada forma y
+tipo. El hecho de que un tipo sea Move no implica que tenga `clone()`, y la
+presencia de un método `clone()` no establece por sí sola que haga una copia
+profunda. La liberación, aliasing y propiedad de elementos de colecciones
+requieren pruebas por tipo y por flujo de control.
 
-## Rendimiento
-
-`.clone()` does una copia **profunda** (deep copy). Para strings grandis o lists
-largas, can be costoso. Usar borrow (`&`) cuando sea posible.
-
-## See also
-
-- `move.md` — Move semantics (contraste with clone)
-- `copy.md` — Copy semantics (automatic, without clone)
+Ver también [ownership](../types/ownership.md), [move](move.md) y la
+[matriz de conformidad](../../../tests/SYNTAX_CHECKLIST.md).

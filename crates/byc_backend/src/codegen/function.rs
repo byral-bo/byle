@@ -12,7 +12,6 @@ use crate::codegen::Codegen;
 
 impl<'ctx> Codegen<'ctx> {
     pub(crate) fn declare_function(&mut self, func: &MirFunction) -> Result<(), String> {
-        let ret_type = self.llvm_type(&func.return_type);
         let ptr_ty = self.context.ptr_type(Default::default());
         let param_types: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = func
             .params
@@ -26,14 +25,13 @@ impl<'ctx> Codegen<'ctx> {
             })
             .collect();
 
-        // If main has a list parameter (e.g. args: [str]), rename to byle_main
-        // and generate a C-compatible main(i32, ptr) wrapper later.
-        // In freestanding mode, keep function names as-is (no main wrapper).
+        // C requires `main` to return an integer. Adapt Byle's void main and
+        // list-argument main through a C-compatible wrapper.
         let fn_name = if self.is_freestanding {
             &func.name
         } else if func.name == "main"
-            && func.params.len() == 1
-            && matches!(&func.params[0], MirType::List(_))
+            && (func.return_type == MirType::Void
+                || (func.params.len() == 1 && matches!(&func.params[0], MirType::List(_))))
         {
             self.needs_main_wrapper = true;
             "byle_main"
@@ -41,7 +39,7 @@ impl<'ctx> Codegen<'ctx> {
             &func.name
         };
 
-        let fn_type = ret_type.fn_type(&param_types, false);
+        let fn_type = self.llvm_function_type(&func.return_type, &param_types, false);
         // If function was already declared (e.g. from prelude extern fn),
         // reuse the existing declaration so the body fills it in.
         let fn_value = if let Some(existing) = self.module.get_function(fn_name) {
@@ -49,30 +47,16 @@ impl<'ctx> Codegen<'ctx> {
         } else {
             self.module.add_function(fn_name, fn_type, None)
         };
-        // Parameter attributes: noundef on all, noalias on pointer types
+        // All parameters are non-undef. Do not attach `noalias` here: MIR does
+        // not retain enough borrow-mode information to prove that two pointer
+        // parameters cannot refer to the same object. In particular, shared
+        // borrows may legally alias, and LLVM may optimize under the stronger
+        // `noalias` promise in ways that would make such calls miscompile.
         let noundef_kind = Attribute::get_named_enum_kind_id("noundef");
-        let noalias_kind = Attribute::get_named_enum_kind_id("noalias");
-        for (i, ptype) in func.params.iter().enumerate() {
+        for i in 0..func.params.len() {
             let idx = i as u32;
             if noundef_kind > 0 {
                 let attr = self.context.create_enum_attribute(noundef_kind, 0);
-                fn_value.add_attribute(AttributeLoc::Param(idx), attr);
-            }
-            if noalias_kind > 0
-                && matches!(
-                    ptype,
-                    MirType::Struct(_, _)
-                        | MirType::Str
-                        | MirType::List(_)
-                        | MirType::Dict(_, _)
-                        | MirType::Set(_)
-                        | MirType::Queue(_)
-                        | MirType::Stack(_)
-                        | MirType::Ptr(_)
-                        | MirType::Box(_)
-                )
-            {
-                let attr = self.context.create_enum_attribute(noalias_kind, 0);
                 fn_value.add_attribute(AttributeLoc::Param(idx), attr);
             }
         }
@@ -84,8 +68,8 @@ impl<'ctx> Codegen<'ctx> {
         let fn_name = if self.is_freestanding {
             &func.name
         } else if func.name == "main"
-            && func.params.len() == 1
-            && matches!(&func.params[0], MirType::List(_))
+            && (func.return_type == MirType::Void
+                || (func.params.len() == 1 && matches!(&func.params[0], MirType::List(_))))
         {
             "byle_main"
         } else {
@@ -101,9 +85,11 @@ impl<'ctx> Codegen<'ctx> {
         self.field_ptr_allocas.clear();
         self.field_ptr_types.clear();
         let ptr_ty = self.context.ptr_type(Default::default());
+        let mut local_mir_types = HashMap::new();
         for bb in &func.basic_blocks {
             for inst in &bb.insts {
                 if let MirInst::Alloca { dest, type_, .. } = inst {
+                    local_mir_types.insert(*dest, type_.clone());
                     let llvm_ty = self.llvm_type(type_);
                     let actual_ty = if let MirType::Ptr(_) = type_ {
                         ptr_ty.as_basic_type_enum()
@@ -193,15 +179,12 @@ impl<'ctx> Codegen<'ctx> {
             }
             // Track uses in terminator
             match &bb.terminator {
-                MirTerminator::Return(val) => {
-                    if let MirValue::Local(lid) = val {
-                        use_blocks.entry(*lid).or_default().insert(bi);
-                    }
-                }
-                MirTerminator::CondBr { cond, .. } => {
-                    if let MirValue::Local(lid) = cond {
-                        use_blocks.entry(*lid).or_default().insert(bi);
-                    }
+                MirTerminator::Return(MirValue::Local(lid))
+                | MirTerminator::CondBr {
+                    cond: MirValue::Local(lid),
+                    ..
+                } => {
+                    use_blocks.entry(*lid).or_default().insert(bi);
                 }
                 _ => {}
             }
@@ -246,6 +229,16 @@ impl<'ctx> Codegen<'ctx> {
                     let orig_type = if matches!(llvm_type, BasicTypeEnum::StructType(_)) {
                         llvm_type
                     } else if llvm_type.is_pointer_type() {
+                        // Only a source-level struct passed through the
+                        // by-reference ABI needs the special two-step
+                        // reference-parameter handling below. A Ptr<Struct>
+                        // parameter is already a pointer value; treating it
+                        // as a reference to another struct pointer loads the
+                        // pointed object's first field as if it were a
+                        // wrapper pointer (and can corrupt contract dispatch).
+                        let MirType::Struct(_, _) = &func.params[*param_idx] else {
+                            continue;
+                        };
                         self.llvm_type(&func.params[*param_idx])
                     } else {
                         continue;
@@ -349,6 +342,11 @@ impl<'ctx> Codegen<'ctx> {
                 for inst in &bb.insts {
                     match inst {
                         MirInst::Alloca { .. } => {}
+                        MirInst::DropIfOwned { .. } => {
+                            return Err(
+                                "unresolved DropIfOwned marker reached LLVM codegen".to_string()
+                            );
+                        }
                         MirInst::Store { dest, value } => {
                             let val = self.value_to_llvm(value, &last_value_map)?;
                             // Check if this is a store to a field pointer
@@ -524,8 +522,13 @@ impl<'ctx> Codegen<'ctx> {
                                 dest_type.is_some_and(|t| matches!(t, BasicTypeEnum::FloatType(_)));
 
                             let result = if any_float || is_float {
-                                let lf = self.to_float_value(l);
-                                let rf = self.to_float_value(r);
+                                let is_unsigned = [left, right].iter().any(|value| match value {
+                                    MirValue::Local(id) => local_mir_types
+                                        .get(id)
+                                        .is_some_and(byc_mir::mir::is_unsigned_type),
+                                    _ => false,
+                                });
+                                let (lf, rf) = self.common_float_operands(l, r, is_unsigned)?;
                                 match op {
                                     MirBinaryOp::Add => self
                                         .builder
@@ -658,15 +661,15 @@ impl<'ctx> Codegen<'ctx> {
 
                                 match op {
                                     MirBinaryOp::Add => self
-                                        .int_nsw_nuw_add(li, ri)
+                                        .int_wrapping_add(li, ri)
                                         .map_err(|e| format!("iadd: {}", e))?
                                         .as_basic_value_enum(),
                                     MirBinaryOp::Sub => self
-                                        .int_nsw_nuw_sub(li, ri)
+                                        .int_wrapping_sub(li, ri)
                                         .map_err(|e| format!("isub: {}", e))?
                                         .as_basic_value_enum(),
                                     MirBinaryOp::Mul => self
-                                        .int_nsw_nuw_mul(li, ri)
+                                        .int_wrapping_mul(li, ri)
                                         .map_err(|e| format!("imul: {}", e))?
                                         .as_basic_value_enum(),
                                     MirBinaryOp::Div => self
@@ -1061,7 +1064,7 @@ impl<'ctx> Codegen<'ctx> {
                                     .builder
                                     .build_pointer_cast(
                                         ptr_val,
-                                        elem_llvm.ptr_type(Default::default()),
+                                        self.context.ptr_type(Default::default()),
                                         "_pcast",
                                     )
                                     .map_err(|e| format!("pcast: {}", e))?;
@@ -1123,7 +1126,14 @@ impl<'ctx> Codegen<'ctx> {
                             field_index,
                             struct_type,
                         } => {
-                            if let Some(base_ptr) = self.alloca_map.get(*ptr).and_then(|p| *p) {
+                            let base_ptr = self
+                                .field_ptr_allocas
+                                .get(*ptr)
+                                .and_then(|p| *p)
+                                .or_else(|| self.alloca_map.get(*ptr).and_then(|p| *p));
+                            if let Some(base_ptr) = base_ptr {
+                                let is_chained_field_ptr =
+                                    self.field_ptr_allocas.get(*ptr).and_then(|p| *p).is_some();
                                 // Determine field type for later loads from this field pointer
                                 if let MirType::Struct(_, fields) = struct_type.as_ref()
                                     && let Some((_, field_mir_type)) = fields.get(*field_index)
@@ -1136,8 +1146,37 @@ impl<'ctx> Codegen<'ctx> {
                                     .context
                                     .i32_type()
                                     .const_int(*field_index as u64, false);
+                                if is_chained_field_ptr {
+                                    let struct_llvm = self.llvm_type(struct_type);
+                                    if let BasicTypeEnum::StructType(struct_llvm) = struct_llvm {
+                                        let stored_base = self
+                                            .builder
+                                            .build_load(
+                                                self.context.ptr_type(Default::default()),
+                                                base_ptr,
+                                                "_field_chain_base",
+                                            )
+                                            .map_err(|e| format!("field chain base: {}", e))?;
+                                        let gep = unsafe {
+                                            self.builder
+                                                .build_in_bounds_gep(
+                                                    struct_llvm,
+                                                    stored_base.into_pointer_value(),
+                                                    &[zero, idx_val],
+                                                    "_field_chain_gep",
+                                                )
+                                                .map_err(|e| format!("field chain gep: {}", e))?
+                                        };
+                                        if let Some(alloca) =
+                                            self.field_ptr_allocas.get(*dest).and_then(|p| *p)
+                                        {
+                                            self.builder
+                                                .build_store(alloca, gep)
+                                                .map_err(|e| format!("field chain store: {}", e))?;
+                                        }
+                                    }
                                 // Ref param: alloca stores pointer-to-struct, load it first
-                                if let Some(&orig_struct_type) =
+                                } else if let Some(&orig_struct_type) =
                                     self.ref_param_struct_types.get(ptr)
                                 {
                                     let struct_ptr = self
@@ -1302,11 +1341,25 @@ impl<'ctx> Codegen<'ctx> {
                             src_alloca_local,
                             ..
                         } => {
-                            if let Some(dest_ptr) = last_value_map.get(dest_ptr_local)
-                                && let Some(src_val) = last_value_map.get(src_alloca_local)
-                                && let BasicValueEnum::StructValue(struct_val) = src_val
-                            {
-                                let heap_ptr = dest_ptr.into_pointer_value();
+                            let dest_ptr = self.load_value(*dest_ptr_local, &last_value_map)?;
+                            let src_val = self.load_value(*src_alloca_local, &last_value_map)?;
+                            if let BasicValueEnum::StructValue(struct_val) = src_val {
+                                let heap_ptr = match dest_ptr {
+                                    BasicValueEnum::PointerValue(ptr) => ptr,
+                                    BasicValueEnum::IntValue(value) => self
+                                        .builder
+                                        .build_int_to_ptr(
+                                            value,
+                                            self.context.ptr_type(Default::default()),
+                                            "_memcpy_dest",
+                                        )
+                                        .map_err(|e| format!("memcpy destination pointer: {e}"))?,
+                                    other => {
+                                        return Err(format!(
+                                            "memcpy destination must be a pointer or integer address, got {other:?}"
+                                        ));
+                                    }
+                                };
                                 let struct_ptr = self
                                     .builder
                                     .build_pointer_cast(
@@ -1316,8 +1369,12 @@ impl<'ctx> Codegen<'ctx> {
                                     )
                                     .map_err(|e| format!("memcpy bitcast: {}", e))?;
                                 self.builder
-                                    .build_store(struct_ptr, *struct_val)
+                                    .build_store(struct_ptr, struct_val)
                                     .map_err(|e| format!("memcpy store: {}", e))?;
+                            } else {
+                                return Err(format!(
+                                    "memcpy source must be a struct value, got {src_val:?}"
+                                ));
                             }
                         }
                         MirInst::Cast {
@@ -1327,14 +1384,44 @@ impl<'ctx> Codegen<'ctx> {
                         } => {
                             let val = self.value_to_llvm(value, &last_value_map)?;
                             let target_type = self.llvm_type(to_type);
+                            let source_type = match value {
+                                MirValue::Local(id) => local_mir_types.get(id),
+                                _ => None,
+                            };
+                            let source_is_unsigned = matches!(
+                                source_type,
+                                Some(
+                                    MirType::U8
+                                        | MirType::U16
+                                        | MirType::U32
+                                        | MirType::U64
+                                        | MirType::Bool
+                                        | MirType::Char
+                                )
+                            );
+                            let target_is_unsigned = matches!(
+                                to_type,
+                                MirType::U8
+                                    | MirType::U16
+                                    | MirType::U32
+                                    | MirType::U64
+                                    | MirType::Bool
+                                    | MirType::Char
+                            );
                             let result = match (&val, &target_type) {
                                 (BasicValueEnum::IntValue(int_val), BasicTypeEnum::IntType(t)) => {
                                     let src_width = int_val.get_type().get_bit_width();
                                     let dst_width = t.get_bit_width();
                                     let result = if src_width < dst_width && src_width > 1 {
-                                        self.builder
-                                            .build_int_s_extend(*int_val, *t, "")
-                                            .map_err(|e| format!("sext: {}", e))?
+                                        if source_is_unsigned {
+                                            self.builder
+                                                .build_int_z_extend(*int_val, *t, "")
+                                                .map_err(|e| format!("zext: {}", e))?
+                                        } else {
+                                            self.builder
+                                                .build_int_s_extend(*int_val, *t, "")
+                                                .map_err(|e| format!("sext: {}", e))?
+                                        }
                                     } else if src_width == 1 && dst_width > 1 {
                                         self.builder
                                             .build_int_z_extend(*int_val, *t, "")
@@ -1419,11 +1506,16 @@ impl<'ctx> Codegen<'ctx> {
                                     BasicValueEnum::IntValue(int_val),
                                     BasicTypeEnum::FloatType(f),
                                 ) => {
-                                    // Integer → Float: sitofp
-                                    self.builder
-                                        .build_signed_int_to_float(*int_val, *f, "_sitofp")
-                                        .map_err(|e| format!("sitofp: {}", e))?
-                                        .as_basic_value_enum()
+                                    // Preserve signedness when converting an integer to float.
+                                    (if source_is_unsigned {
+                                        self.builder
+                                            .build_unsigned_int_to_float(*int_val, *f, "_uitofp")
+                                    } else {
+                                        self.builder
+                                            .build_signed_int_to_float(*int_val, *f, "_sitofp")
+                                    })
+                                    .map_err(|e| format!("itof: {}", e))?
+                                    .as_basic_value_enum()
                                 }
                                 (
                                     BasicValueEnum::FloatValue(float_val),
@@ -1439,15 +1531,13 @@ impl<'ctx> Codegen<'ctx> {
                                     BasicValueEnum::FloatValue(float_val),
                                     BasicTypeEnum::IntType(i),
                                 ) => {
-                                    // Float → Integer: use bitcast when sizes match, fptosi otherwise
-                                    let f_size = float_val.get_type().get_bit_width();
-                                    let i_size = i.get_bit_width();
-                                    if f_size == i_size {
+                                    if target_is_unsigned {
                                         self.builder
-                                            .build_bit_cast(*float_val, *i, "_fcast")
-                                            .map_err(|e| format!("fbitcast: {}", e))?
+                                            .build_float_to_unsigned_int(*float_val, *i, "_fptoui")
+                                            .map_err(|e| format!("fptoui: {}", e))?
                                             .as_basic_value_enum()
                                     } else {
+                                        // Float → Integer follows the target integer signedness.
                                         self.builder
                                             .build_float_to_signed_int(*float_val, *i, "_fptosi")
                                             .map_err(|e| format!("fptosi: {}", e))?
@@ -1626,16 +1716,14 @@ impl<'ctx> Codegen<'ctx> {
                             let slice_type = self.llvm_type(&MirType::Slice(elem_type.clone()));
                             if let BasicTypeEnum::StructType(st) = slice_type {
                                 let undef = st.get_undef();
-                                let sv = unsafe {
-                                    self.builder
-                                        .build_insert_value(undef, ptr_val, 0, "_msmi0")
-                                        .map_err(|e| format!("msmi0: {}", e))?
-                                };
-                                let sv = unsafe {
-                                    self.builder
-                                        .build_insert_value(sv, len_val, 1, "_msmi1")
-                                        .map_err(|e| format!("msmi1: {}", e))?
-                                };
+                                let sv = self
+                                    .builder
+                                    .build_insert_value(undef, ptr_val, 0, "_msmi0")
+                                    .map_err(|e| format!("msmi0: {}", e))?;
+                                let sv = self
+                                    .builder
+                                    .build_insert_value(sv, len_val, 1, "_msmi1")
+                                    .map_err(|e| format!("msmi1: {}", e))?;
                                 let bv = sv.as_basic_value_enum();
                                 if let Some(alloca) = self.alloca_map.get(*dest).and_then(|p| *p) {
                                     self.builder
@@ -1649,6 +1737,7 @@ impl<'ctx> Codegen<'ctx> {
                             dest,
                             handle,
                             return_type,
+                            release_handle,
                         } => {
                             let handle_val = self.load_value(*handle, &last_value_map)?;
                             let join_fn = self
@@ -1661,6 +1750,15 @@ impl<'ctx> Codegen<'ctx> {
                                 .builder
                                 .build_call(join_fn, &args_meta, "_async_join")
                                 .map_err(|e| format!("async_join: {}", e))?;
+                            if *release_handle {
+                                let release_fn = self
+                                    .module
+                                    .get_function("by_task_release")
+                                    .ok_or_else(|| "by_task_release not declared".to_string())?;
+                                self.builder
+                                    .build_call(release_fn, &args_meta, "_async_release")
+                                    .map_err(|e| format!("async release: {}", e))?;
+                            }
                             if let inkwell::values::ValueKind::Basic(ret_val) =
                                 call_result.try_as_basic_value()
                             {
@@ -1680,6 +1778,12 @@ impl<'ctx> Codegen<'ctx> {
 
                 match &bb.terminator {
                     MirTerminator::Return(value) => {
+                        if fn_value.get_type().get_return_type().is_none() {
+                            self.builder
+                                .build_return(None)
+                                .map_err(|e| format!("void ret: {}", e))?;
+                            continue;
+                        }
                         let val = match value {
                             MirValue::Local(id) => {
                                 // Ref params: the alloca stores a ptr, dereference to get struct value
@@ -1848,9 +1952,9 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
-    /// Generate a C-compatible main(i32, ptr) wrapper that:
-    /// 1. Calls by_init_args(argc, argv) to build a Byle list<str>
-    /// 2. Calls byle_main(list) with the original function's logic
+    /// Generate a C-compatible `i32 main(i32, ptr)` wrapper. A zero-argument
+    /// Byle `main` is called directly; a `[str]` argument is populated from
+    /// the process arguments first.
     pub(crate) fn generate_main_wrapper(&mut self) -> Result<(), String> {
         let i32_ty = self.context.i32_type();
         let ptr_ty = self.context.ptr_type(Default::default());
@@ -1869,36 +1973,41 @@ impl<'ctx> Codegen<'ctx> {
         let bb = self.context.append_basic_block(main_fn, "entry");
         self.builder.position_at_end(bb);
 
-        // Convert parameters to BasicMetadataValueEnum
-        let argc = main_fn.get_nth_param(0).unwrap();
-        let argv = main_fn.get_nth_param(1).unwrap();
-        let argc_meta: inkwell::values::BasicMetadataValueEnum = argc.into();
-        let argv_meta: inkwell::values::BasicMetadataValueEnum = argv.into();
-
-        // Call by_init_args(argc, argv) -> ptr (list handle)
-        let init_args_fn = self
-            .module
-            .get_function("by_init_args")
-            .ok_or_else(|| "by_init_args not declared".to_string())?;
-        let args_call = self
-            .builder
-            .build_call(init_args_fn, &[argc_meta, argv_meta], "args")
-            .map_err(|e| format!("call by_init_args: {}", e))?;
-        let args_list = match args_call.try_as_basic_value() {
-            inkwell::values::ValueKind::Basic(bv) => bv,
-            _ => return Err("by_init_args did not return a basic value".to_string()),
-        };
-        let args_meta: inkwell::values::BasicMetadataValueEnum = args_list.into();
-
-        // Call byle_main(args_list)
+        let mut args = Vec::new();
+        if byle_main.count_params() == 1 {
+            let argc = main_fn.get_nth_param(0).unwrap();
+            let argv = main_fn.get_nth_param(1).unwrap();
+            let argc_meta: inkwell::values::BasicMetadataValueEnum = argc.into();
+            let argv_meta: inkwell::values::BasicMetadataValueEnum = argv.into();
+            let init_args_fn = self
+                .module
+                .get_function("by_init_args")
+                .ok_or_else(|| "by_init_args not declared".to_string())?;
+            let args_call = self
+                .builder
+                .build_call(init_args_fn, &[argc_meta, argv_meta], "args")
+                .map_err(|e| format!("call by_init_args: {}", e))?;
+            let args_list = match args_call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(value) => value,
+                _ => return Err("by_init_args did not return a basic value".to_string()),
+            };
+            args.push(args_list.into());
+        }
         let result_call = self
             .builder
-            .build_call(*byle_main, &[args_meta], "result")
+            .build_call(*byle_main, &args, "result")
             .map_err(|e| format!("call byle_main: {}", e))?;
         match result_call.try_as_basic_value() {
             inkwell::values::ValueKind::Basic(bv) => {
+                let result = match bv {
+                    BasicValueEnum::IntValue(value) => self
+                        .builder
+                        .build_int_cast(value, i32_ty, "main_result")
+                        .map_err(|e| format!("main result cast: {e}"))?,
+                    _ => return Err("Byle main must return void or an integer".to_string()),
+                };
                 self.builder
-                    .build_return(Some(&bv))
+                    .build_return(Some(&result))
                     .map_err(|e| format!("main_wrapper ret: {}", e))?;
             }
             _ => {

@@ -1,0 +1,48 @@
+enum TextPayload:
+    Text(str)
+    Count(i32)
+    Empty
+
+fn make_payload() TextPayload:
+    return TextPayload.Text("enum payload must be preserved")
+
+fn make_count() TextPayload:
+    return TextPayload.Count(123)
+
+fn enum_early_exit(early: bool) i32:
+    owned = make_payload()
+    if early:
+        return 1
+    return 2
+
+fn main():
+    if enum_early_exit(true) != 1:
+        print("FAIL: enum cleanup on early return")
+    if enum_early_exit(false) != 2:
+        print("FAIL: enum cleanup on normal return")
+
+    payload = make_payload()
+    transferred = payload
+    match transferred:
+        TextPayload.Text(value):
+            if value == "enum payload must be preserved":
+                print("PASS: owning enum payload remains readable")
+            else:
+                print("FAIL: owning enum payload was corrupted")
+        TextPayload.Count(_):
+            print("FAIL: wrong enum variant")
+        TextPayload.Empty:
+            print("FAIL: wrong enum variant")
+
+    count = make_count()
+    transferred_count = count
+    match transferred_count:
+        TextPayload.Count(value):
+            if value == 123:
+                print("PASS: inactive owning slot is not freed")
+            else:
+                print("FAIL: scalar enum payload was corrupted")
+        TextPayload.Text(_):
+            print("FAIL: wrong enum variant")
+        TextPayload.Empty:
+            print("FAIL: wrong enum variant")

@@ -1,0 +1,43 @@
+contract Drawable:
+    fn draw() str
+
+contract Named:
+    fn name() str
+
+class Shape:
+    fn sides() i32:
+        return 4
+
+class ParentOnly :: Shape:
+    pass
+
+class ContractOnly :: Drawable, Named:
+    fn draw() str:
+        return "contract-only"
+
+    fn name() str:
+        return "contract-only"
+
+class Mixed :: Shape, Drawable, Named:
+    fn draw() str:
+        return "mixed"
+
+    fn name() str:
+        return "mixed"
+
+fn draw(value: Drawable) str:
+    return value.draw()
+
+fn main() i32:
+    parent = ParentOnly()
+    if parent.sides() != 4:
+        return 1
+
+    contracts = ContractOnly()
+    if draw(contracts) != "contract-only" or contracts.name() != "contract-only":
+        return 2
+
+    mixed = Mixed()
+    if mixed.sides() != 4 or draw(mixed) != "mixed" or mixed.name() != "mixed":
+        return 3
+    return 0

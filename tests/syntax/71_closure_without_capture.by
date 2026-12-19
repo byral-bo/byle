@@ -1,0 +1,6 @@
+fn main():
+    twice = fn(value: i32): value * 2
+    if twice(21) == 42:
+        print("PASS: non-capturing closure invocation")
+    else:
+        print("FAIL: non-capturing closure returned an incorrect result")

@@ -1,0 +1,16 @@
+use tests.fixtures.public_contracts.{PublicLabelled, PublicMeasurable, PublicMeasurement}
+
+class LocalLabel :: PublicLabelled:
+    fn label() str:
+        return "local-label"
+
+fn main() i32:
+    measurement = PublicMeasurement(42)
+    if measurement.measure() != 42:
+        return 1
+    if measurement.label() != "measurement":
+        return 2
+    local = LocalLabel()
+    if local.label() != "local-label":
+        return 3
+    return 0

@@ -1,0 +1,45 @@
+use std.log.{Log, LOG_DEBUG, LOG_INFO, LOG_WARN, LOG_ERROR}
+use std.fs.{Fs}
+
+fn main() i32:
+    if Fs.exists("target/.byle_std_log_e2e.log"):
+        Fs.remove("target/.byle_std_log_e2e.log")
+
+    if Log.set_output("") != -1:
+        return 1
+    if Log.set_output("target/.byle_missing_log_dir/test.log") != -1:
+        return 2
+    if Log.set_output("target/.byle_std_log_e2e.log") != 0:
+        return 3
+
+    Log.set_level(LOG_DEBUG)
+    Log.debug("debug")
+    Log.info("info")
+    Log.warn("warn")
+    Log.error("error")
+
+    if Log.set_output("target/.byle_std_log_e2e.log") != 0:
+        Log.set_console()
+        Fs.remove("target/.byle_std_log_e2e.log")
+        return 4
+    Log.set_level(LOG_INFO)
+    Log.info("appended")
+
+    Log.set_level(LOG_WARN)
+    Log.debug("hidden-debug")
+    Log.info("hidden-info")
+    Log.warn("visible-warn")
+    Log.error("visible-error")
+    Log.set_console()
+
+    expected := "[DEBUG] debug\n[INFO] info\n[WARN] warn\n[ERROR] error\n[INFO] appended\n[WARN] visible-warn\n[ERROR] visible-error\n"
+    if Fs.read("target/.byle_std_log_e2e.log") != expected:
+        Fs.remove("target/.byle_std_log_e2e.log")
+        return 5
+    if not Fs.remove("target/.byle_std_log_e2e.log"):
+        return 6
+
+    Log.set_level(LOG_INFO)
+    Log.info("console-output-restored")
+    Log.set_level(LOG_DEBUG)
+    return 0

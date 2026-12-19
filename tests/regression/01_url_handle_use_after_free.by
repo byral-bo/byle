@@ -1,0 +1,15 @@
+# Regression: released URL handles must not be dereferenced or freed twice.
+use std.url.{Url}
+
+fn main() i32:
+    address := Url.parse("https://example.com/path")
+    if not address.is_valid():
+        return 1
+
+    address.free()
+    address.free()
+    if address.is_valid():
+        return 2
+    if address.to_str() != "" or address.set_path("/invalid"):
+        return 3
+    return 0

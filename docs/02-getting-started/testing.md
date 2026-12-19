@@ -1,81 +1,52 @@
-# Testing
+# Pruebas de proyecto
 
-> Byle has un framework de testing integrado with attribute `#[test]`.
+El comando `by test` busca los archivos `.by` directamente dentro de
+`tests/` de un proyecto con `by.toml`. En cada archivo ejecuta las funciones
+declaradas en el nivel superior con `#[test]`, una por proceso. Las funciones
+de prueba no pueden recibir parámetros. La búsqueda no es recursiva.
 
-## Escribir tests
-
-```by
-use testing.assert
-
-#[test]
-fn test_addition():
- result: i32 = 2 + 2
- assert.eq(result, 4)
-
-#[test]
-fn test_string():
- assert.eq("hello", "hello")
- assert.ne("hello", "world")
- assert.str_eq("hello", "hello")
-```
-
-## Ejecutar tests
-
-```bash
-by test
-```
-
-Busca functions `#[test]` en `tests/`, compila y ejecuta.
-
-## Aserciones
-
-| Function | Description |
-|---------|-------------|
-| `assert.is_true(cond)` | Afirmar conditionn verdadera |
-| `assert.eq(a, b)` | Afirmar a == b |
-| `assert.ne(a, b)` | Afirmar a != b |
-| `assert.str_eq(a, b)` | Afirmar strings igualis |
-
-## Estructura del proyecto
-
-```
+```text
 my-project/
 ├── by.toml
 ├── src/
-│ └── main.by
+│   └── main.by
 └── tests/
- ├── test_unit.by
- └── test_integration.by
+    └── test_math.by
 ```
-
-## Requirements
-
-Cada funcion de test debe:
-- No tomar parameters
-- Retornar `i32` (0 = pasa, !=0 = fails)
-- Usar functions `assert` for validacion
-
-## Example completo
 
 ```by
-use testing.assert
-
-fn sum_list(lst: {i32}) i32:
- result: ^i32 = 0
- for val in lst:
- result = result + val
- result
+use std.testing.{Assert}
 
 #[test]
-fn test_sum_list():
- assert.eq(sum_list({1, 2, 3}), 6)
+fn addition():
+    Assert.eq(2 + 2, 4)
 
 #[test]
-fn test_sum_empty():
- assert.eq(sum_list({}), 0)
+fn text_equality():
+    Assert.str_eq("hello", "hello")
 ```
 
-## See also
+Desde la raíz del proyecto:
 
-- `04-standard-library/testing.md` — Documentation completa de testing
-- `project-layout.md` — Estructura de proyectos
+```sh
+by test
+by test --release
+```
+
+Una aserción fallida aborta ese proceso y hace que el caso se marque como
+fallido. La biblioteca `std.testing` ofrece únicamente estos métodos:
+
+| Método | Firma | Uso |
+|---|---|---|
+| `Assert.true(cond)` | `bool -> void` | Comprueba una condición. |
+| `Assert.eq(a, b)` | `i64, i64 -> void` | Comprueba igualdad de enteros. |
+| `Assert.ne(a, b)` | `i64, i64 -> void` | Comprueba desigualdad de enteros. |
+| `Assert.str_eq(a, b)` | `&str, &str -> void` | Comprueba igualdad de strings. |
+
+No existen aquí comparadores genéricos, fixtures ni setup/teardown. Para el
+contrato exacto de las aserciones, consulta
+[`std.testing`](../04-standard-library/testing.md).
+
+También están disponibles sin importación los builtins `assert(cond)`,
+`assert_eq(a, b)`, `assert_ne(a, b)` y `assert_str(a, b)`; sus comparaciones
+numéricas son de `i64` y el último builtin compara strings.

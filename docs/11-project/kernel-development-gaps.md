@@ -280,7 +280,7 @@ Cross-compilation real, `byte`, ownership formal, ejecutors, vectorización/SIMD
 
 ## 14. Siguientes pasos sugeridos
 
-1. **Completar la suite de std modules y packages** (bytes, cli, csv, http, postgres, sqlite, env, crypto, config) — no requieren el compilador, solo runtime y wrappers. **Es lo que estabamos haciendo y podemos continuar de inmediato.**
+1. Completar y mantener pruebas conductuales de std y packages. Este inventario es histórico: varios módulos requieren más que wrappers y runtime, y su estado debe verificarse en `tests/SYNTAX_CHECKLIST.md` y en las suites actuales.
 2. Implementar **inline assembly** (lexer → parser → MIR → codegen LLVM).
 3. Implementar **`volatile` + MMIO** (lectura/escritura sin optimización).
 4. Añadir **`i128/u128/f16/f128`** al type checker y `MirType`.

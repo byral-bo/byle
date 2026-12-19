@@ -1,0 +1,9 @@
+final class Scalar:
+    value: i32
+
+    fn op_add(this, other: Scalar, extra: i32) Scalar:
+        return Scalar { value: this.value + other.value + extra }
+
+fn main():
+    value = Scalar { value: 3 }
+    invalid = value + value

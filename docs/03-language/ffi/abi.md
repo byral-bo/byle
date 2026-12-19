@@ -1,59 +1,34 @@
-# FFI
+# FFI y ABI
 
-**Status:** [x] `@link "c"`, `extern fn` declarations, `ptr` type for raw pointers. — Foreign Function Interface
-
-**Status:** Under development
-
-## extern fn
-
-Declaris a function implemented in an external library (C ABI).
+El parser reconoce `extern fn`, `@link` y `ptr`. El backend/runtime dispone de
+bindings nativos usados por el compilador y `std/`, pero eso no constituye una
+interfaz FFI estable para cualquier C ABI.
 
 ```by
-extern fn socket(domain: i32, type_: i32, protocol: i32) i32
-extern fn connect(sock: i32, addr: ptr, addrlen: i32) i32
-extern fn send(sock: i32, buf: ptr, len: i64, flags: i32) i64
+@link "c"
+extern fn puts(text: ptr) i32
 ```
 
-The compiler generatis a declaration without a body, using the C calling convention.
+El usuario debe verificar en el target: tamaño y signedness de enteros,
+layout/alineación de structs, ownership de strings/buffers, convención de
+llamadas, símbolos de link y liberación de memoria. `str` Byle no debe
+asumirse equivalente a `char*` C sin conversión documentada.
 
-## @link
+El runtime nativo exporta `by_alloc(i64) -> ptr` y `by_free(ptr) -> i32`;
+`by_free` devuelve `0` para el puntero nulo o una liberación aceptada, y `-1`
+si no puede validar/liberar el bloque. El puntero debe proceder de una
+asignación compatible del runtime y liberarse una sola vez. El runtime WASM
+usa direcciones de 32 bits y `by_concat(ptr, i32, ptr, i32) -> ptr`; no se deben
+intercambiar punteros entre targets ni asumir que toda la stdlib está portada.
 
-Specifiis a native library to link against.
+WASM sigue experimental. La evidencia y las limitaciones actuales están en
+[`docs/06-compiler/wasm.md`](../../06-compiler/wasm.md) y
+[`tests/wasm_smoke.by`](../../../tests/wasm_smoke.by); esto no constituye una
+promesa de ABI C estable.
 
-```by
-@link "libcurl"
-@link "libssl"
-@link "libsqlite3"
-```
+`unsafe` existe sintácticamente; la seguridad/enforcement de llamadas extern y
+operaciones con `ptr` debe probarse. No afirmar que toda llamada FFI requiere
+un bloque `unsafe` hasta que typechecker lo haga cumplir consistentemente.
 
-## ptr type
-
-Raw pointer for FFI and unsafe operations.
-
-```by
-buf: ptr = my_alloc(1024)
-value = buf[0] as i8 # load byte
-buf[4] = 0xFF as i8 # store byte
-next = buf + 16 # pointer arithmetic
-```
-
-## Example
-
-```by
-@link "libcurl"
-
-extern fn curl_easy_init() ptr
-extern fn curl_easy_setopt(handle: ptr, option: i32, value: ptr) i32
-extern fn curl_easy_perform(handle: ptr) i32
-extern fn curl_easy_cleanup(handle: ptr)
-
-fn http_get(url: str) str:
- curl = curl_easy_init()
- # ... configure and perform ...
- curl_easy_cleanup(curl)
- response
-```
-
-## Safety
-
-`extern fn` calls must be used inside `unsafe` blocks, unless wrapped in a safe function.
+Las declaraciones de `@link` y `extern fn` se incluyen en
+[`docs/15-byle-syntax-reference.md`](../../15-byle-syntax-reference.md).

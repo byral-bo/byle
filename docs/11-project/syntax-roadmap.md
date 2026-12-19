@@ -283,7 +283,8 @@ items: &[i32] = &[1, 2]            # borrow
 items: ^&[i32]                      # mutable borrow
 
 items.push(4)
-items.pop()                         # Option<T>
+items.pop()                         # Option<T>; none si está vacía
+items.pop().unwrap_or(default)
 items[0]
 items.get(0)                        # Option<T>
 items.map(fn(x) x * 2)

@@ -188,5 +188,5 @@ Scaffold(
 ## Referencias
 
 - [app_bar](app_bar.md)
-- [bottom_nav](bottom_nav.md)
+- [bottom_nav (componente planificado)](README.md#navegación)
 - [Componentes nativos](README.md)

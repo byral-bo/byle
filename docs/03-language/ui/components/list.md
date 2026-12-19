@@ -327,5 +327,5 @@ LazyColumn {
 ## Referencias
 
 - [table](table.md)
-- [grid](grid.md)
+- [grid (componente planificado)](README.md#datos)
 - [Componentes nativos](README.md)

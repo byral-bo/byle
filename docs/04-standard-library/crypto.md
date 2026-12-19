@@ -1,54 +1,48 @@
-# crypto — Cryptography
+# `std.crypto`
 
-> Cryptographic hash functions, encoding, and random values.
-> Import: `use std.crypto`
+Wrapper de operaciones criptográficas básicas. La presencia de una operación
+en el runtime no sustituye pruebas de seguridad, calidad criptográfica,
+portabilidad ni manejo de memoria. No usar hashes rápidos como SHA-256 para
+almacenar contraseñas; usar un algoritmo dedicado de password hashing cuando
+exista un paquete auditado.
 
-## Hashing
+## API expuesta por `std/crypto.by`
 
-```by
-use std.crypto
+La clase `Crypto` declara métodos estáticos:
 
-hash: str = crypto.sha256("hello world")
-println(hash)   # hex string
+| Método | Firma en el wrapper |
+|---|---|
+| `sha256(data)` | `(str) -> str` |
+| `random_bytes(count)` | `(i32) -> i64` (handle/puntero representado como entero) |
+| `free_random_bytes(data)` | `(i64) -> void` |
+| `uuid_v4()` | `() -> str` |
+| `uuid_parse(text)` | `(str) -> str` |
+| `base64_encode(data, len)` | `(i64, i32) -> str` |
+| `to_hex(data, len)` | `(i64, i32) -> str` |
 
-hash: str = crypto.sha1("hello world")
-println(hash)   # hex string
-```
+Usar los métodos como `Crypto.sha256(...)` según la sintaxis de métodos
+estáticos. El wrapper no declara `sha1`, `base64_decode`, ni un valor
+`bytes` administrado automáticamente; ejemplos antiguos que usan
+`crypto.sha1(...)` o interpretan `random_bytes` como `bytes` no corresponden a
+la API actual.
 
-## Encoding
+## Estado y precauciones
 
-```by
-encoded: str = crypto.base64_encode("hello world")
-decoded: str = crypto.base64_decode(encoded)
-```
+- `sha256` usa `ring` en todos los targets y está cubierto con vectores `abc` y
+  entrada vacía en unit tests; el E2E también valida ambos valores conocidos.
+- `random_bytes` usa el mismo CSPRNG del runtime y devuelve un buffer asignado
+  con el allocator de Byle; requiere llamar `Crypto.free_random_bytes`. `i64`
+  es un handle opaco, no un tipo seguro de bytes, y el llamador debe conservar
+  también el tamaño para leerlo con seguridad.
+- `uuid_v4` devuelve texto administrado por Byle. `uuid_parse` valida y
+  normaliza el UUID a su representación textual canónica; ante una entrada
+  inválida devuelve `""` (no un tipo opcional ni un error). Ambos caminos están
+  cubiertos por E2E, incluyendo parseo, igualdad y entrada inválida.
+- `base64_encode` y `to_hex` aceptan un puntero entero y longitud. El wrapper no
+  puede validar que el puntero referencia realmente esa cantidad de bytes; el
+  llamador debe respetar el contrato de memoria.
+- La validación observada en esta etapa corresponde a macOS ARM; todavía hay
+  que compilar y probar el backend `ring` en cada target soportado.
 
-## Random data
-
-```by
-bytes: bytes = crypto.random_bytes(32)
-uuid: str = crypto.uuid_v4()
-println(uuid)   # "550e8400-e29b-41d4-a716-446655440000"
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `sha256(data)` | `fn(data: &str) str` | SHA-256 hash as hex string |
-| `sha1(data)` | `fn(data: &str) str` | SHA-1 hash as hex string |
-| `base64_encode(data)` | `fn(data: &str) str` | Base64 encode |
-| `base64_decode(str)` | `fn(str: &str) str` | Base64 decode |
-| `random_bytes(count)` | `fn(count: i32) bytes` | Cryptographically secure random bytes |
-| `uuid_v4()` | `fn() str` | Generate UUID v4 |
-
-## Example
-
-```by
-use std.crypto
-
-token: str = crypto.sha256("user:password:123")
-println("token: " + token)
-
-id: str = crypto.uuid_v4()
-println("id: " + id)
-```
+Esta biblioteca no ofrece actualmente HMAC, password hashing, JWT ni cifrado
+de alto nivel.

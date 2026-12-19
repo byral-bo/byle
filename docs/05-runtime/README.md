@@ -1,39 +1,51 @@
-# 05-runtime
+# Runtime de Byle
 
-> Documentation del runtime de Byle: libreria static que se linkea a todo binary compilado.
+El runtime Rust implementa las funciones nativas enlazadas por programas Byle.
+El inventario autoritativo de módulos y símbolos exportados es
+[`crates/byc_runtime/src/lib.rs`](../../crates/byc_runtime/src/lib.rs); esta
+página resume los 33 módulos `pub mod` de ese crate. La presencia de un módulo
+no implica cobertura completa ni paridad entre plataformas: consulta
+[`tests/SYNTAX_CHECKLIST.md`](../../tests/SYNTAX_CHECKLIST.md).
 
-## Files
+## Documentación
 
-| Documento | Description | Status |
-|-----------|-------------|--------|
-| `memory.md` | Assignment y deallocation de memory (`by_alloc`/`by_free`) | ✅ |
-| `allocator.md` | Estrategia de allocation y limitacionis | ✅ |
-| `scheduler.md` | Thread pool y async/await | ✅ |
-| `panic.md` | Manejo de errors fatalis | ✅ |
-| `startup.md` | Secuencia de inicio del runtime | ✅ |
-| `platform.md` | Abstraction de plataforma (OS) | ✅ |
+| Tema | Documento |
+|---|---|
+| Asignación y liberación de memoria | [memory.md](memory.md), [allocator.md](allocator.md) |
+| Tasks async y ciclo de vida de handles | [scheduler.md](scheduler.md) |
+| Inicio del runtime | [startup.md](startup.md) |
+| Panic | [panic.md](panic.md) |
+| Abstracciones por plataforma | [platform.md](platform.md) |
 
-## Modulis del runtime
+## Módulos compilados
 
-| Module (Rust) | Lines | Functions exportadas |
-|---------------|--------|---------------------|
-| `memory.rs` | 67 | `by_alloc`, `by_free`, `by_retain`, `by_release` |
-| `io.rs` | 202 | `by_print`, `by_println`, `by_input`, `by_open`, `by_read_str`, `by_write_str`, `by_close`, `by_sleep`, `by_now` |
-| `string.rs` | 584 | `by_strlen`, `by_concat`, `by_i64_to_str`, `by_str_builder_*`, `by_str_*`, `by_getenv`/`by_setenv` |
-| `list.rs` | 595 | `by_list_new`, `by_list_push`, `by_list_pop`, `by_list_get`, `by_list_set`, `by_list_len`, `by_list_map`, `by_list_filter`, `by_iter_*` |
-| `dict.rs` | 400 | `by_dict_new`, `by_dict_get`, `by_dict_set`, `by_dict_len`, `by_struct_to_json`, `by_json_to_struct` |
-| `net.rs` | 285 | `by_tcp_listen`, `by_tcp_read`, `by_tcp_write`, `by_ws_*`, `by_ptr_*`, `by_sha1`, `by_base64_encode` |
-| `async_.rs` | 152 | `by_spawn_task`, `by_await_task`, `by_yield` |
-| `channel.rs` | 191 | `by_channel_new`, `by_channel_send`, `by_channel_recv`, `by_channel_close`, `by_channel_len`, `by_channel_free` |
-| `thread.rs` | 19 | `by_spawn_thread`, `by_join_thread` |
-| `datetime.rs` | 192 | `by_datetime_now/parse/format/from_ymdhms` |
-| `date.rs` | 143 | `by_date_today/from_ymd/parse` |
-| `bytes.rs` | 95 | `by_bytes_new/get/set/to_hex/from_hex/to_base64` |
-| `decimal.rs` | 58 | `by_decimal_from_str/to_str/round/truncate` |
-| `uuid.rs` | 41 | `by_uuid_v4/parse` |
-| `url.rs` | 47 | `by_url_scheme/host/port/path/query` |
-| `regex.rs` | 91 | `by_regex_new/is_match/find/replace` |
-| `panic.rs` | 6 | `by_panic` |
-| `task.rs` | 41 | Interno: `PollState`, `BoxedFuture` |
+| Módulo Rust | Responsabilidad principal |
+|---|---|
+| `assert` | Aserciones del runtime |
+| `async_` | Pool de workers, spawn, await y release de tasks |
+| `big_int` | Operaciones de enteros grandes |
+| `bytes` | Buffers binarios y codificación hexadecimal/base64 |
+| `channel` | Canales entre threads |
+| `cli` | Parseo de argumentos de línea de comandos |
+| `crypto` | Hash y generación de bytes aleatorios |
+| `csv` | Parseo y serialización CSV |
+| `date`, `datetime`, `duration` | Fechas, horas, datetimes y duraciones |
+| `decimal` | Conversión y operaciones decimales |
+| `deque`, `linked_list`, `list`, `queue`, `set`, `stack` | Colecciones nativas |
+| `dict` | Diccionarios y conversión JSON/struct |
+| `error` | Tipos y utilidades internas de error |
+| `io` | Consola, archivos y tiempo básico |
+| `log` | Logging |
+| `memory` | Allocator, retain/release y destructores de payloads |
+| `net` | TCP, WebSocket y helpers de punteros |
+| `panic` | Salida por panic |
+| `path_`, `platform` | Rutas y operaciones dependientes del sistema operativo |
+| `regex` | Expresiones regulares |
+| `string` | Strings, builders y entorno |
+| `sync`, `thread` | Primitivas de sincronización y threads |
+| `url` | Parseo y composición de URLs |
+| `uuid` | Identificadores UUID |
 
-**Total: ~3350 lines de Rust. 88 functions `extern "C"` exportadas.**
+La biblioteca estándar Byle (`std/*.by`) es una capa separada de wrappers; su
+inventario y nivel de cobertura están en
+[`docs/04-standard-library/README.md`](../04-standard-library/README.md).

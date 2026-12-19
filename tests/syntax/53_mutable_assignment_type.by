@@ -1,0 +1,5 @@
+fn main() i32:
+    value: ^i32 = 1
+    value = 2
+    print(value.to_str())
+    return 0

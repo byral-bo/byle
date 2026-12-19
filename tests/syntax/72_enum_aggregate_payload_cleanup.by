@@ -1,0 +1,56 @@
+enum InnerValue:
+    Text(str)
+    Count(i32)
+
+struct Metadata:
+    label: str
+
+struct Record:
+    value: InnerValue
+    metadata: Metadata
+
+enum Event:
+    Record(Record)
+    Count(i32)
+
+fn make_event() Event:
+    value = InnerValue.Text("nested enum text".clone())
+    metadata = Metadata { label: "metadata label".clone() }
+    record = Record { value: value, metadata: metadata }
+    return Event.Record(record)
+
+fn make_count() Event:
+    return Event.Count(42)
+
+fn discard_event(early: bool) i32:
+    event = make_event()
+    if early:
+        return 1
+    return 2
+
+fn main() i32:
+    for iteration in range(25):
+        event = make_event()
+        match event:
+            Event.Record(record):
+                match record.value:
+                    InnerValue.Text(text):
+                        if text != "nested enum text" or record.metadata.label != "metadata label":
+                            return 1
+                    InnerValue.Count(_):
+                        return 2
+            Event.Count(_):
+                return 3
+
+        count = make_count()
+        match count:
+            Event.Count(value):
+                if value != 42:
+                    return 4
+            Event.Record(_):
+                return 5
+
+        if discard_event(iteration % 2 == 0) == 0:
+            return 6
+    print("PASS: nested aggregate enum payloads survive and clean up")
+    return 0

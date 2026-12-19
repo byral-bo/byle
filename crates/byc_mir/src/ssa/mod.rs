@@ -81,6 +81,7 @@ pub enum SsaInst {
         dest: SsaValueId,
         handle: SsaValueId,
         return_type: MirType,
+        release_handle: bool,
     },
     /// For non-promotable allocas (heap types, field_ptr): store value to alloca
     Store { dest: usize, value: SsaValueId },
@@ -909,6 +910,7 @@ pub fn convert_function(func: &MirFunction) -> Option<SsaFunction> {
                     dest,
                     handle,
                     return_type,
+                    release_handle,
                 } => {
                     let new_dest = ssa.values.len();
                     ssa.values.push(SsaValue {
@@ -920,6 +922,7 @@ pub fn convert_function(func: &MirFunction) -> Option<SsaFunction> {
                         dest: new_dest,
                         handle: handle_id,
                         return_type: return_type.clone(),
+                        release_handle: *release_handle,
                     });
                     alloca_current.insert(*dest, new_dest);
                     stacks.entry(*dest).or_default().push(new_dest);
@@ -945,6 +948,12 @@ pub fn convert_function(func: &MirFunction) -> Option<SsaFunction> {
                     });
                     alloca_current.insert(*dest, new_dest);
                     stacks.entry(*dest).or_default().push(new_dest);
+                }
+                // Ownership markers are consumed by BorrowAnalysis before MIR
+                // reaches SSA construction; retain exhaustiveness here so a
+                // misplaced marker is visible in the invariant below.
+                MirInst::DropIfOwned { .. } => {
+                    return None;
                 }
             }
         }
@@ -1517,49 +1526,6 @@ fn resolve_value(
                 })
         }
         MirValue::Param(id) => param_ids.get(*id).copied().unwrap_or(*id),
-    }
-}
-
-/// Get the type of a MirValue.
-fn value_type(
-    value: &MirValue,
-    func: &MirFunction,
-    promotable: &HashSet<usize>,
-    _ssa: &SsaFunction,
-) -> MirType {
-    match value {
-        MirValue::Constant(c) => match c {
-            MirConstant::I32(_) => MirType::I32,
-            MirConstant::I64(_) => MirType::I64,
-            MirConstant::F64(_) => MirType::F64,
-            MirConstant::Bool(_) => MirType::Bool,
-            MirConstant::String(_) => MirType::Str,
-            MirConstant::Void => MirType::Void,
-            MirConstant::Null => MirType::Ptr(Box::new(MirType::Void)),
-        },
-        MirValue::Local(id) => {
-            if promotable.contains(id) {
-                // Get type from alloca
-                func.basic_blocks
-                    .iter()
-                    .flat_map(|b| b.insts.iter())
-                    .find_map(|inst| {
-                        if let MirInst::Alloca { dest, type_, .. } = inst {
-                            if *dest == *id {
-                                Some(type_.clone())
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or(MirType::I32)
-            } else {
-                MirType::I32
-            }
-        }
-        MirValue::Param(id) => func.params.get(*id).cloned().unwrap_or(MirType::I32),
     }
 }
 

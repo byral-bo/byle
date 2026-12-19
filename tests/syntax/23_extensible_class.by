@@ -1,0 +1,15 @@
+class Animal:
+    fn speak() str:
+        return "animal"
+
+class Dog :: Animal:
+    fn speak() str:
+        return "dog"
+
+fn main():
+    animal = Animal()
+    dog = Dog()
+    if animal.speak() != "animal":
+        print("FAIL: base class method returned the wrong value")
+    if dog.speak() != "dog":
+        print("FAIL: subclass override returned the wrong value")

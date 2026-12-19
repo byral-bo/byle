@@ -1,0 +1,5 @@
+fn invalid(...values: i32 = 1):
+    print(values.len())
+
+fn main():
+    invalid()

@@ -1,0 +1,2 @@
+fn main():
+    first, second = (missing_value(), 1)

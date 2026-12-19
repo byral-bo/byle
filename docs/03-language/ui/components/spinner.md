@@ -171,5 +171,5 @@ CircularProgressIndicator(
 ## Referencias
 
 - [progress](progress.md)
-- [skeleton](skeleton.md)
+- [skeleton (componente planificado)](README.md#feedback)
 - [Componentes nativos](README.md)

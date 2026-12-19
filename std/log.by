@@ -1,10 +1,10 @@
 @link "c"
-extern fn by_log_debug(ptr)
-extern fn by_log_info(ptr)
-extern fn by_log_warn(ptr)
-extern fn by_log_error(ptr)
-extern fn by_log_set_level(i32)
-extern fn by_log_set_output(ptr) i32
+extern fn by_log_debug(arg0: ptr)
+extern fn by_log_info(arg0: ptr)
+extern fn by_log_warn(arg0: ptr)
+extern fn by_log_error(arg0: ptr)
+extern fn by_log_set_level(arg0: i32)
+extern fn by_log_set_output(arg0: ptr) i32
 extern fn by_log_set_console()
 
 LOG_DEBUG := 0

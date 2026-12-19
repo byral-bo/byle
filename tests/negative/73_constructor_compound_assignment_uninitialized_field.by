@@ -1,0 +1,9 @@
+class Incomplete:
+    value: ^i32
+
+    Incomplete():
+        this.value += 1
+
+fn main():
+    item = Incomplete()
+    print(item.value.to_str())

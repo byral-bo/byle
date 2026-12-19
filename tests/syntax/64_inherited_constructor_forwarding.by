@@ -1,0 +1,16 @@
+class Parent:
+    value: i32
+
+    Parent(value: i32):
+        this.value = value
+
+class Child :: Parent:
+    fn marker() i32:
+        return 1
+
+fn main():
+    child = Child(42)
+    if child.value == 42:
+        print("PASS: child forwards arguments to inherited constructor")
+    else:
+        print("FAIL: inherited constructor argument was not forwarded")

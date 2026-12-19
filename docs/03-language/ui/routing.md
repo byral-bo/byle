@@ -309,7 +309,7 @@ set_meta("description", "Página de inicio de sesión")
 ```byx
 <route path="/search/{query?}" component=search />
 # /search/foo → params.query = "foo"
-# /search     → params.query = None
+# /search     → params.query = none
 ```
 
 ---

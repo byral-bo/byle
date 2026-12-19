@@ -33,6 +33,7 @@ impl ScopeResolver {
                 c.name.clone(),
                 SymKind::Class(ClassDecl {
                     name: c.name.clone(),
+                    is_final: false,
                     type_params: c.type_params.clone(),
                     parent: c.parent.clone(),
                     contracts: c.contracts.clone(),
@@ -85,6 +86,7 @@ impl ScopeResolver {
             Decl::AbstractClass(c) => {
                 let cd = ClassDecl {
                     name: c.name.clone(),
+                    is_final: false,
                     type_params: c.type_params.clone(),
                     parent: c.parent.clone(),
                     contracts: c.contracts.clone(),
@@ -298,7 +300,8 @@ impl ScopeResolver {
         match expr {
             Expr::Literal { .. } => {}
             Expr::Identifier { name, span } => {
-                let found = self.symbols.lookup(name).is_some()
+                let found = name == "__byle_super__"
+                    || self.symbols.lookup(name).is_some()
                     || (name.starts_with('_') && self.symbols.lookup(&name[1..]).is_some());
                 if !found && !is_namespace(name) {
                     self.reporter.report(

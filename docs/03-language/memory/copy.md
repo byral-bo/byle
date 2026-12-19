@@ -1,46 +1,32 @@
-# Copy Semantics
+# Copy semantics
 
-> Los typis numericos y primitivos se copian automaticamente en `y = x`.
+Los valores escalares y los punteros raw se usan por valor y no se incluyen en
+el seguimiento Move de `byc_mir`. La clasificación no se define por “caber en
+ocho bytes”: el tamaño, la representación y el ownership son propiedades
+distintas.
 
-## Typis Copy
+## Clasificación actual del análisis MIR
 
-| Type | Size | Description |
-|------|--------|-------------|
-| `i8` | 1 byte | Signed 8-bit |
-| `i16` | 2 bytis | Signed 16-bit |
-| `i32` | 4 bytis | Signed 32-bit |
-| `i64` | 8 bytis | Signed 64-bit |
-| `u8` | 1 byte | Unsigned 8-bit |
-| `u16` | 2 bytis | Unsigned 16-bit |
-| `u32` | 4 bytis | Unsigned 32-bit |
-| `u64` | 8 bytis | Unsigned 64-bit |
-| `f32` | 4 bytis | Float 32-bit |
-| `f64` | 8 bytis | Float 64-bit |
-| `bool` | 1 byte | `true` / `false` |
-| `char` | 4 bytis | Unicode |
-| `ptr` | 8 bytis | Raw pointer |
+| Familia | Tratamiento general |
+|---|---|
+| Enteros, flotantes, `bool`, `char`, `ptr` | No Move; se pueden reutilizar como valores. |
+| `str`, listas, dict, set, queue, stack, deque, linked list, box, channel | Move; se rastrea el consumo y la limpieza de valores vivos en retornos cubiertos. |
+| `bytes` | Fuera del Move genérico; usa gestión manual mediante su API específica. |
+| Slices, arrays fijos y structs | Fuera del Move genérico; no inferir que sus campos pointer-backed se clonan o destruyen recursivamente. |
+| `Result<T, str>` | Agregado etiquetado con ownership condicional del payload; el descarte nativo limpia los payloads activos con destructor y E2E cubre `str`/`[i32]`; matriz completa y paridad WASM pendientes. |
 
-## Comportamiento
+La fuente de la clasificación es `is_move_type` en
+`crates/byc_mir/src/mir/mod.rs`; las reglas del análisis y excepciones están
+descritas en [move](move.md) y [ownership](../types/ownership.md).
+
+## Clonación explícita
 
 ```by
-x: i32 = 42
-y: i32 = x # COPY: ambos vivos
-println(x) # ✅ 42
-println(y) # ✅ 42
-
-a: f64 = 3.14
-b: f64 = a # COPY
-b = 2.71
-println(a) # ✅ 3.14 (a no se modifica)
+original = "Byle"
+copy = original.clone()
 ```
 
-## Dato curioso
-
-Los typis Copy are que caben en **≤ 8 bytes** y no have memory heap asociada.
-Se copian with una instruccion de CPU (`mov`), no there is diferencia de rendimiento
-between pasar by value o by referencia for estos types.
-
-## See also
-
-- `move.md` — Move semantics
-- `clone.md` — Clone explicito for typis Move
+El lowering integrado de `clone()` está cubierto para `str`, lista y
+diccionario. No se garantiza clonación profunda de elementos compuestos ni
+que cualquier tipo tenga `clone()` automáticamente. La prueba de comportamiento
+está en [`25_clone_semantics.by`](../../../tests/syntax/25_clone_semantics.by).

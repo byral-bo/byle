@@ -1,0 +1,30 @@
+use std.task.{Task}
+
+fn main() i32:
+    handle = async: 42
+    if handle == 0:
+        return 1
+    if await handle != 42:
+        return 2
+    if await handle != 42:
+        return 3
+    if not Task.release(handle):
+        return 4
+    if Task.release(handle):
+        return 5
+    if await handle != 0:
+        return 6
+
+    # Awaiting a direct async call releases its temporary handle automatically.
+    if await identity(35) != 42:
+        return 7
+    if await constant_value() != 64:
+        return 8
+    Task.yield_now()
+    return 0
+
+async fn identity(value: i64) i64:
+    return value + 7
+
+async fn constant_value() i64:
+    return 64

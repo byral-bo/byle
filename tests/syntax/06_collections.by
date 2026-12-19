@@ -6,7 +6,7 @@ fn test_lists():
     first = items[0]
     items[0] = 99
     len = items.len()
-    popped = items.pop()
+    popped = items.pop().unwrap()
 
 fn test_dicts():
     scores: ^{str: i32} = {}
@@ -16,13 +16,33 @@ fn test_dicts():
         val = scores.get("ana")
     scores.remove("bob")
 
+    keys_seen = 0
+    for key in scores:
+        if key == "ana":
+            keys_seen += 1
+    if keys_seen != 1:
+        print("FAIL: dictionary iteration must yield keys")
+
 fn test_sets():
     nums: ^set<i32> = set{1, 2, 3}
     nums.add(4)
     has = nums.contains(2)
     nums.remove(2)
 
-fn main():
+fn main() i32:
     test_lists()
     test_dicts()
     test_sets()
+
+    canonical: [i32] = [7, 8]
+    brace_alias: {i32} = [7, 8]
+    generic_alias: list<i32> = [7, 8]
+    if canonical.len() != brace_alias.len():
+        return 1
+    if canonical.len() != generic_alias.len():
+        return 2
+    if canonical[1] != brace_alias[1]:
+        return 3
+    if canonical[1] != generic_alias[1]:
+        return 4
+    return 0

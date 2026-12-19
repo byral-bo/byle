@@ -1,66 +1,40 @@
-# net — TCP networking
+# `std.net`
 
-> Low-level TCP client and server.
-> Import: `use std.net`
-
-## TCP server
+`std.net` currently exposes a small TCP server API:
 
 ```by
-use std.net
+use std.net.{Tcp}
 
-listener: tcp_listener = net.tcp_listen(8080)!
-println("listening on port 8080")
-
-while true:
-    client: tcp_stream = listener.accept()!
-    data: str = client.read(1024)
-    client.write("HTTP/1.1 200 OK\r\n\r\nHello World")
-    client.close()
+fn main() i32:
+    listener = Tcp.listen(8080)
+    if listener < 0:
+        return 1
+    client = Tcp.accept(listener) # blocks until a client connects
+    if client < 0:
+        Tcp.close(listener)
+        return 2
+    request = Tcp.read(client, 4096)
+    written = Tcp.write(client, "response", 8)
+    Tcp.close(client)
+    Tcp.close(listener)
+    return 0
 ```
 
-## TCP client
+| Method | Behavior |
+|---|---|
+| `Tcp.listen(port)` | Bind/listen on the port; returns an opaque `i32` descriptor/handle or `-1`. The current Unix implementation binds all interfaces. |
+| `Tcp.accept(handle)` | Blocking accept; returns a client handle or `-1`. |
+| `Tcp.read(handle, count)` | Read up to `count` bytes as a string; returns `""` for invalid handles, non-positive counts, EOF or read failure. |
+| `Tcp.write(handle, data, length)` | Write up to `length` bytes from `data`; returns bytes written or `-1`. |
+| `Tcp.close(handle)` | Close/remove a handle; returns `0` on success and `-1` for an invalid/closed handle. |
 
-```by
-conn: tcp_stream = net.tcp_connect("example.com", 80)!
-conn.write("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
-response: str = conn.read(4096)
-conn.close()
-```
+Descriptors are opaque and their numeric meaning differs by platform. `accept`
+blocks, and the current module has no client-connect, bound-port lookup, timeout,
+or nonblocking APIs. In particular, port `0` can request an ephemeral listener
+but the API cannot report which port was assigned. Treat the current module as
+an experimental server primitive, not a complete networking library.
 
-## tcp_listener
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `net.tcp_listen(port)` | `fn(port: i32) tcp_listener!` | Start listening |
-| `.accept()` | `fn() tcp_stream!` | Accept connection (blocks) |
-| `.close()` | `fn()` | Stop listening |
-
-## tcp_stream
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `net.tcp_connect(host, port)` | `fn(host: &str, port: i32) tcp_stream!` | Connect to host |
-| `.read(count)` | `fn(count: i32) str` | Read up to N bytes |
-| `.read_all()` | `fn() str` | Read until connection closes |
-| `.write(data)` | `fn(data: &str)` | Send data |
-| `.close()` | `fn()` | Close connection |
-
-## Example: simple HTTP server
-
-```by
-use std.net
-
-fn handle_request(client: tcp_stream):
-    request: str = client.read(4096)
-    client.write("HTTP/1.1 200 OK\r\n")
-    client.write("Content-Type: text/plain\r\n")
-    client.write("Content-Length: 12\r\n")
-    client.write("\r\n")
-    client.write("Hello World")
-    client.close()
-
-listener: tcp_listener = net.tcp_listen(8080)!
-while true:
-    client: tcp_stream = listener.accept()!
-    handle_request(client)
-```
+[`tests/std_net.by`](../../tests/std_net.by) covers invalid descriptors and
+argument boundaries. A local ephemeral bind/close was also exercised on macOS;
+the repository sandbox denies local socket creation, so that assertion is
+conditionally skipped there.

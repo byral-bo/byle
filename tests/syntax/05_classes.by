@@ -30,8 +30,8 @@ class Dog :: Animal:
     fn speak() str:
         return "guau!"
 
-    new(name: str):
-        this.name = name
+    new(^name: str):
+        super(name.clone())
 
 fn main():
     p = Point(10, 20)

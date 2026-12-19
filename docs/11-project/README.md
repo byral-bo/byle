@@ -15,7 +15,7 @@
 | `benchmarks.md` | Benchmark methodology |
 | `test-checklist.md` | Pre-release test checklist |
 | `syntax-roadmap.md` | Syntax feature roadmap |
-| `self-hosting.md` | Self-hosting compiler plan |
+| `self-hosting.md` | Archived self-hosting proposal; see [`docs/14-self-hosting.md`](../14-self-hosting.md) for verified current status |
 
 ## Current Focus
 

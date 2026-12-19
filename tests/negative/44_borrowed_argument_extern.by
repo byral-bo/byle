@@ -1,0 +1,4 @@
+extern fn retain_for_later(value: &str)
+
+fn pass_borrowed(value: &str):
+    retain_for_later(value)

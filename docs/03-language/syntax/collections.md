@@ -1,287 +1,69 @@
-# Collections
+# Sintaxis de colecciones
 
-**Status:** [x] Documentación completa de sintaxis. [ ] Implementación en compilador.
-
-## Principios de diseño
-
-- **snake_case** para todos los tipos (`list`, `set`, `dict`, `queue`, `stack`)
-- **Sin `new`**: `Type{valores}` para constructor literal, `Type()` para vacío
-- **Sin `;`**: Byle no usa punto y coma
-- **Ortogonalidad total**: `^`, `&`, `?`, `!` funcionan en todas las colecciones
-- **Consistencia**: métodos como `.push()`, `.pop()`, `.len()` iguales en todas
-
----
-
-## Lista `[T]`
-
-Colección ordenada y mutable (si es `^[T]`).
+Formas centrales del parser; la forma canónica de lista es `[T]`. Ver
+[referencia principal](../../15-byle-syntax-reference.md) y
+[estado de tipos](../types/collections.md).
 
 ```by
-items = [1, 2, 3]                   # [i32] inferido
-items: [i32] = [1, 2, 3]           # explícito, inmutable
-items: ^[str] = ["a", "b"]          # mutable
-items: ^[i32] = []                  # mutable vacío
-items = ^[]                         # mutable vacío inferido
-items = ^[1, 2]                     # mutable con valores inferido
-items: &[i32] = &[1, 2]            # borrow
-items: ^&[i32]                      # mutable borrow
-items: ^&[i32]?                     # mutable borrow opcional
-items: ^&[i32]!                     # mutable borrow con error
+# Lista dinámica
+items: ^[i32] = [10, 20, 30]
+items.push(40)
+first = items[0]
+items[0] = 99
+count = items.len()
 
-# Métodos
-items.len()
-items.push(4)
-items.pop()                         # Option<T>
-items[0]                            # indexado
-items.get(0)                        # Option<T> (seguro)
-items.first()                       # Option<T>
-items.last()                        # Option<T>
-items.insert(1, 99)
-items.remove(0)
-items.contains(2)
-items.index_of(2)                   # Option<i32>
-items.map(fn(x) x * 2)
-items.filter(fn(x) x > 0)
-items.fold(0, fn(acc, x) acc + x)
-items.reverse()
-items.sort()
-items.chunk(2)                      # [[1,2], [3,4], ...]
-items.clear()
+owned_names: ^[str] = ["temp".clone()]
+owned_names.clear() # destruye los elementos propietarios soportados
 
-# Conversión
-items.to_array()
-items.to_set()
-items.to_queue()
-items.to_stack()
-items.to_deque()
+# Retiran el elemento y transfieren su ownership al llamador.
+last = items.pop()
+first = items.pop_first()
+removed = items.remove_at(1) # índice entero
+
+# Array fijo: tamaño parte del tipo
+fixed: [i32, 3] = [10, 20, 30]
+
+# Diccionario
+scores: ^{str: i32} = {"ana": 10}
+scores["bob"] = 20
+value = scores.get("ana")
+
+# Set
+ids: ^set<i32> = set{1, 2, 3}
+ids.add(4)
+
+# Tupla y slice
+pair = (7, "seven")
+view: &[i32] = fixed[0..2]
 ```
 
----
+`{T}` y `list<T>` se aceptan por compatibilidad y se normalizan al mismo nodo
+AST que `[T]`; `{K: V}` es diccionario. Preferir `[T]` para listas. No inferir que
+cada método está disponible para cada colección por similitud de nombres.
+`clear()` conserva el handle de la lista y vacía sus elementos. Para strings y
+handles de contenedores con destructor soportado, el compilador destruye cada
+elemento antes de vaciarla; el comportamiento se prueba en native y WASM para
+strings y listas anidadas. La destrucción de elementos agregados y algunos
+contenedores de WASM sigue incompleta.
+`pop()`, `pop_first()` y `remove_at(index)` devuelven `Option<T>`: `Some(value)`
+transfiere el ownership al llamador, y lista vacía o índice fuera de rango
+devuelven `none`. Usa `unwrap()`, `unwrap_or(...)`, `is_some()` o `match` para
+consumir el resultado. El índice de `remove_at` debe ser entero. Las tres
+operaciones se ejecutan en nativo y WASM; véase
+[`57_owned_list_removal_transfer.by`](../../../tests/syntax/57_owned_list_removal_transfer.by).
 
-## Array `[T, N]`
+## Mutabilidad y borrowing
 
-Tamaño fijo conocido en compile-time.
+Un binding mutable usa `^T`; un préstamo inmutable usa `&T` y uno mutable
+`^&T`. Las reglas de aliasing y lifetimes deben leerse junto con
+[ownership](../types/ownership.md). Los ejemplos de loops mutables, slices y
+colecciones anidadas deben añadirse a la suite E2E antes de declararlos
+conformes.
 
-```by
-arr: [i32, 5] = [1, 2, 3, 4, 5]    # array fijo
-arr: [i32, 100] = []                 # array de 100 ceros
-arr: ^[str, 10] = ["a", "b"]        # array mutable (raro)
-arr: [i32, 5]?                      # array opcional
+## Semántica que aún requiere matriz de pruebas
 
-# Matrices
-grid: [[i32, 3], 3] = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-]
-cube: [[[i32, 5], 5], 5] = []
-
-# Métodos
-arr.len()                           # constante (compile-time)
-arr[0] = 99                         # asignación directa
-arr.to_list()                       # → [T]
-slice = arr[1..3]                   # &[i32] slice
-```
-
-**Lista vs Array:**
-- `[T]` = lista (tamaño dinámico)
-- `[T, N]` = array (tamaño fijo)
-- `[1, 2, 3]` sin tipo = lista (porque no especifica tamaño)
-
----
-
-## Set `set<T>`
-
-Colección no ordenada sin duplicados.
-
-```by
-nums = set{1, 2, 3}                 # set<i32> inferido
-nums: set<i32> = set{1, 2, 3}
-nums: ^set<str> = set{"a", "b"}
-nums: ^set<i32> = set()             # vacío
-nums = set()                        # vacío inferido
-nums: ^set<i32>?
-
-# Métodos
-nums.len()
-nums.contains(2)
-nums.add(4)
-nums.remove(2)
-nums.clear()
-
-# Operaciones de conjunto
-a = set{1, 2, 3}
-b = set{3, 4, 5}
-a.union(b)
-a.intersection(b)
-a.difference(b)
-a.symmetric_difference(b)
-a.is_subset(b)
-
-# Conversión
-nums.to_list()
-nums.to_array()
-```
-
----
-
-## Dict `{K: V}`
-
-```by
-d = {"a": 1, "b": 2}                # {str: i32} inferido
-d: {str: i32} = {"a": 1}
-d: ^{str: i32} = {}                 # mutable vacío
-d = {}                              # vacío inferido
-d: ^{str: i32}?
-
-# Métodos
-d.len()
-d["key"]                            # crash si no existe
-d.get("key")                        # Option<V>
-d.has("key")
-d.keys()                            # [K]
-d.values()                          # [V]
-d.items()                           # [(K, V)]
-d["key"] = value
-d.remove("key")                     # Option<V>
-d.clear()
-
-# Iteración
-for key, val in d:
-    print(key)
-    print(val)
-```
-
----
-
-## Queue `queue<T>`
-
-FIFO — primero en entrar, primero en salir.
-
-```by
-q = queue{1, 2, 3}                  # queue<i32> inferido
-q: ^queue<i32> = queue()
-q: ^queue<i32> = queue{1, 2, 3}
-q: ^queue<i32>?
-
-q.push(4)                           # encolar
-val = q.pop()                       # desencolar, Option<T>
-front = q.peek()                    # Option<T> (sin sacar)
-q.len()
-q.clear()
-
-q.to_list()
-q.to_stack()
-q.to_deque()
-```
-
----
-
-## Stack `stack<T>`
-
-LIFO — último en entrar, primero en salir.
-
-```by
-s = stack{1, 2, 3}
-s: ^stack<i32> = stack()
-s: ^stack<str> = stack{"a", "b"}
-
-s.push(4)                           # apilar
-val = s.pop()                       # desapilar, Option<T>
-top = s.peek()                      # Option<T>
-s.len()
-s.clear()
-
-s.to_list()
-s.to_queue()
-```
-
----
-
-## Deque `deque<T>`
-
-Doble extremo — push/pop en ambos lados.
-
-```by
-dq = deque{1, 2, 3}
-dq: ^deque<i32> = deque()
-
-dq.push_front(0)
-dq.push_back(4)
-val = dq.pop_front()                # Option<T>
-val = dq.pop_back()                 # Option<T>
-front = dq.peek_front()
-back = dq.peek_back()
-dq.len()
-dq.clear()
-
-dq.to_list()
-dq.to_queue()
-dq.to_stack()
-```
-
----
-
-## Linked List `linked_list<T>`
-
-```by
-ll = linked_list{1, 2, 3}
-ll: ^linked_list<i32> = linked_list()
-
-ll.push_front(0)
-ll.push_back(4)
-val = ll.pop_front()
-val = ll.pop_back()
-ll.insert(2, 99)
-ll.remove(1)
-ll.first()
-ll.last()
-ll.get(2)                           # Option<T>
-ll.len()
-
-ll.to_list()
-```
-
----
-
-## String `str`
-
-```by
-s = "hello world"
-
-s.len()
-s[0]                                # 'h' como char
-s.char_at(0)                        # Option<char>
-s.contains("world")
-s.starts_with("hello")
-s.ends_with("world")
-s.index_of("world")                  # Option<i32>
-
-s += "!"                            # solo ^str
-s.to_upper()
-s.to_lower()
-s.trim()
-s.replace("world", "byle")
-s.substr(0, 5)                      # "hello"
-s.split(" ")                        # ["hello", "world"]
-s.to_list()                         # ['h','e','l',...]
-```
-
----
-
-## Tabla de ortogonalidad
-
-| Tipo | `?` | `!` | `^` | `&` | `^&` |
-|------|-----|-----|-----|-----|------|
-| `i32` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `str` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `[T]` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `[T,N]` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `set<T>` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `{K:V}` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `queue<T>` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `stack<T>` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `deque<T>` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `linked_list<T>` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `(T, U)` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `&[T]` (slice) | ✅ | ✅ | ❌ | ❌ | ❌ |
+Para listas, arrays, dicts, sets, queues, stacks, deques y linked lists, probar
+por separado: creación vacía/no vacía, inferencia, lectura/escritura, límites,
+iteración, move/copy, `clone`, mutación por préstamo, destrucción y errores de
+tipo. La implementación del runtime por sí sola no prueba que sintaxis,
+typechecker y backend estén conectados correctamente.

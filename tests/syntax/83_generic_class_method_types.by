@@ -1,0 +1,18 @@
+class Cell<T: Copy>:
+    value: T
+
+    fn set(value: T):
+        this.value = value
+
+    fn get() T:
+        return this.value
+
+fn needs_i32(value: i32):
+    return
+
+fn main():
+    cell: Cell<i32> = Cell{value: 7}
+    cell.set(9)
+    needs_i32(cell.get())
+    if cell.get() != 9:
+        print("FAIL: generic class method return substitution")

@@ -1,108 +1,49 @@
-# Pipeline
+# Pipeline de compilación
 
-> Orchestrador que conecta todas fasis del compiler.
-> Crate: `byc_driver/src/pipeline.rs` (566 lines).
+El pipeline vigente se coordina en
+[`crates/byc_driver/src/pipeline/mod.rs`](../../crates/byc_driver/src/pipeline/mod.rs).
+El detalle arquitectónico y el mapa de crates están en
+[architecture-current.md](architecture-current.md).
 
-## Responsabilidad
+## Fases principales
 
-El pipeline coordina execution secuencial de todas fasis del compiler:
-desde code source hasta binary final.
+1. **Entrada y frontend:** el driver puede inyectar el prelude nativo; el
+   lexer produce tokens y el parser construye el programa.
+2. **Imports y HIR:** se resuelven imports y se desazucara el AST a HIR.
+3. **Semántica:** `SemanticAnalyzer` revisa declaraciones, scopes y tipos.
+4. **MIR:** `Lowerer` genera MIR y `Optimizer` aplica optimizaciones MIR.
+5. **Ownership:** `BorrowAnalysis` detecta errores de movimiento/préstamo y
+   añade cleanup en los casos implementados.
+6. **Build:** el backend convierte MIR a LLVM IR, emite un objeto y lo enlaza
+   con las bibliotecas requeridas por el target.
 
-## Pipeline functions
+`by check` ejecuta análisis semántico, lowering MIR, optimización MIR y
+validación de ownership, pero no genera ni enlaza un ejecutable. El build
+detiene codegen si quedan errores semánticos o de movimiento.
 
-### build_source
+El backend llama a `compile_with_ssa`: la conversión SSA es experimental y
+puede dejar funciones en el flujo no-SSA. El pipeline no debe documentarse
+como si cada función pasara necesariamente por SSA.
 
-```rust
- fn build_source(source: &str, file_name: &str, output_path: &Path) -> Result<(), String> {
- // Dev builds: no LTO
- let mir_output = Self::compile(source)?;
- let module = compile_functions(&mir_output)?;
- optimize_module(&module, OptimizationLevel::Default);
- emit_object(&module, obj_path, OptimizationLevel::Default)?;
- linker.link(&[obj_path], output_path, runtime_lib, false, &links)
-}
+## Targets y runtime
+
+El build nativo usa LLVM y el runtime Rust nativo. WASM usa un runtime separado;
+su cobertura no se deduce de pruebas nativas. El modo freestanding omite el
+runtime suministrado y requiere que el target provea las implementaciones
+externas necesarias.
+
+El CLI también soporta el flujo experimental `.byx` de `byc_ui`; no es otra
+etapa del compilador `.by`.
+
+## Inspección
+
+```sh
+by parse file.by
+by check file.by
+by mir file.by
+by build file.by
 ```
 
-### build_source_release
-
-```rust
- fn build_source_release(source: &str, file_name: &str, output_path: &Path) -> Result<(), String> {
- // Release builds: -O3 + LTO
- let mir_output = Self::compile(source)?;
- let module = compile_functions(&mir_output)?;
- optimize_module(&module, OptimizationLevel::Aggressive);
- emit_object(&module, obj_path, OptimizationLevel::Aggressive)?;
- linker.link(&[obj_path], output_path, runtime_lib, true, &links)
-}
-```
-
-### compile
-
-```rust
-fn compile(source: &str) -> Result<MirOutput, String> {
- // 1. Lexer: source → tokens
- let tokens = lexer::tokenize(source)?;
- 
- // 2. Parser: tokens → AST (with error recovery)
- let (module, parse_errors) = parser::parse(&tokens);
- if !parse_errors.is_empty() { return Err(format_errors(parse_errors)); }
- 
- // 3. HIR: desugar AST
- let hir = hir::desugar(&module);
- 
- // 4. Semantic: type check + scope
- let mut type_checker = TypeChecker::new();
- type_checker.check_module(&hir)?;
- let typed_ast = type_checker.typed_ast();
- 
- // 5. MIR Lowering: AST → MIR
- let mut mir = mir::lower(typed_ast);
- 
- // 6. Borrow Analysis
- let mut borrow_analysis = BorrowAnalysis::new();
- borrow_analysis.run(&mut mir);
- if !borrow_analysis.errors().is_empty() { return Err(join_errors(borrow_analysis.errors())); }
- 
- // 7. SSA Construction
- ssa::transform(&mut mir);
- 
- // 8. MIR Optimization
- optimize(&mut mir);
- 
- Ok(MirOutput { module: mir, ... })
-}
-```
-
-## CLI integration
-
-```rust
-// byc_cli/src/main.rs
-fn main() {
- let args = parse_args();
- let source = read_file(&args.file);
- 
- let result = if args.release {
- Pipeline::build_source_release(&source, &args.file, &args.output)
- } else {
- Pipeline::build_source(&source, &args.file, &args.output)
- };
- 
- match result {
- Ok(()) => println!("Build complete: {}", args.output),
- Err(e) => eprintln!("Build error: {}", e),
- }
-}
-```
-
-## Modes
-
-| Mode | Command | Optimization | LTO | Uso |
-|------|---------|-------------|-----|-----|
-| Debug | `by build` | Default (-O0) | No | Desarrollo |
-| Release | `by build --release` | Aggressive (-O3) | Si | Production |
-| Check | `by check` | Only analysis | No | Type-check rapido |
-
-## See also
-
-- `overview.md` — Diagrama del pipeline
-- `lexer.md` → `parser.md` → `hir.md` → `semantic.md` → `mir.md` → `borrow-analysis.md` → `ssa.md` → `optimizer.md` → `codegen.md` → `linker.md`
+Para cada característica, usa pruebas de parser, semántica y ejecución
+apropiadas. Una prueba de `parse` o `check` por sí sola no demuestra el
+comportamiento del binario.

@@ -1,0 +1,18 @@
+class Parent:
+    value: i32
+
+    Parent(value: i32 = 23):
+        this.value = value
+
+class Child :: Parent:
+    own: i32
+
+    Child():
+        this.own = 5
+
+fn main():
+    child = Child()
+    if child.value == 23 and child.own == 5:
+        print("PASS: explicit child constructor applies inherited parent defaults")
+    else:
+        print("FAIL: explicit child constructor skipped parent defaults")

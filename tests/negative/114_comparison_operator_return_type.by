@@ -1,0 +1,9 @@
+final class Scalar:
+    value: i32
+
+    fn op_eq(this, other: Scalar) i32:
+        return this.value - other.value
+
+fn main():
+    value = Scalar { value: 3 }
+    invalid = value == value

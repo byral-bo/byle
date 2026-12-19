@@ -1,0 +1,14 @@
+fn main() i32:
+    name = "Byle"
+    count = 7
+    enabled = true
+    ratio = 3.5
+    small: f32 = 1.25
+    letter = 'λ'
+    message = "name={name}; count={count}; math={2 + 2}; call={value()}; bool={enabled}; float={ratio}/{small}; char={letter}; braces=\{ok\}; close=}"
+    if message != "name=Byle; count=7; math=4; call=9; bool=true; float=3.5/1.25; char=λ; braces=\{ok\}; close=}":
+        return 1
+    return 0
+
+fn value() i32:
+    return 9

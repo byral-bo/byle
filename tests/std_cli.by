@@ -3,8 +3,9 @@ use std.cli.{Cli}
 fn main():
     Cli.define(&"port", &"p", &"server port", &"8080")
     Cli.define(&"verbose", &"v", &"verbose output", &"false")
+    Cli.define(&"retries", &"r", &"retry count", &"3")
 
-    handle := Cli.parse()
+    Cli.parse()
 
     if Cli.has(&"port") == false:
         println(&"FAIL: has(port)")
@@ -21,14 +22,27 @@ fn main():
     if verbose == false:
         println(&"FAIL: get_bool(verbose)")
 
+    if Cli.has(&"retries"):
+        println(&"FAIL: has(retries) should be false for an omitted option")
+    if Cli.get(&"retries") != "":
+        println(&"FAIL: get(retries) should be empty when omitted")
+    if Cli.get_int(&"retries") != 3:
+        println(&"FAIL: get_int(retries) should use the declared default")
+
     if Cli.argc() != 1:
         println(&"FAIL: argc " + Cli.argc() as str)
     first := Cli.arg(0)
     if first != "in.txt":
         println(&"FAIL: arg(0) got '" + first + "'")
+    if Cli.arg(-1) != "":
+        println(&"FAIL: arg(-1) should be empty")
+    if Cli.arg(1) != "":
+        println(&"FAIL: out-of-range arg should be empty")
 
     help := Cli.help()
     if help == "":
         println(&"FAIL: help empty")
+    if not help.contains("port"):
+        println(&"FAIL: help omitted port definition")
 
     println(&"cli: ok")

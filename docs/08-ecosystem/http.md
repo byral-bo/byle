@@ -61,7 +61,7 @@ use http.client
 client = client { timeout: 10 }
 
 # GET
-ris = client.get("https://api.github.com/repos/kyal-tech/byle")
+ris = client.get("https://api.github.com/repos/byral-bo/byle")
 if res.is_ok:
  print(res.body)
 

@@ -1,111 +1,82 @@
-# Ownership
+# Ownership, move, copy y borrowing
 
-**Status:** [x] `^` = mutable, `&` = borrow, `^&` = mutable borrow, move by defecto. Borrow checker implemented.
+El lenguaje usa `^T` para binding mutable, `&T` para préstamo inmutable y
+`^&T` para préstamo mutable. El compilador contiene análisis de borrowing y
+tests para casos seleccionados; no debe considerarse un borrow checker
+completo ni equivalente a Rust hasta cerrar los casos de esta página y la
+[matriz de conformidad](../../../tests/SYNTAX_CHECKLIST.md).
 
-## Reglas
+## Modelo implementado y límites
 
-1. **Move by defecto**: `y = x` transfiere ownership de `x` a `y` (for typis no-Copy).
-2. **Borrow with `&`**: `f(&x)` presta `x` without transferir ownership.
-3. **Mutable with `^`**: `x: ^str` declara variable mutable.
-4. **Mutable borrow with `^&`**: `f(^&x)` presta `x` with permiso de modificar.
-5. **Copy automatic**: Typis numericos, `bool`, `char`, `ptr` se copian en `y = x`.
-6. **Clone explicito**: `y = x.clone()` for copiar typis Move.
-7. **One mutable XOR many immutable** en un mismo scope.
-8. **No dangling pointers**: referencias no can outlive al value original.
-9. **No `&` return**: prohibido devolver referencias (evita problemas de lifetime).
+- El análisis MIR trata escalares, `bool`, `char` y `ptr` como no-Move, y
+  rastrea Move para `str`, listas, dict, set, queue, stack, deque, linked list,
+  box y channel. La clasificación está en `is_move_type`.
+- `bytes`, arrays fijos, slices y structs por valor están fuera de esa
+  clasificación general. Esto no equivale a clonación o destrucción recursiva
+  de sus campos.
+- `Result<T, str>` requiere reglas de ownership por discriminante. Los brazos
+  `match` cubiertos tienen limpieza de payload; el descarte también limpia el
+  payload activo. E2E cubre `str` y `[i32]` en el runtime nativo; otros payloads
+  y la paridad WASM (limitada a `str` y listas) aún requieren cobertura.
+- `clone()` tiene lowering integrado cubierto para `str`, listas y diccionarios;
+  la copia de listas no clona recursivamente sus elementos. Ver
+  [clone](../memory/clone.md).
+- Los préstamos tienen análisis y tests seleccionados, pero no se afirma
+  seguridad completa frente a moves, aliasing o referencias colgantes.
+  Los negativos 34/35 confirman exclusión para dos `^&T` y para `&T` combinado
+  con `^&T` sobre el mismo local dentro de una llamada; la E2E 40 confirma que
+  dos `&T` escalares pueden coexistir. No se han probado de forma general
+  aliasing entre sentencias, joins/loops, escapes ni subobjetos. El negativo
+  `tests/negative/62_borrowed_alias_loop_backedge.by` comprueba que el análisis
+  detecta un alias que se vuelve a leer al inicio de la siguiente iteración
+  después de invalidarlo al final de la anterior; no cubre todos los ciclos ni
+  sus combinaciones con escapes y joins.
 
-## Copy vs Move
-
-| Copia (automatic) | Mueve (by defecto) |
-|--------------------|---------------------|
-| `i8`, `i16`, `i32`, `i64` | `str` |
-| `u8`, `u16`, `u32`, `u64` | `{T}` (list) |
-| `f32`, `f64` | `{K:V}` (dict) |
-| `bool`, `char` | `[T, N]` (array) |
-| `ptr` | classes, structs, enums |
-
-## Variables
-
-```by
-x = 42 # inmutable (default), COPY (i32)
-s = "hola" # inmutable (default), OWNED (str)
-x: ^i32 = 0 # mutable, COPY
-buf: ^str = "" # mutable, OWNED
-```
-
-## Parameters
-
-```by
-fn f(s: str) # MOVE: caller pierde ownership
-fn f(s: &str) # BORROW: caller presta
-fn f(s: ^&str) # MUT BORROW: caller presta mutable
-```
-
-## Expressions
+Ejemplo esperado:
 
 ```by
-# Move (default)
-a = "hola"
-b = a # MOVE: a invalido after
-println(a) # ERROR: a fue movido
+number = 42
+number_copy = number
 
-# Borrow
-a = "hola"
-println(&a) # BORROW: a sigue vivo
+text = "hello"
+text_copy = text.clone()
 
-# Mutable borrow
-buf: ^str = ""
-fill(^&buf) # MUT BORROW: buf mutable prestado
-println(buf) # ✅ buf sigue vivo, modificado
+fn inspect(value: &str):
+    print(value)
 
-# Clone (copia explicita)
-a = "hola"
-b = a.clone() # COPY: ambos vivos
-println(a) # ✅ "hola"
-println(b) # ✅ "hola"
-
-# Copy typis (automatic)
-x = 42
-y = x # COPY: ambos vivos
-println(x) # ✅ 42
+inspect(&text)
 ```
 
-## Clasis (without `this` obligatorio)
+No copiar estos ejemplos como prueba de todas las garantías: añadir tests
+positivos y negativos con el driver para cada regla.
 
-```by
-class Point:
- x: ^i32 = 0
- y: ^i32 = 0
+## Matriz Copy/Move
 
- fn move_to(nx: &i32, ny: &i32):
- x = nx # campo directo, without this.x
- y = ny
+La tabla anterior refleja la clasificación MIR actual, no la semántica
+completa de todas las asignaciones, escapes ni estructuras anidadas. Los
+arrays fijos y slices no se clasifican como Move; sus elementos pointer-backed
+requieren cobertura específica antes de prometer ownership seguro.
 
- fn clone():
- Point(x, y)
+## Préstamos y seguridad
 
- fn register():
- poll_events(&this) # autoreferencia with this
-```
+La sintaxis `^&x` y `&x` debe pasar por pruebas de:
 
-## Borrow checker (implemented)
+1. múltiples préstamos inmutables;
+2. exclusión de préstamo mutable con otros préstamos;
+3. asignación a través de préstamo mutable;
+4. préstamo de campos y elementos de colección;
+5. retornos/escape de referencias y referencias a temporales;
+6. duración del préstamo a través de branches, loops y `defer`;
+7. move parcial de structs/enums y uso posterior de campos;
+8. liberación exactly-once y seguridad de clone.
 
-El borrow checker valida:
+La documentación histórica afirmaba que no se pueden devolver referencias;
+eso no debe considerarse regla hasta verificar AST, typechecker y backend. En
+ausencia de pruebas, preferir retornos owned y no depender de referencias
+escapadas.
 
-1. ✅ **Use-after-move**: `y = x; println(x)` → error.
-2. ✅ **Aliasing mutability**: `r1 = ^&x; r2 = &x` → error (uno mutable + otro inmutable).
-3. 🔶 **Dangling references**: `x = &y; drop(y); println(x)` — pendiente.
+## Terminología
 
-## Comparison with Rust
-
-| Concepto | Rust | Byle |
-|----------|------|------|
-| Variable inmutable | `let x` | `x = v` |
-| Variable mutable | `let mut x` | `x: ^T = v` |
-| Move | `y = x` (default) | `y = x` (default) |
-| Borrow | `&x` | `&x` |
-| Mutable borrow | `&mut x` | `^&x` |
-| Clone | `.clone()` | `.clone()` |
-| Copy typis | `#[derive(Copy)]` | Built-in for numericos |
-| Lifetime params | `'a` | **No existen** (prohibido return `&`) |
-| `self` | `self.foo` | `foo` (directo) |
+“Mutable variable” (`^T`) no significa “mutable reference” (`^&T`). La
+mutabilidad de una colección, la del binding y la del préstamo son conceptos
+separados. El operador `^` en expresiones también representa XOR.

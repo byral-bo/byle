@@ -35,6 +35,9 @@ impl Parser {
                         i += 1;
                     }
                 }
+                if depth != 0 {
+                    return Err("unterminated string interpolation: expected '}'".to_string());
+                }
                 let expr_text: String = chars[expr_start..i].iter().collect();
                 let expr = self.parse_interp_expr_text(&expr_text)?;
                 parts.push(expr);

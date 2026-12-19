@@ -1,0 +1,22 @@
+struct OwnedItem:
+    name: str
+    score: i32
+
+fn main() i32:
+    items: ^[OwnedItem] = [OwnedItem { name: "first".clone(), score: 1 }, OwnedItem { name: "last".clone(), score: 2 }]
+    last = items.pop().unwrap()
+    if last.name != "last" or last.score != 2:
+        return 1
+    first = items.pop_first().unwrap()
+    if first.name != "first" or first.score != 1:
+        return 2
+    if items.len() != 0:
+        return 3
+
+    indexed: ^[OwnedItem] = [OwnedItem { name: "left".clone(), score: 3 }, OwnedItem { name: "middle".clone(), score: 4 }, OwnedItem { name: "right".clone(), score: 5 }]
+    middle = indexed.remove_at(1).unwrap()
+    if middle.name != "middle" or middle.score != 4:
+        return 4
+    if indexed.len() != 2 or indexed[1].name != "right":
+        return 5
+    return 0

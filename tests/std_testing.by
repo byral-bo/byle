@@ -1,0 +1,11 @@
+use std.testing.{Assert}
+
+fn main():
+    Assert.true(2 + 2 == 4)
+    Assert.eq(42, 42)
+    Assert.ne(1, 2)
+    Assert.str_eq("byle", "byle")
+    assert(true)
+    assert_eq(42, 42)
+    assert_ne(1, 2)
+    assert_str("byle", "byle")

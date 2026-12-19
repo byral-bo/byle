@@ -1,17 +1,17 @@
 @link "c"
-extern fn by_cli_parse() ptr
+extern fn by_cli_parse()
 extern fn by_cli_argc() i32
-extern fn by_cli_arg(i32) ptr
-extern fn by_cli_has(ptr) i32
-extern fn by_cli_get(ptr) ptr
-extern fn by_cli_get_int(ptr) i64
-extern fn by_cli_get_bool(ptr) i32
-extern fn by_cli_define(ptr, ptr, ptr, ptr) i32
+extern fn by_cli_arg(arg0: i32) ptr
+extern fn by_cli_has(arg0: ptr) i32
+extern fn by_cli_get(arg0: ptr) ptr
+extern fn by_cli_get_int(arg0: ptr) i64
+extern fn by_cli_get_bool(arg0: ptr) i32
+extern fn by_cli_define(arg0: ptr, arg1: ptr, arg2: ptr, arg3: ptr) i32
 extern fn by_cli_help() ptr
 
 final class Cli:
-    static fn parse() i64:
-        by_cli_parse() as i64
+    static fn parse():
+        by_cli_parse()
 
     static fn argc() i32:
         by_cli_argc()

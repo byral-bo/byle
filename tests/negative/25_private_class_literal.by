@@ -1,0 +1,4 @@
+use tests.fixtures.literal_visibility
+
+fn main():
+    vault = Vault { __secret: "not allowed", _token: "not allowed", value: "public" }

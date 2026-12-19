@@ -1,0 +1,9 @@
+contract Drawable:
+    fn draw()
+
+class Incomplete :: Drawable,:
+    fn draw():
+        pass
+
+fn main():
+    pass

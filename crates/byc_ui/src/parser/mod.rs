@@ -790,11 +790,10 @@ impl ByxParser {
                                 break; // end of expression
                             }
                         }
-                    } else if c == '\n' && !in_string && depth == 0 {
-                        break;
-                    } else if c == '>' && !in_string {
-                        break;
-                    } else if c == '/' && !in_string && self.chars.get(self.pos + 1) == Some(&'>') {
+                    } else if (c == '\n' && !in_string && depth == 0)
+                        || (c == '>' && !in_string)
+                        || (c == '/' && !in_string && self.chars.get(self.pos + 1) == Some(&'>'))
+                    {
                         break;
                     } else {
                         // Check if this char is an operator (for tracking)
@@ -929,7 +928,7 @@ fn convert_node(
                 .collect();
 
             Some(UiNode::Element {
-                tag: ComponentTag::from_str(&tag),
+                tag: ComponentTag::from_tag_name(&tag),
                 attrs: attrs.into_iter().map(convert_attr).collect(),
                 children: converted_children,
             })
@@ -965,7 +964,7 @@ fn convert_node(
                 return None;
             }
             Some(crate::ir::UiNode::SelfClosing {
-                tag: ComponentTag::from_str(&tag),
+                tag: ComponentTag::from_tag_name(&tag),
                 attrs: attrs.into_iter().map(convert_attr).collect(),
             })
         }
@@ -1028,11 +1027,7 @@ fn attr_value_str(val: &crate::ast::AttrValue) -> String {
 }
 
 fn strip_at(s: String) -> String {
-    if s.starts_with('@') {
-        s[1..].to_string()
-    } else {
-        s
-    }
+    s.strip_prefix('@').unwrap_or(&s).to_string()
 }
 
 fn convert_attr(attr: crate::ast::ByxAttr) -> crate::ir::UiAttr {

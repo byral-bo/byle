@@ -1,0 +1,15 @@
+fn main() i32:
+    owned = "byle"
+    if text_len(owned) != 4:
+        return 1
+    if text_len("borrowed literal") != 16:
+        return 2
+    if pair_len(owned, owned) != 8:
+        return 3
+    return 0
+
+fn text_len(value: &str) i32:
+    return value.len()
+
+fn pair_len(first: &str, second: &str) i32:
+    return first.len() + second.len()

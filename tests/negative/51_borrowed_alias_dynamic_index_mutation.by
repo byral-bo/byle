@@ -1,0 +1,10 @@
+fn choose_slot() i32:
+    return 0
+
+fn main() i32:
+    groups: ^[[str]] = [["zero".clone()], ["one".clone()]]
+    borrowed_group: ^[str] = groups[0]
+    slot = choose_slot()
+    groups[slot] = ["new".clone()]
+    print(borrowed_group[0].clone())
+    return 0

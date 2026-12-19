@@ -69,8 +69,8 @@ globales o compartidos.
             is_authenticated = true
 
         fn logout():
-            user = None
-            token = None
+            user = none
+            token = none
             is_authenticated = false
 )
 ```
@@ -360,9 +360,9 @@ final class context_manager:
         this.providers.set(key, value)
         this.notify(key)
 
-    fn use<T>(this, key: ContextKey, select: fn(any) T? = None) T:
+    fn use<T>(this, key: ContextKey, select: fn(any) T? = none) T:
         value = this.providers.get(key)
-        if select != None:
+        if select != none:
             select(value)
         else:
             value

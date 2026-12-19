@@ -1,0 +1,7 @@
+fn store_address(value: &str):
+    addresses: [ptr] = []
+    addresses.push(value as ptr)
+
+fn main():
+    text = "temporary"
+    store_address(text)

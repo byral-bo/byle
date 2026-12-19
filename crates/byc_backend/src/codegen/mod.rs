@@ -1,14 +1,11 @@
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::BasicType;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::AnyValueEnum;
-use inkwell::values::AsValueRef;
 use inkwell::values::BasicValue;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::PointerValue;
-use llvm_sys::core::LLVMSetNUW;
 use std::collections::HashMap;
 
 use byc_mir::mir::*;
@@ -31,6 +28,8 @@ pub struct Codegen<'ctx> {
     ref_param_struct_types: HashMap<usize, BasicTypeEnum<'ctx>>,
     /// TBAA metadata nodes: root, then per-type descriptors.
     tbaa_nodes: HashMap<String, inkwell::values::MetadataValue<'ctx>>,
+    /// Source enum definitions needed to materialize their tagged payload layouts.
+    enum_defs: HashMap<String, MirEnumDef>,
 }
 
 impl<'ctx> Codegen<'ctx> {
@@ -97,6 +96,7 @@ impl<'ctx> Codegen<'ctx> {
     fn collect_local_uses<F: FnMut(usize)>(&self, inst: &MirInst, callback: &mut F) {
         match inst {
             MirInst::Alloca { .. } => {}
+            MirInst::DropIfOwned { local } => callback(*local),
             MirInst::Store { value, .. } => {
                 if let MirValue::Local(id) = value {
                     callback(*id);
@@ -206,6 +206,7 @@ impl<'ctx> Codegen<'ctx> {
             is_freestanding: false,
             ref_param_struct_types: HashMap::new(),
             tbaa_nodes: HashMap::new(),
+            enum_defs: HashMap::new(),
         }
     }
 
@@ -308,112 +309,37 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
-    /// Get the TBAA access tag for a given MirType.
-    fn tbaa_for_type(&self, ty: &MirType) -> Option<inkwell::values::MetadataValue<'ctx>> {
-        match ty {
-            MirType::I8
-            | MirType::I16
-            | MirType::I32
-            | MirType::I64
-            | MirType::I1
-            | MirType::U8
-            | MirType::U16
-            | MirType::U32
-            | MirType::U64
-            | MirType::Bool
-            | MirType::Char => self.tbaa_nodes.get("int").copied(),
-            MirType::F32 | MirType::F64 => self.tbaa_nodes.get("float").copied(),
-            MirType::List(_)
-            | MirType::Dict(_, _)
-            | MirType::Set(_)
-            | MirType::Queue(_)
-            | MirType::Stack(_)
-            | MirType::Deque(_)
-            | MirType::LinkedList(_)
-            | MirType::Chan(_)
-            | MirType::Bytes => self.tbaa_nodes.get("ptr").copied(),
-            MirType::Str
-            | MirType::Ptr(_)
-            | MirType::Struct(_, _)
-            | MirType::Array(_, _)
-            | MirType::Slice(_)
-            | MirType::Box(_) => self.tbaa_nodes.get("ptr").copied(),
-            MirType::Void => None,
-        }
-    }
-
-    /// Create an integer add with nsw+nuw flags for signed/unsigned overflow UB optimization.
-    fn int_nsw_nuw_add(
+    /// Integer operations use fixed-width modular arithmetic. Omitting LLVM's
+    /// `nsw`/`nuw` flags is required: overflow wraps in Byle and must not become
+    /// poison/undefined behavior in optimized code.
+    fn int_wrapping_add(
         &self,
         lhs: inkwell::values::IntValue<'ctx>,
         rhs: inkwell::values::IntValue<'ctx>,
     ) -> Result<inkwell::values::IntValue<'ctx>, String> {
-        let val = self
-            .builder
-            .build_int_nsw_add(lhs, rhs, "")
-            .map_err(|e| format!("add: {}", e))?;
-        unsafe {
-            LLVMSetNUW(val.as_value_ref(), true.into());
-        }
-        Ok(val)
+        self.builder
+            .build_int_add(lhs, rhs, "")
+            .map_err(|e| format!("add: {}", e))
     }
 
-    /// Create an integer sub with nsw+nuw flags.
-    fn int_nsw_nuw_sub(
+    fn int_wrapping_sub(
         &self,
         lhs: inkwell::values::IntValue<'ctx>,
         rhs: inkwell::values::IntValue<'ctx>,
     ) -> Result<inkwell::values::IntValue<'ctx>, String> {
-        let val = self
-            .builder
-            .build_int_nsw_sub(lhs, rhs, "")
-            .map_err(|e| format!("sub: {}", e))?;
-        unsafe {
-            LLVMSetNUW(val.as_value_ref(), true.into());
-        }
-        Ok(val)
+        self.builder
+            .build_int_sub(lhs, rhs, "")
+            .map_err(|e| format!("sub: {}", e))
     }
 
-    /// Create an integer mul with nsw+nuw flags.
-    fn int_nsw_nuw_mul(
+    fn int_wrapping_mul(
         &self,
         lhs: inkwell::values::IntValue<'ctx>,
         rhs: inkwell::values::IntValue<'ctx>,
     ) -> Result<inkwell::values::IntValue<'ctx>, String> {
-        let val = self
-            .builder
-            .build_int_nsw_mul(lhs, rhs, "")
-            .map_err(|e| format!("mul: {}", e))?;
-        unsafe {
-            LLVMSetNUW(val.as_value_ref(), true.into());
-        }
-        Ok(val)
-    }
-
-    /// Emit `llvm.lifetime.start` for an alloca to help LLVM reuse stack slots.
-    fn emit_lifetime_start(&self, ptr: inkwell::values::PointerValue<'ctx>, size: i64) {
-        if let Some(func) = self.module.get_function("llvm.lifetime.start.p0") {
-            let size_val = self.context.i64_type().const_int(size as u64, false);
-            if let Ok(call) = self
-                .builder
-                .build_call(func, &[size_val.into(), ptr.into()], "")
-            {
-                let _ = call.try_as_basic_value();
-            }
-        }
-    }
-
-    /// Emit `llvm.lifetime.end` for an alloca.
-    fn emit_lifetime_end(&self, ptr: inkwell::values::PointerValue<'ctx>, size: i64) {
-        if let Some(func) = self.module.get_function("llvm.lifetime.end.p0") {
-            let size_val = self.context.i64_type().const_int(size as u64, false);
-            if let Ok(call) = self
-                .builder
-                .build_call(func, &[size_val.into(), ptr.into()], "")
-            {
-                let _ = call.try_as_basic_value();
-            }
-        }
+        self.builder
+            .build_int_mul(lhs, rhs, "")
+            .map_err(|e| format!("mul: {}", e))
     }
 
     /// Map an LLVM BasicTypeEnum to a TBAA metadata node.

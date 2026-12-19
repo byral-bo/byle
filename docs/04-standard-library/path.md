@@ -1,69 +1,41 @@
-# path — Path manipulation
+# `std.path`
 
-> Platform-independent path handling.
-> Import: `use std.path`
-
-## Creating paths
-
-```by
-use std.path
-
-p: path = path("/home/user/file.txt")
-p = path.join("data", "images", "photo.jpg")
-```
-
-## Path components
+`Path` wraps an allocated Rust `PathBuf` behind an integer handle. Every handle
+returned by `Path.new` or `Path.join` must be released with `Path.free`.
+Component methods return strings; path separators and normalization follow the
+host platform's `PathBuf` behavior.
 
 ```by
-p: path = path("/home/user/file.txt")
+use std.path.{Path}
 
-dir: str = p.dirname()       # "/home/user"
-base: str = p.basename()     # "file.txt"
-ext: str = p.extension()     # ".txt"
-stem: str = p.stem()         # "file"
+fn main() i32:
+    base := Path.new("alpha/beta")
+    child := Path.join(base, "file.by")
+    if Path.basename(base) != "beta":
+        return 1
+    if Path.to_str(child) != "alpha/beta/file.by":
+        return 2
+    Path.free(child)
+    Path.free(base)
+    return 0
 ```
 
-## Checking existence
+| Method | Signature | Behavior |
+|---|---|---|
+| `Path.new(path)` | `(&str) -> i64` | Allocate a path handle. |
+| `Path.dirname(handle)` | `(i64) -> str` | Parent path, or empty text if absent. |
+| `Path.basename(handle)` | `(i64) -> str` | Final component, or empty text if absent. |
+| `Path.extension(handle)` | `(i64) -> str` | Extension without the leading dot, or empty text. |
+| `Path.join(handle, component)` | `(i64, &str) -> i64` | Allocate a new joined handle; does not consume the original. |
+| `Path.to_str(handle)` | `(i64) -> str` | Render the path using host conventions. |
+| `Path.free(handle)` | `(i64) -> void` | Release the handle. Passing zero is a no-op in the runtime. |
 
-```by
-if p.exists():
-    if p.is_file():
-        println("file")
-    elif p.is_dir():
-        println("directory")
-```
+Except for `free(0)` and `join(0, component)`, which are handled explicitly,
+all methods require a live handle. Do not pass a freed handle or use the null
+results of component functions as ordinary strings. The E2E also covers an
+empty path, a dotfile (no extension), a multi-suffix name (last suffix only),
+and verifies that `join` leaves its input handle usable.
 
-## Joining
-
-```by
-p: path = path("/data")
-p = p.join("images").join("icons").join("photo.jpg")
-```
-
-## Methods
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `path(s)` | `fn(s: &str) path` | Create path from string |
-| `path.join(...parts)` | `fn(...parts: &str) path` | Join path components |
-| `p.dirname()` | `fn() str` | Parent directory |
-| `p.basename()` | `fn() str` | File name with extension |
-| `p.extension()` | `fn() str` | Extension including dot |
-| `p.stem()` | `fn() str` | File name without extension |
-| `p.exists()` | `fn() bool` | True if path exists |
-| `p.is_file()` | `fn() bool` | True if path is a file |
-| `p.is_dir()` | `fn() bool` | True if path is a directory |
-| `p.join(other)` | `fn(other: &str) path` | Append path component |
-| `p.to_str()` | `fn() str` | Full path as string |
-
-## Example
-
-```by
-use std.path
-
-p: path = path("/data")
-p = p.join("images").join("photo.jpg")
-if p.exists():
-    println("file: " + p.to_str())
-    println("extension: " + p.extension())
-```
+The wrapper does not currently expose `exists`, `is_file`, `is_dir`, `stem`,
+variadic joins, or a `Path` value type. Coverage:
+[`tests/std_path.by`](../../tests/std_path.by).

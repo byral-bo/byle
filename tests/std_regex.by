@@ -1,0 +1,38 @@
+use std.regex.{Regex}
+
+fn main() i32:
+    re := Regex.compile("([[:alpha:]]+)-([0-9]+)")
+    if re == 0:
+        return 1
+    if not Regex.is_match(re, "item-42") or Regex.is_match(re, "no match"):
+        Regex.free(re)
+        return 2
+    if Regex.find(re, "prefix item-42 suffix") != "item-42":
+        Regex.free(re)
+        return 3
+    if Regex.replace(re, "item-42 item-7", "$2:$1") != "42:item 7:item":
+        Regex.free(re)
+        return 4
+    if Regex.find(re, "nothing here") != "":
+        Regex.free(re)
+        return 5
+    Regex.free(re)
+
+    unicode_re := Regex.compile("café")
+    if unicode_re == 0:
+        return 6
+    if Regex.find(unicode_re, "prefix café-42") != "café":
+        Regex.free(unicode_re)
+        return 7
+    Regex.free(unicode_re)
+
+    invalid := Regex.compile("[")
+    if invalid != 0:
+        Regex.free(invalid)
+        return 8
+    if Regex.is_match(invalid, "anything") or Regex.find(invalid, "anything") != "":
+        return 9
+    if Regex.replace(invalid, "anything", "replacement") != "":
+        return 10
+    Regex.free(invalid)
+    return 0

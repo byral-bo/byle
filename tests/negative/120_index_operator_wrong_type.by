@@ -1,0 +1,10 @@
+final class Table:
+    value: i32
+
+    fn op_index(this, index: i32) i32:
+        return this.value
+
+fn main() i32:
+    table = Table { value: 1 }
+    invalid = table["bad"]
+    return 0

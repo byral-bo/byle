@@ -3,6 +3,12 @@
 **Version:** 2.0
 **Status:** Specification
 
+> **Estado del subsistema:** BYUI está pausado y esta página describe un DSL
+> experimental, no una garantía de que la sintaxis `.byx` compile con el CLI
+> actual. Los bloques `final class` siguientes son notación descriptiva del
+> catálogo de componentes; no demuestran que el modificador `final` del
+> lenguaje esté implementado (el parser actual lo trata como `class`).
+
 > **Sistema de estilos:** Ver [`docs/03-language/ui/style-system.md`](../../03-language/ui/style-system.md) para el sistema de estilos tipado (sin CSS).
 > **Estado y eventos:** Ver [`docs/03-language/ui/state-events.md`](../../03-language/ui/state-events.md) para estado, binding y eventos.
 > **Routing:** Ver [`docs/03-language/ui/routing.md`](../../03-language/ui/routing.md) para navegación y rutas.

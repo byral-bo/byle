@@ -1,0 +1,7 @@
+struct OwnedItem:
+    name: str
+
+fn main() i32:
+    inner: OwnedItem? = some(OwnedItem { name: "inner".clone() })
+    outer: Option<OwnedItem?> = some(inner)
+    return 0

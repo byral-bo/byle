@@ -1,0 +1,8 @@
+class Base:
+    value: i32 = 1
+
+class Child :: Base:
+    value: str = "wrong"
+
+fn main():
+    child = Child { value: "wrong" }

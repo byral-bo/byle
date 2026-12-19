@@ -1,0 +1,9 @@
+extern fn by_task_release(handle: i64) i64
+extern fn by_yield()
+
+final class Task:
+    static fn release(handle: i64) bool:
+        return by_task_release(handle) != 0
+
+    static fn yield_now():
+        by_yield()

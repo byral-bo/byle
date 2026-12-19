@@ -1,0 +1,21 @@
+class Holder:
+    value: ^str
+    items: ^[i32]
+
+    new(^value: str, ^items: [i32]):
+        this.value = value
+        this.items = items
+
+    fn replace(^next: str, ^next_items: [i32]) i32:
+        this.value = next
+        this.items = next_items
+        return 0
+
+    fn copy_value() str:
+        return this.value.clone()
+
+fn main():
+    holder = Holder("before".clone(), [1, 2])
+    holder.replace("after".clone(), [3, 4])
+    print(holder.copy_value())
+    print(holder.items.len().to_str())

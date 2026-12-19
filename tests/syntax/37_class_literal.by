@@ -1,0 +1,13 @@
+class Base:
+    label: str = "inherited default"
+
+class Child :: Base:
+    label: str = "child override"
+    count: i32
+
+fn main():
+    child = Child { count: 7 }
+    if child.label == "child override" and child.count == 7:
+        print("PASS: class literal applies the most-derived default and initializes fields")
+    else:
+        print("FAIL: class literal left an inherited or explicit field uninitialized")

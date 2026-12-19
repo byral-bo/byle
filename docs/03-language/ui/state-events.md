@@ -98,7 +98,7 @@ Consumir contexto:
     @(
         auth = use_context(AuthContext)
     )
-    @if auth.user != None:
+    @if auth.user != none:
         <text value=@"Bienvenido, " + auth.user.name />
     @else:
         <button text="Login" click=@show_login />

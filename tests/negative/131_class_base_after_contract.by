@@ -1,0 +1,12 @@
+contract Drawable:
+    fn draw()
+
+class Parent:
+    pass
+
+class InvalidOrder :: Drawable, Parent:
+    fn draw():
+        pass
+
+fn main():
+    pass

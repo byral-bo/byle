@@ -1,0 +1,12 @@
+fn main() i32:
+    numbers: ^[i32] = [1, 2]
+    numbers.clear()
+    if numbers.len() != 0:
+        return 2
+    values: ^[str] = ["discard one".clone(), "discard two".clone()]
+    values.clear()
+    if values.len() != 0:
+        return 1
+    values.push("after clear".clone())
+    print(values[0].clone())
+    return 0

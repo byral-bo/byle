@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::Mutex;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CliFlagDef {
     name: String,
     short: String,
@@ -66,46 +66,72 @@ fn parse_bool(v: &str) -> bool {
     )
 }
 
-/// Parse argv into positional args + flags. Returns a {str:str} dict handle
-/// of the provided flags (values are heap strings; free the dict with
-/// by_dict_free). Must be called before arg/has/get/get_int/get_bool.
-#[unsafe(no_mangle)]
-pub extern "C" fn by_cli_parse() -> *mut std::ffi::c_void {
-    let mut state = CliState::default();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn has_boolean_default(default: &str) -> bool {
+    matches!(
+        default.trim().to_ascii_lowercase().as_str(),
+        "true" | "false"
+    )
+}
 
-    // Index of defined short flags -> (name, default)
-    let shorts: HashMap<String, (String, String)> = state_lock()
-        .as_ref()
-        .map(|s| {
-            s.defined
-                .iter()
-                .filter(|d| !d.short.is_empty())
-                .map(|d| (d.short.clone(), (d.name.clone(), d.default.clone())))
-                .collect()
+fn is_option_argument(value: &str) -> bool {
+    value.starts_with("--") || (value.starts_with('-') && value.parse::<f64>().is_err())
+}
+
+fn take_flag_value(args: &[String], index: &mut usize, default: &str) -> String {
+    if has_boolean_default(default) {
+        return "true".to_string();
+    }
+    if let Some(value) = args.get(*index + 1)
+        && !is_option_argument(value)
+    {
+        *index += 1;
+        return value.clone();
+    }
+    default.to_string()
+}
+
+fn parse_arguments(args: &[String], definitions: Vec<CliFlagDef>) -> CliState {
+    let shorts: HashMap<String, (String, String)> = definitions
+        .iter()
+        .filter(|definition| !definition.short.is_empty())
+        .map(|definition| {
+            (
+                definition.short.clone(),
+                (definition.name.clone(), definition.default.clone()),
+            )
         })
-        .unwrap_or_default();
+        .collect();
+    let mut state = CliState {
+        defined: definitions,
+        ..CliState::default()
+    };
 
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        if let Some(rest) = arg.strip_prefix("--") {
-            if let Some((k, v)) = rest.split_once('=') {
-                state.flags.insert(k.to_string(), v.to_string());
+        if arg == "--" {
+            state.positional.extend(args[i + 1..].iter().cloned());
+            break;
+        } else if let Some(rest) = arg.strip_prefix("--") {
+            if let Some((key, value)) = rest.split_once('=') {
+                state.flags.insert(key.to_string(), value.to_string());
             } else {
-                state.flags.insert(rest.to_string(), "true".to_string());
+                let default = state
+                    .defined
+                    .iter()
+                    .find(|definition| definition.name == rest)
+                    .map(|definition| definition.default.as_str())
+                    .unwrap_or("true");
+                let value = take_flag_value(args, &mut i, default);
+                state.flags.insert(rest.to_string(), value);
             }
         } else if let Some(rest) = arg.strip_prefix('-') {
-            if let Some((k, v)) = rest.split_once('=') {
-                state.flags.insert(k.to_string(), v.to_string());
-            } else if let Some((name, default)) = shorts.get(rest).cloned() {
-                // Defined short flag: consume next arg as value if it isn't a flag
-                if i + 1 < args.len() && !args[i + 1].starts_with('-') {
-                    i += 1;
-                    state.flags.insert(name.clone(), args[i].clone());
-                } else {
-                    state.flags.insert(name, default);
-                }
+            if let Some((key, value)) = rest.split_once('=') {
+                state.flags.insert(key.to_string(), value.to_string());
+            } else if let Some((name, default)) = shorts.get(rest) {
+                let name = name.clone();
+                let value = take_flag_value(args, &mut i, default);
+                state.flags.insert(name, value);
             } else {
                 state.flags.insert(rest.to_string(), "true".to_string());
             }
@@ -115,15 +141,41 @@ pub extern "C" fn by_cli_parse() -> *mut std::ffi::c_void {
         i += 1;
     }
 
-    // Build {str:str} dict of provided flags
-    let dict = crate::by_dict_new();
-    for (k, v) in &state.flags {
-        let vptr = alloc_str(v);
-        crate::by_dict_set(dict, k.as_ptr().cast(), vptr as i64);
-    }
+    state
+}
+
+fn flag_value<'a>(state: &'a CliState, name: &str) -> Option<&'a str> {
+    let long_name = state
+        .defined
+        .iter()
+        .find(|definition| definition.short == name)
+        .map(|definition| definition.name.as_str())
+        .unwrap_or(name);
+    state.flags.get(long_name).map(String::as_str).or_else(|| {
+        state
+            .defined
+            .iter()
+            .find(|definition| definition.name == long_name)
+            .map(|definition| definition.default.as_str())
+    })
+}
+
+/// Parse argv into positional args + flags in the runtime's CLI state.
+/// Must be called before arg/has/get/get_int/get_bool.
+#[unsafe(no_mangle)]
+pub extern "C" fn by_cli_parse() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // `define` runs before `parse`; carry those definitions into the parsed
+    // state so defaults, short names and generated help remain available.
+    let definitions = state_lock()
+        .as_ref()
+        .map(|s| s.defined.clone())
+        .unwrap_or_default();
+
+    let state = parse_arguments(&args, definitions);
 
     *state_lock() = Some(state);
-    dict
 }
 
 /// Number of positional arguments.
@@ -198,24 +250,11 @@ pub extern "C" fn by_cli_get_int(name: *const u8) -> i64 {
     }
     let s = state_lock();
     let Some(s) = s.as_ref() else { return 0 };
-    let long = s
-        .defined
-        .iter()
-        .find(|d| d.short == name)
-        .map(|d| d.name.clone())
-        .unwrap_or(name.clone());
-    let value = s
-        .flags
-        .get(&long)
-        .cloned()
-        .or_else(|| {
-            s.defined
-                .iter()
-                .find(|d| d.name == long)
-                .map(|d| d.default.clone())
-        })
-        .unwrap_or_default();
-    value.trim().parse::<i64>().unwrap_or(0)
+    flag_value(s, &name)
+        .unwrap_or_default()
+        .trim()
+        .parse::<i64>()
+        .unwrap_or(0)
 }
 
 /// Flag value as boolean (uses the defined default when not provided).
@@ -227,24 +266,7 @@ pub extern "C" fn by_cli_get_bool(name: *const u8) -> i32 {
     }
     let s = state_lock();
     let Some(s) = s.as_ref() else { return 0 };
-    let long = s
-        .defined
-        .iter()
-        .find(|d| d.short == name)
-        .map(|d| d.name.clone())
-        .unwrap_or(name.clone());
-    let value = s
-        .flags
-        .get(&long)
-        .cloned()
-        .or_else(|| {
-            s.defined
-                .iter()
-                .find(|d| d.name == long)
-                .map(|d| d.default.clone())
-        })
-        .unwrap_or_default();
-    i32::from(parse_bool(&value))
+    i32::from(parse_bool(flag_value(s, &name).unwrap_or_default()))
 }
 
 /// Register a flag definition (name, short, description, default).
@@ -298,4 +320,116 @@ pub extern "C" fn by_cli_help() -> *mut u8 {
         out.push('\n');
     }
     alloc_str(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CliFlagDef, flag_value, parse_arguments, parse_bool};
+
+    fn definition(name: &str, short: &str, default: &str) -> CliFlagDef {
+        CliFlagDef {
+            name: name.to_string(),
+            short: short.to_string(),
+            desc: String::new(),
+            default: default.to_string(),
+        }
+    }
+
+    #[test]
+    fn argument_parsing_preserves_definitions_and_uses_defaults() {
+        let args = vec!["--verbose".to_string(), "input.txt".to_string()];
+        let state = parse_arguments(
+            &args,
+            vec![
+                definition("retries", "r", "3"),
+                definition("verbose", "v", "false"),
+            ],
+        );
+
+        assert_eq!(flag_value(&state, "retries"), Some("3"));
+        assert_eq!(flag_value(&state, "verbose"), Some("true"));
+        assert_eq!(state.positional, vec!["input.txt".to_string()]);
+    }
+
+    #[test]
+    fn short_flags_map_to_their_declared_names_and_values() {
+        let args = vec!["-r".to_string(), "5".to_string()];
+        let state = parse_arguments(&args, vec![definition("retries", "r", "3")]);
+
+        assert_eq!(flag_value(&state, "retries"), Some("5"));
+        assert_eq!(flag_value(&state, "r"), Some("5"));
+    }
+
+    #[test]
+    fn long_value_flags_accept_a_separate_value_and_negative_numbers() {
+        let args = vec![
+            "--port".to_string(),
+            "9000".to_string(),
+            "--offset".to_string(),
+            "-4".to_string(),
+            "input.txt".to_string(),
+        ];
+        let state = parse_arguments(
+            &args,
+            vec![
+                definition("port", "p", "8080"),
+                definition("offset", "o", "0"),
+            ],
+        );
+
+        assert_eq!(flag_value(&state, "port"), Some("9000"));
+        assert_eq!(flag_value(&state, "offset"), Some("-4"));
+        assert_eq!(state.positional, vec!["input.txt"]);
+    }
+
+    #[test]
+    fn boolean_short_flag_does_not_consume_a_positional_argument() {
+        let args = vec!["-v".to_string(), "input.txt".to_string()];
+        let state = parse_arguments(&args, vec![definition("verbose", "v", "false")]);
+
+        assert_eq!(flag_value(&state, "verbose"), Some("true"));
+        assert_eq!(state.positional, vec!["input.txt"]);
+    }
+
+    #[test]
+    fn long_equals_form_and_missing_value_use_declared_default() {
+        let explicit = parse_arguments(
+            &["--port=9001".to_string()],
+            vec![definition("port", "p", "8080")],
+        );
+        assert_eq!(flag_value(&explicit, "port"), Some("9001"));
+
+        let missing = parse_arguments(
+            &["--port".to_string(), "--verbose".to_string()],
+            vec![
+                definition("port", "p", "8080"),
+                definition("verbose", "v", "false"),
+            ],
+        );
+        assert_eq!(flag_value(&missing, "port"), Some("8080"));
+        assert_eq!(flag_value(&missing, "verbose"), Some("true"));
+    }
+
+    #[test]
+    fn end_of_options_marker_preserves_dash_prefixed_positionals() {
+        let args = vec![
+            "--".to_string(),
+            "--input".to_string(),
+            "-literal".to_string(),
+        ];
+        let state = parse_arguments(&args, vec![definition("verbose", "v", "false")]);
+
+        assert!(state.flags.is_empty());
+        assert_eq!(state.positional, vec!["--input", "-literal"]);
+    }
+
+    #[test]
+    fn boolean_conversion_accepts_common_true_and_false_spellings() {
+        for value in ["1", "true", "YES", " on "] {
+            assert!(parse_bool(value), "expected {value:?} to be true");
+        }
+        for value in ["0", "false", "NO", "off", "invalid"] {
+            assert!(!parse_bool(value), "expected {value:?} to be false");
+        }
+    }
 }

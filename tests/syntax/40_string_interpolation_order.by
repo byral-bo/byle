@@ -1,0 +1,102 @@
+fn main() i32:
+    counter: ^i32 = 0
+    value = "{first(^&counter)}{second(^&counter)}"
+    print(value)
+    if value != "12":
+        return 1
+    if counter.get() != 2:
+        return 2
+    shared_total = inspect_twice(&counter, &counter)
+    if shared_total != 4:
+        return 14
+    wide: ^i64 = 5000000000
+    update_wide(^&wide)
+    if wide.get() != 5000000007:
+        return 3
+    fraction: ^f64 = 1.25
+    update_fraction(^&fraction)
+    if fraction.get() != 3.5:
+        return 4
+    tiny: ^i8 = (-100) as i8
+    update_tiny(^&tiny)
+    if tiny.get() != -99:
+        return 5
+    short: ^i16 = 30000 as i16
+    update_short(^&short)
+    if short.get() != 30123:
+        return 6
+    small_fraction: ^f32 = 1.5 as f32
+    update_small_fraction(^&small_fraction)
+    if small_fraction.get() != (1.75 as f32):
+        return 7
+    enabled: ^bool = false
+    enable(^&enabled)
+    if enabled.get() != true:
+        return 8
+    byte_count: ^u8 = 250 as u8
+    set_byte_count(^&byte_count)
+    if byte_count.get() != (253 as u8):
+        return 9
+    short_count: ^u16 = 65000 as u16
+    set_short_count(^&short_count)
+    if short_count.get() != (65500 as u16):
+        return 10
+    word_count: ^u32 = 3000000000 as u32
+    set_word_count(^&word_count)
+    if word_count.get() != (3000000001 as u32):
+        return 11
+    wide_count: ^u64 = 5000000000 as u64
+    set_wide_count(^&wide_count)
+    if wide_count.get() != (5000000007 as u64):
+        return 12
+    letter: ^char = 'λ'
+    set_letter(^&letter)
+    if letter.get() != '🦊':
+        return 13
+    return 0
+
+fn first(counter: ^&i32) i32:
+    counter.set(counter.get() + 1)
+    print("A")
+    return counter.get()
+
+fn second(counter: ^&i32) i32:
+    counter.set(counter.get() + 1)
+    print("B")
+    return counter.get()
+
+fn inspect_twice(first: &i32, second: &i32) i32:
+    return first.get() + second.get()
+
+fn update_wide(value: ^&i64):
+    value = value.get() + 7
+
+fn update_fraction(value: ^&f64):
+    value = value.get() + 2.25
+
+fn update_tiny(value: ^&i8):
+    value.set(value.get() + 1)
+
+fn update_short(value: ^&i16):
+    value.set(value.get() + 123)
+
+fn update_small_fraction(value: ^&f32):
+    value.set(value.get() + (0.25 as f32))
+
+fn enable(value: ^&bool):
+    value.set(true)
+
+fn set_byte_count(value: ^&u8):
+    value.set(253 as u8)
+
+fn set_short_count(value: ^&u16):
+    value.set(65500 as u16)
+
+fn set_word_count(value: ^&u32):
+    value.set(3000000001 as u32)
+
+fn set_wide_count(value: ^&u64):
+    value.set(5000000007 as u64)
+
+fn set_letter(value: ^&char):
+    value.set('🦊')

@@ -1,0 +1,10 @@
+class TextStore:
+    value: ^str = "initial"
+
+    fn retain(value: &str):
+        this.value = value
+
+fn main():
+    store = TextStore()
+    source = "must remain borrowed"
+    store.retain(source)

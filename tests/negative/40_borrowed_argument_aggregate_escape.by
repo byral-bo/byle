@@ -1,0 +1,20 @@
+class TextHolder:
+    text: str
+
+fn retain_borrow_as_owned(value: &str) TextHolder:
+    return TextHolder(value)
+
+fn retain_borrow_in_list(value: &str) [str]:
+    values: [str] = []
+    values.push(value)
+    return values
+
+fn consume_owned(^value: str):
+    print(value)
+
+fn forward_borrow_to_owned(value: &str):
+    consume_owned(value)
+
+fn main():
+    text = "caller-owned"
+    print(retain_borrow_as_owned(text).text)

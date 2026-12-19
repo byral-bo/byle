@@ -1,0 +1,20 @@
+fn main() i32:
+    original_text = "byle"
+    copied_text = original_text.clone()
+    if copied_text != "byle":
+        return 1
+
+    original_list: ^[i32] = [1, 2]
+    copied_list: ^[i32] = original_list.clone()
+    original_list.push(3)
+    if copied_list.len() != 2:
+        return 2
+    if copied_list[1] != 2:
+        return 3
+
+    original_dict: ^{str: i32} = {"answer": 42}
+    copied_dict: ^{str: i32} = original_dict.clone()
+    original_dict["answer"] = 7
+    if copied_dict.get("answer") != 42:
+        return 4
+    return 0

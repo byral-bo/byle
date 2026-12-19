@@ -14,7 +14,7 @@ pub enum Target {
 }
 
 impl Target {
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "web" => Self::Web,
             "macos" => Self::MacOS,
@@ -216,7 +216,7 @@ pub enum ComponentTag {
 }
 
 impl ComponentTag {
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_tag_name(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "app" => Self::App,
             "router" => Self::Router,

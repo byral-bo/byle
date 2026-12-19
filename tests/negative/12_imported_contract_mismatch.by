@@ -1,0 +1,4 @@
+use tests.fixtures.public_contracts_invalid.{PublicMissingValue}
+
+fn main():
+    value = PublicMissingValue()

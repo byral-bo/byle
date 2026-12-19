@@ -12,7 +12,10 @@ final class Io:
         open(path, mode)
 
     static fn read(fd: i32, count: i32) str:
-        read_str(fd, count)
+        data = read_str(fd, count)
+        if data == null:
+            return ""
+        return data as str
 
     static fn write(fd: i32, s: &str) i32:
         write_str(fd, s)

@@ -10,7 +10,6 @@ const REGISTRY_ENV: &str = "BYLE_REGISTRY";
 #[derive(Debug, Deserialize)]
 struct RegistryVersionEntry {
     version: String,
-    #[allow(dead_code)]
     yanked: Option<bool>,
 }
 
@@ -38,9 +37,6 @@ pub struct RegistryClient {
     registry_url: String,
     /// In-memory cache of version lists (avoids repeated HTTP calls).
     version_cache: HashMap<String, Vec<SemanticVersion>>,
-    /// In-memory cache of dependency lists.
-    #[allow(dead_code)]
-    dep_cache: HashMap<(String, SemanticVersion), Vec<DepSpec>>,
 }
 
 impl Default for RegistryClient {
@@ -55,16 +51,13 @@ impl RegistryClient {
         Self {
             registry_url: url,
             version_cache: HashMap::new(),
-            dep_cache: HashMap::new(),
         }
     }
 
-    #[allow(dead_code)]
     pub fn with_url(url: &str) -> Self {
         Self {
             registry_url: url.to_string(),
             version_cache: HashMap::new(),
-            dep_cache: HashMap::new(),
         }
     }
 
@@ -181,7 +174,6 @@ impl FileRegistry {
         }
     }
 
-    #[allow(dead_code)]
     fn package_dir(&self, name: &str) -> std::path::PathBuf {
         self.base_path.join(name)
     }
@@ -283,7 +275,6 @@ pub fn download_package(name: &str, version: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Fetch a package's manifest from the registry (for resolving deps without downloading full tarball).
-#[allow(dead_code)]
 pub fn fetch_package_manifest(name: &str, version: &str) -> Result<String, String> {
     let registry_url = std::env::var(REGISTRY_ENV).unwrap_or_else(|_| DEFAULT_REGISTRY.to_string());
     let url = format!("{}/packages/{}/{}/by.toml", registry_url, name, version);

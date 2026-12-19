@@ -1,5 +1,3 @@
-#![allow(clippy::not_unsafe_ptr_arg_deref)]
-
 pub mod assert;
 pub mod async_;
 pub mod big_int;
@@ -34,7 +32,7 @@ pub mod thread;
 pub mod url;
 pub mod uuid;
 
-pub use async_::{by_await_task, by_spawn_task, by_yield};
+pub use async_::{by_await_task, by_spawn_task, by_task_release, by_yield};
 pub use big_int::{
     by_big_int_add, by_big_int_free, by_big_int_from_i64, by_big_int_from_str, by_big_int_mul,
     by_big_int_sub, by_big_int_to_str,
@@ -69,6 +67,13 @@ pub use dict::{
     by_dict_contains, by_dict_free, by_dict_get, by_dict_items, by_dict_len, by_dict_new,
     by_dict_remove, by_dict_set, by_dict_values, by_json_to_struct, by_struct_to_json,
 };
+pub use dict::{by_json_parse, by_json_pretty, by_json_stringify, by_json_stringify_str};
+pub use dict::{
+    by_json_value_as_bool, by_json_value_as_f64, by_json_value_as_i64, by_json_value_as_string,
+    by_json_value_as_u64, by_json_value_at, by_json_value_free, by_json_value_get,
+    by_json_value_kind, by_json_value_len, by_json_value_parse, by_json_value_pretty,
+    by_json_value_stringify,
+};
 pub use duration::{
     by_duration_free, by_duration_from_days, by_duration_from_hours, by_duration_from_millis,
     by_duration_from_secs, by_duration_to_str,
@@ -84,11 +89,17 @@ pub use linked_list::{
 };
 pub use list::{
     by_init_args, by_list_chunk, by_list_free, by_list_get, by_list_index_of, by_list_len,
-    by_list_new, by_list_pop, by_list_push, by_list_reserve, by_list_set, by_list_sort,
+    by_list_new, by_list_pop, by_list_push, by_list_reserve, by_list_set, by_list_set_owned,
+    by_list_sort,
 };
-pub use memory::{by_alloc, by_free, by_release, by_retain};
+pub use memory::{
+    by_alloc, by_enum_drop_payload, by_enum_drop_payload_with, by_free, by_release, by_result_drop,
+    by_retain,
+};
 pub use net::{
-    by_base64_encode, by_ptr_read_i32, by_ptr_read_ptr, by_ptr_write_i32, by_ptr_write_ptr,
+    by_base64_encode, by_ptr_read_f32, by_ptr_read_f64, by_ptr_read_i8, by_ptr_read_i16,
+    by_ptr_read_i32, by_ptr_read_i64, by_ptr_read_ptr, by_ptr_write_f32, by_ptr_write_f64,
+    by_ptr_write_i8, by_ptr_write_i16, by_ptr_write_i32, by_ptr_write_i64, by_ptr_write_ptr,
     by_sha1, by_tcp_accept, by_tcp_close, by_tcp_listen, by_tcp_read, by_tcp_write, by_ws_accept,
     by_ws_read_frame, by_ws_send_frame,
 };
@@ -111,13 +122,13 @@ pub use stack::{
     by_stack_push, by_stack_to_list, by_stack_to_queue,
 };
 pub use string::{
-    by_char_at, by_char_to_str, by_clone_str, by_clone_substr, by_concat, by_eq_str, by_f32_to_str,
-    by_from_cstr, by_getenv, by_i64_to_str, by_is_alnum, by_is_alpha, by_is_digit, by_is_lower,
-    by_is_upper, by_is_whitespace, by_ord, by_setenv, by_str_builder_append, by_str_builder_free,
-    by_str_builder_new, by_str_builder_to_str, by_str_cmp, by_str_contains, by_str_index_of,
-    by_str_replace, by_str_split, by_str_to_i32, by_str_to_i64, by_str_to_list, by_str_to_lower,
-    by_str_to_upper, by_str_trim, by_strlen, by_substr, str_builder_append, str_builder_free,
-    str_builder_new, str_builder_to_str,
+    by_bool_to_str, by_char_at, by_char_to_str, by_clone_str, by_clone_substr, by_concat,
+    by_eq_str, by_f32_to_str, by_from_cstr, by_getenv, by_i64_to_str, by_is_alnum, by_is_alpha,
+    by_is_digit, by_is_lower, by_is_upper, by_is_whitespace, by_ord, by_setenv,
+    by_str_builder_append, by_str_builder_free, by_str_builder_new, by_str_builder_to_str,
+    by_str_cmp, by_str_contains, by_str_index_of, by_str_replace, by_str_split, by_str_to_i32,
+    by_str_to_i64, by_str_to_list, by_str_to_lower, by_str_to_upper, by_str_trim, by_strlen,
+    by_substr, str_builder_append, str_builder_free, str_builder_new, str_builder_to_str,
 };
 pub use thread::{by_join_thread, by_spawn_thread};
 pub use url::{by_url_host, by_url_path, by_url_port, by_url_query, by_url_scheme};

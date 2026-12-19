@@ -1,0 +1,6 @@
+fn leak_address(value: &str) ptr:
+    return value as ptr
+
+fn main():
+    text = "temporary"
+    leaked: ptr = leak_address(text)

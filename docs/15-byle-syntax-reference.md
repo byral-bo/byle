@@ -1,683 +1,659 @@
-# Byle Syntax Reference — Para portar el compilador de Rust a Byle
+# Referencia del lenguaje Byle
 
-> **Propósito:** Referencia rápida y completa de la sintaxis de Byle para usar cuando se porte el compilador (parser, type checker, MIR, codegen, runtime, CLI) de Rust a Byle.
->
-> **Cada ejemplo es código Byle válido.** Si un ejemplo no compila, es un bug.
+Este documento es la referencia principal de la sintaxis del compilador Rust
+actual. No implica que cada construcción tenga semántica completa: la tabla
+«estado de implementación» distingue lo que el parser acepta de lo que el
+compilador valida y ejecuta correctamente. Los ejemplos marcados **probado**
+aparecen en los tests del repositorio; los demás son ejemplos explicativos y
+deben añadirse a la suite antes de considerarlos conformes.
 
----
+Documentos detallados: [sintaxis](03-language/syntax/README.md),
+[tipos](03-language/types/README.md), [memoria](03-language/memory/README.md),
+[biblioteca estándar](04-standard-library/README.md) y
+[checklist de conformidad](../tests/SYNTAX_CHECKLIST.md).
 
-## Convenciones normativas congeladas
+## Estado de las decisiones importantes
 
-Estas formas son parte de la especificación estable de Byle:
+| Tema | Sintaxis de referencia | Estado actual comprobado |
+|---|---|---|
+| Variables y constantes | `name = value`, `name: ^T = value`, `NAME := value` | Implementado en los casos cubiertos por tests. |
+| Opcional y puntero nulo | `T?` con `none`; `ptr` con `null` | Literales distintos; typechecker acepta sus contextos y rechaza `null` como opcional. |
+| Fallible | `T!`; `expr!` propaga error | Verificado para payloads `i32`, `str`, `[i32]` y structs de usuario en los casos E2E documentados, incluido `tests/syntax/44_partial_struct_propagation.by`. El descarte libera el payload activo; la cobertura exacta se describe en la matriz de pruebas. El helper WASM solo soporta actualmente `str` y listas. `Result<T, E>` requiere `E = str`. |
+| Lista dinámica | `[T]` | Forma canónica. `{T}` y `list<T>` son alias heredados normalizados al mismo nodo AST. |
+| Array fijo | `[T, N]` | Aceptado; validar límites, tamaños no literales y tipos anidados. |
+| Clase final | `final class Name:` | AST conserva el modificador; typechecker/E2E rechazan herencia de final y existe control de herencia normal. |
+| `super` | `super.method()` | Dispatch estático al método del padre inmediato; E2E cubre tres niveles, argumentos y retorno fallible. No implica despacho dinámico. |
+| Visibilidad | público por defecto; `_name`; `__name` | Imports públicos de enums/contracts y accesos entre módulos/subclases tienen pruebas; quedan más layouts de paquetes. No es una frontera de seguridad en runtime. |
+| Contracts | `contract Name:` y `class C :: ContractA, ContractB:` | Se prueban conformidad estática, imports de dos contracts, rechazo de implementación incompleta y dispatch síncrono mediante un parámetro contract (`tests/syntax/24_contract_dispatch.by`). Los parámetros contract son vistas prestadas: guardarlos en locales o devolverlos como propios se rechaza; convertir una clase conforme al tipo contract en un retorno tampoco está soportado (`tests/negative/111_contract_values_escape.by`). Async, lifetimes de escape e interacciones heredadas siguen pendientes. |
+| Genéricos anidados y aliases | `Map<str, List<i32>>` | Parser y E2E cubren tres niveles; aliases genéricos con aridad y sustitución probadas. `T: Copy` para retornos de campos de clases genéricas se valida en literales de clase; otros constraints y monomorfización completa siguen abiertos. |
 
-| Forma | Significado |
-|---|---|
-| `^T` | valor mutable de tipo `T`; en una expresión, `^` también conserva su significado de XOR |
-| `&T` | préstamo inmutable de `T` |
-| `^&T` | préstamo mutable de `T` |
-| `T?` | tipo opcional; su ausencia se representa con `none` |
-| `T!` | tipo fallible (`Result<T, E>`); `expr!` propaga el error |
-| `=` | declaración/asignación ordinaria según el contexto |
-| `:=` | declaración de constante inmutable |
-| `none` | único literal nulo/opcional; `None` y `null` no son palabras reservadas |
+La columna de estado separa lo que ya tiene evidencia automatizada de las
+brechas que aún requieren pruebas; no implica cobertura exhaustiva de cada
+combinación sintáctica.
 
-La documentación histórica puede mencionar `None` o `null` como descripción
-conceptual, pero el código Byle debe usar `none`.
+Para la semántica exacta de propagación, patrones y restricciones de tipos
+fallibles, consulta [manejo de errores](03-language/error-handling/result.md)
+y la matriz de evidencia en [SYNTAX_CHECKLIST.md](../tests/SYNTAX_CHECKLIST.md).
 
----
+## 1. Léxico y declaraciones
 
-## 1. Variables
+- Los archivos de lenguaje nativo usan UTF-8 y extensión `.by`.
+- Los bloques se delimitan por indentación; la convención del proyecto es
+  cuatro espacios.
+- `#` inicia un comentario de línea. No hay comentario de bloque `/* ... */`.
+- Los identificadores pueden empezar por letra o `_` y continuar con letras,
+  dígitos o `_`.
+- Palabras reservadas y operadores deben consultarse en
+  [keywords](03-language/lexical/keywords.md) y
+  [operators](03-language/lexical/operators.md). `none` representa ausencia
+  opcional y `null` un puntero nulo; no son intercambiables.
 
-No hay `let`, `var`, `const`, `mut`. Se declaran con `nombre = valor`.
+Los parámetros de funciones y declaraciones `extern fn` se escriben como
+`nombre: Tipo`. Un parámetro sin anotación se interpreta como `i64`; por eso
+una firma FFI debe declarar explícitamente cada tipo:
 
-```byle
-name = "KYOS"              # Inmutable por defecto
-count: ^i32 = 0            # ^T = mutable
-count += 1                 # ++ no existe, usar += 1
-
-name = "otro"              # ERROR: name es inmutable
-
-msg: ^str = "hola"
-msg = "chau"               # OK: msg es mutable
-
-x: i32? = none              # T? = optional (none = null)
-if x:
-    print(x)                # safe unwrap automático en if
-
-y: i32! = ok(42)            # T! = fallible (Result)
-z = y!                      # ! propaga el error o unwrapea
+```by
+extern fn read_byte(address: ptr, index: i32) i32
 ```
 
-### Tipos básicos
+Las llamadas a funciones, valores función, métodos de clase y contratos comprueban
+los argumentos frente a los tipos declarados. Las funciones genéricas directas y
+los métodos de clases genéricas infieren los parámetros de tipo a partir de los
+argumentos y del tipo del receptor; el retorno de un método también sustituye los
+parámetros de la clase usando el tipo concreto del receptor. Los métodos que
+declaran parámetros genéricos propios (`fn method<U>(...)`) aún no se pueden
+monomorfizar; el compilador los rechaza con un diagnóstico antes del backend,
+protegido por `tests/negative/110_generic_method_not_supported.by`. La
+restricción `T: Copy` tiene soporte en los casos documentados para funciones,
+clases y constructores genéricos; otros tipos de restricciones siguen pendientes. El E2E
+`tests/syntax/83_generic_class_method_types.by` ejecuta `Cell<i32>.get()` y
+`.set()`, y `tests/negative/109_generic_class_method_return_type.by` verifica que
+el retorno `str` de `Cell<str>.get()` no se acepte como `i32`. Las restricciones de los genéricos, las
+funciones genéricas indirectas y la inferencia de tipo genérico de un literal de
+clase desde el destino anotado siguen incompletas; consulta la matriz de
+[`tests/SYNTAX_CHECKLIST.md`](../tests/SYNTAX_CHECKLIST.md).
 
-```byle
-# Primitivos
-b: bool = true
-i: i32 = 42
-j: i64 = 9999999999
-u: u8 = 255
-f: f64 = 3.14
-s: str = "hola"
-byte: bytes = [0x48, 0x65, 0x6C, 0x6C, 0x6F]
+## 2. Variables, mutabilidad y constantes
 
-# Casting
-x = 42 as f64
-y = 3.14 as i32  # trunca
+```by
+name = "Byle"             # inmutable por defecto
+count: ^i32 = 0           # mutable
+count += 1
+MAX_RETRIES := 3          # constante
+
+name = "otro"             # error: name es inmutable
 ```
 
-### Strings
+La asignación a una variable existente y a un campo conserva el tipo declarado;
+una asignación incompatible produce un diagnóstico. Las asignaciones numéricas
+permitidas siguen las conversiones documentadas por el typechecker. El
+destructuring requiere una tupla a la derecha y la misma cantidad de elementos:
 
-```byle
-s1 = "hola"
-s2 = "mundo"
-s3 = s1 + " " + s2        # Concatenación: "hola mundo"
-
-# Interpolación
-name = "Byle"
-msg = "Hola, {name}!"      # "Hola, Byle!"
-calc = "2+2 = {2 + 2}"     # "2+2 = 4"
-nested = "_{"{name}"}"     # "_{"Byle"}"
-
-# Multi-line
-text = """
-linea 1
-linea 2
-"""
-
-# Operaciones
-len = s1.len()              # 4
-upper = s1.upper()          # "HOLA"
-lower = s1.lower()          # "hola"
-chars = s1.chars()          # ['h', 'o', 'l', 'a']
-contains = s1.contains("ol") # true
+```by
+pair = (7, "seven")
+number, word = pair
+number = 8
 ```
 
-### Propiedad y préstamos
+Asignar un escalar a `number, word` o destructurar una tupla con distinta
+cantidad de elementos es un error. La cobertura E2E de estas reglas está en
+`tests/syntax/53_mutable_assignment_type.by`,
+`tests/syntax/54_tuple_destructure_reassignment.by` y los negativos
+`tests/negative/53_tuple_destructure_scalar.by`,
+`tests/negative/54_tuple_rhs_single_diagnostic.by`,
+`tests/negative/55_mutable_assignment_type_mismatch.by` a
+`tests/negative/60_list_element_assignment_type_mismatch.by`.
 
-```byle
-# Move por defecto para tipos no-Copy
-s1 = "hola"
-s2 = s1          # s1 se mueve a s2
-# print(s1)     # ERROR: s1 ya no es válido
+La mutabilidad `^T` en una anotación y el operador XOR `^` en una expresión
+son contextuales. No existen declaraciones `let`, `var` ni `mut`.
 
-# Copy para primitivos
-a = 42
-b = a            # a sigue siendo válido (i32 es Copy)
-print(a)         # OK
+Anotaciones frecuentes:
 
-# Borrow (&T) — prestamo inmutable
-fn len(s: &str) i32:
-    return s.len()
-
-s = "hola"
-print(len(&s))   # pasar prestamo
-print(s)         # s sigue siendo válido
-
-# Mutable borrow (^&T)
-fn append(s: ^&str, suffix: str):
-    s = s + suffix
-
-msg: ^str = "hola"
-append(&msg, " mundo")
-print(msg)       # "hola mundo"
+```by
+enabled: bool = true
+attempts: i32 = 3
+ratio: f64 = 0.75
+title: str = "hola"
+items: [i32] = [1, 2, 3]
+fixed: [i32, 3] = [10, 20, 30]
+lookup: {str: i32} = {"ana": 10}
+maybe: i32? = none
+answer: i32! = ok(42)
 ```
 
----
+El parser también acepta `{T}` y `list<T>` por compatibilidad heredada; las
+tres formas se normalizan al mismo nodo AST. Preferir `[T]` en código nuevo.
 
-## 2. Funciones
+## 3. Tipos
 
-```byle
-# Básica
+### Primitivos y tipos compuestos
+
+Los tipos primitivos presentes en el sistema semántico son `i8`, `i16`, `i32`,
+`i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `bool`, `char`, `str`, `void` y
+`ptr`. `bytes` es un tipo integrado. `never` no está implementado como tipo
+divergente y no forma parte del conjunto de tipos admitidos.
+`tests/syntax/84_primitive_types.by` ejecuta los límites de los ocho tipos
+enteros, flotantes, `bool`, `char` Unicode, `ptr`, retorno `void` y conversiones
+seleccionadas. La suma, resta y multiplicación enteras usan aritmética modular
+del ancho del tipo: el resultado se reduce módulo `2^N` y conserva esos bits,
+tanto en tipos signed como unsigned. Por ejemplo, en `i8`, `127 + 1` produce
+`-128`; en `u8`, `255 + 1` produce `0`. Los operandos se anotan con el tipo
+correspondiente. No se promete panic ni detección de overflow.
+Esta regla no define el comportamiento de división por cero, casts fuera de
+rango ni overflow de punto flotante.
+
+Tipos compuestos reconocidos por el AST/parser:
+
+```text
+T?                    opcional
+T!                    resultado fallible
+&T                    préstamo inmutable
+^T                    valor mutable
+^&T                   préstamo mutable
+[T]                   lista dinámica (forma canónica)
+[T, N]                array de tamaño fijo
+&[T]                  slice
+{K: V}                diccionario
+set<T>                conjunto
+queue<T>, stack<T>, deque<T>, linked_list<T>
+chan<T>               canal
+(T, U)                tupla
+fn(T, U) R             tipo de función
+box<T>                forma de tipo reconocida por el parser
+```
+
+La existencia de una forma en el parser no demuestra que todas las
+combinaciones estén soportadas por inferencia, backend y runtime. Los genéricos
+anidados están cubiertos hasta tres niveles; siguen pendientes constraints,
+monomorfización completa y más interacciones entre `^`, `&`, `?` y `!`.
+
+### Literales
+
+Se admiten literales enteros decimales, hexadecimales y binarios, flotantes,
+strings, caracteres y booleanos. `none` es ausencia para `T?`; `null` es un
+literal separado para `ptr`, no es asignable a un opcional. `None` con
+mayúscula no es un literal de Byle.
+
+```by
+decimal = 42
+hexadecimal = 0x2A
+binario = 0b101010
+pi = 3.14
+active = true
+initial = 'B'
+missing: str? = none
+```
+
+Los strings normales reconocen interpolaciones `{expr}`. Se verificaron
+identificadores `str`/enteros, `f64`, `bool`, `char`, suma, llamadas y llaves
+literales `\\{`/`\\}`. Los tipos complejos sin conversión son rechazados;
+convierte explícitamente con `.to_str()` cuando esté disponible. Ver
+[`string-interpolation.md`](03-language/syntax/string-interpolation.md) y
+[`tests/syntax/39_string_interpolation.by`](../tests/syntax/39_string_interpolation.by).
+El orden/única evaluación de llamadas con efectos se comprueba en
+[`tests/syntax/40_string_interpolation_order.by`](../tests/syntax/40_string_interpolation_order.by).
+
+### Conversión
+
+```by
+wide = 42 as i64
+```
+
+Los casts aceptados por el parser deben validarse por tipo y backend; no asumir
+que toda conversión es segura o que las conversiones numéricas detectan
+overflow.
+
+## 4. Funciones y llamadas
+
+```by
 fn greet(name: str):
     print("Hola, " + name)
 
-# Con retorno
 fn add(a: i32, b: i32) i32:
     return a + b
 
-# Con múltiples retornos (tupla)
-fn divide(a: i32, b: i32) (i32, i32):
-    return (a / b, a % b)
-
-q, r = divide(10, 3)     # destructuring
-
-# Con valor por defecto
-fn connect(host: str, port: i32 = 8080):
-    print("Conectando a " + host + ":" + port.to_str())
-
-connect("localhost")        # port=8080
-connect("localhost", 3000)  # port=3000
-
-# async
-async fn fetch(url: str) str:
-    return http.get(url)
-
-# Parámetros: move, borrow, mutable borrow
-fn take(s: str):           # toma ownership
-    print(s)
-
-fn view(s: &str):          # prestamo inmutable
-    print(s)
-
-fn update(s: ^&str):       # prestamo mutable
-    s = s + "!"
-
-# Function pointers
-fn execute(callback: fn(i32) i32, val: i32) i32:
-    return callback(val)
-
-result = execute(fn(x): x * 2, 5)  # 10
+fn maybe_name(id: i32) str?:
+    if id < 0:
+        return none
+    return "Byle"
 ```
 
-### extern fn (FFI a C)
+El tipo de retorno se escribe después de los parámetros; `->` también se
+acepta en la declaración del parser. Los parámetros sin anotación reciben un
+tipo por defecto del parser, por lo que se recomienda anotarlos siempre.
+Parámetros con `&T` y `^&T` expresan modos prestados; el tipo ordinario no debe
+interpretarse como garantía de transferencia de ownership sin comprobar el
+modo y tipo concreto.
 
-```byle
+Parámetros con valor por defecto, variádicos, genéricos, `const fn`, `static fn`,
+closures y punteros a función existen en distintos niveles del pipeline, pero
+no todas sus combinaciones están conformadas. `async fn` es experimental
+y actualmente admite cero o un parámetro explícito; varios parámetros se
+rechazan. Ver [async/await](03-language/concurrency/async-await.md),
+[funciones](03-language/syntax/functions.md) y la matriz de tests.
+
+Los defaults se evalúan al llamar y pueden referirse a parámetros anteriores;
+si uno de esos parámetros también usa un default, su valor ya calculado se
+utiliza en los siguientes. Los parámetros posteriores no están en alcance;
+`tests/negative/86_default_cannot_reference_later_parameter.by` protege esa
+regla. El fixture `tests/syntax/74_parameter_dependent_defaults.by` cubre funciones, métodos de instancia (incluido `this`), métodos estáticos,
+llamadas `super.metodo(...)` y constructores padre invocados con `super(...)`.
+
+Un parámetro `...values: T` debe ser el último y no puede tener default. En el
+cuerpo es `[T]`, formado por los argumentos que quedan desde esa posición; cada
+argumento se valida contra `T`. Las pruebas E2E 69 y 70 cubren cero, varios,
+strings prestados y parámetros fijos con default; la 70 ejecuta 1.000 llamadas.
+Las pruebas negativas 76–78 protegen escapes prestados, tipos incompatibles y
+el rechazo de `^...` con valores no `Copy`; las negativas 79–81 rechazan extern
+variádico, posición no final y default; la negativa 83 impide devolver como
+propio el paquete prestado y la negativa 84 rechaza borrar la aridad variádica
+al usar la función como valor. El ABI todavía no
+destruye elementos propietarios transferidos en una lista variádica ni aplica
+el ABI C variádico.
+
+La closure sin captura de `tests/syntax/71_closure_without_capture.by` se
+ejecuta correctamente. Las capturas de variables locales se rechazan con
+diagnóstico (negativo 82), porque el ABI actual no transporta un entorno.
+
+### FFI
+
+```by
 @link "c"
-extern fn malloc(size: i64) ptr
-extern fn free(ptr)
-extern fn write(fd: i32, buf: ptr, count: i64) i64
-extern fn read(fd: i32, buf: ptr, count: i64) i64
-extern fn open(path: &str, flags: i32, mode: i32) i32
-extern fn close(fd: i32) i32
-
-@link "-lcurl"
-extern fn curl_easy_init() ptr
-extern fn curl_easy_setopt(handle: ptr, option: i32, value: ...) i32
-
-@link "-framework CoreFoundation"
-extern fn CFStringCreateWithCString(alloc: ptr, cStr: &str, encoding: i32) ptr
+extern fn puts(value: ptr) i32
 ```
 
-### @link directives
+`@link` y `extern fn` son construcciones de bajo nivel. La ABI, ownership de
+buffers, convención de llamadas y liberación de recursos deben documentarse
+para cada binding; no pasar un `str` Byle a una API C como si fuera
+automáticamente un `char*` válido.
 
-```byle
-@link "c"                   # linkea libc
-@link "-lm"                 # linkea libm
-@link "-lpthread"           # linkea pthreads
-@link "-lcurl"              # linkea libcurl
-@link "-framework Cocoa"    # macOS framework
-@link "-L/opt/homebrew/lib" # search path
-```
+## 5. Expresiones y control de flujo
 
----
+La precedencia y asociatividad normativa se mantiene en
+[Operadores](03-language/lexical/operators.md). Las fixtures del parser fijan
+cada nivel y sus asociatividades; `tests/syntax/87_compound_assignments.by`
+ejecuta todas las formas de asignación compuesta y la asociatividad derecha de
+`**`. Las asignaciones y los operadores de potencia asocian a la derecha; los
+operadores binarios restantes asocian a la izquierda. Los prefijos `-`, `!` y
+`~` se agrupan antes de `**`, por lo que `-a ** b` significa `(-a) ** b`.
+Las sobrecargas binarias, unarias y de indexación en una clase genérica
+concreta están cubiertas por `tests/syntax/88_generic_operator_overload.by`;
+el operando genérico incompatible se rechaza en
+`tests/negative/128_generic_operator_operand_mismatch.by`.
+La resolución de sobrecargas en clases base y overrides heredados se ejecuta
+en `tests/syntax/89_inherited_operator_overload.by`; el upcast implícito de
+subclase a base continúa sin soporte.
 
-## 3. Control Flow
-
-```byle
-# if/elif/else
-if x > 0:
+```by
+if count > 0:
     print("positivo")
-elif x < 0:
+elif count < 0:
     print("negativo")
 else:
     print("cero")
 
-# if como expresión
-status = if x > 0: "ok" else: "error"
+while count < 10:
+    count += 1
 
-# Binding if (pattern binding)
-if name = optional_value:
-    print(name)  # name existe dentro del bloque
-
-# while
-while i < 10:
-    i += 1
-
-# Binding while (pattern binding)
-while line = read_line():
-    print(line)
-
-# for sobre lista
 for item in items:
-    print(item)
+    print(item.to_str())
 
-# for con índice
-for i, item in items:
-    print(i.to_str() + ": " + item)
-
-# for sobre rango
-for i in 0..10:
-    print(i)
-
-# for-else (se ejecuta si NO hubo break)
-for item in items:
-    if item == target:
-        print("encontrado")
-        break
-else:
-    print("no encontrado")
-
-# break/continue
-for i in 0..100:
-    if i % 2 == 0: continue
-    if i > 50: break
-    print(i)
-
-# defer (se ejecuta al salir del scope)
-fn read_file(path: &str) str:
-    f = open(path)
-    defer close(f)
-    return read_all(f)   # close() se llama al salir
-
-# guard (returns early si es None)
-fn get_name(id: i32) str:
-    user = find_user(id)
-    guard user else: return "desconocido"
-    return user.name
+for index in 0..10:
+    print(index.to_str())
 ```
 
----
+También existen `break`, `continue`, `return`, `defer`, `guard`, bloques
+`unsafe`, expresiones `if`, `match`, rangos y asignaciones compuestas. El
+comportamiento de `for ... else` y binding en condiciones aún requiere pruebas
+específicas. `match` exige todos los casos para `bool`, `Option`, `Result`/`T!`
+y enums; para otros tipos requiere un wildcard o binding que cubra el resto.
+Los brazos con guard no cuentan como cobertura. La comprobación enumera
+variantes, pero no demuestra exhaustividad de subpatrones de payload.
 
-## 4. Pattern Matching (match)
+`defer call(...)` registra una llamada en el bloque léxico actual y la ejecuta
+al salir de ese bloque, en orden LIFO. En `return`, el valor se evalúa antes
+del cleanup; la propagación `!`, `break` y `continue` ejecutan los defers de
+los bloques que abandonan. Los defers de un cuerpo de loop se ejecutan en cada
+iteración, incluso en loops anidados. Las fixtures
+[`75_defer_return_order.by`](../tests/syntax/75_defer_return_order.by) y
+[`77_defer_loop_scope.by`](../tests/syntax/77_defer_loop_scope.by) fijan estos
+casos, incluido el retorno a través de scopes anidados. Cleanup durante panic
+no está garantizado ni verificado.
 
-```byle
-# match sobre entero
-match x:
-    0: print("cero")
-    1: print("uno")
-    _: print("otro")
+## 6. Enums, clases, structs y contratos
 
-# match como expresión
-name = match x:
-    0: "cero"
-    1: "uno"
-    _: "otro"
+Un constructor se completa al terminar su cuerpo; no puede usar `return` para
+salir antes ni `!` para propagar errores, pues no tiene un tipo de retorno
+fallible. El checker rechaza ambas formas con `BYLE-E0001`; usa una función de
+fábrica que devuelve `Result` cuando la construcción puede fallar. Las
+regresiones `tests/negative/69_constructor_early_return.by` y
+`tests/negative/70_constructor_error_propagation.by` comprueban los rechazos.
+Cada campo declarado directamente en la clase debe asignarse en todos los
+caminos del constructor explícito. Si una clase derivada declara campos
+propios, también debe asignar los campos heredados que no tengan default. Un
+campo sin inicializar se rechaza antes del lowering. Un default declarado en
+un campo propio no exime al constructor explícito: debe asignar `this.campo`.
+El encadenamiento al constructor padre se escribe como `super(argumentos)` y
+debe ser la primera y única llamada al constructor padre. Si el padre tiene
+parámetros requeridos, todo constructor explícito de la subclase debe llamar a
+`super(...)`, incluso si la subclase no declara campos propios. Una subclase
+sin constructor explícito y sin campos propios reenvía sus argumentos al
+constructor heredado. Si el padre solo tiene parámetros con valores por
+defecto, la llamada puede omitirse y esos valores se aplican automáticamente.
+`tests/syntax/61_derived_constructor_inherited_fields.by`,
+`tests/syntax/62_implicit_parent_constructor_chain.by`,
+`tests/syntax/63_multilevel_parent_constructor_chain.by`,
+`tests/syntax/64_inherited_constructor_forwarding.by`,
+`tests/syntax/65_explicit_fieldless_parent_constructor.by` y
+`tests/syntax/66_inherited_default_constructor.by`,
+`tests/syntax/67_explicit_child_parent_defaults.by` y
+`tests/syntax/68_parent_constructor_owned_field.by`,
+`tests/negative/75_fieldless_child_missing_super.by` cubren estos caminos.
+El uso de defaults que dependen de parámetros anteriores y el ownership en
+caminos más complejos siguen sin estar verificados.
+La asignación en ambos brazos de `if/else` cuenta; un bucle no demuestra que
+el campo se inicialice. Una asignación compuesta tampoco sirve, porque lee el
+valor previo. `tests/negative/71_constructor_uninitialized_field.by`,
+`tests/negative/72_constructor_field_initialized_in_one_branch.by`,
+`tests/negative/73_constructor_compound_assignment_uninitialized_field.by`,
+`tests/negative/74_constructor_uninitialized_inherited_field.by` y
+la prueba semántica `constructors_require_fields_on_every_control_flow_path`
+verifican estas reglas; `tests/syntax/10_generics.by` cubre inicialización en
+ambos brazos y `tests/syntax/61_derived_constructor_inherited_fields.by`
+comprueba inicialización explícita de campos propios y heredados sin default.
+Defaults que dependen de parámetros anteriores y ownership en caminos más
+complejos siguen pendientes.
 
-# match con enum
+```by
 enum Color:
-    Red(g: i32)
+    Red(i32)
     Green
-    Blue(b: i32, a: i32)
 
-c = Color.Red(255)
-match c:
-    Color.Red(g): print("red: " + g.to_str())
-    Color.Green: print("green")
-    Color.Blue(b, a): print("blue")
-
-# or-pattern
-match x:
-    0 | 1: print("cero o uno")
-    2..5: print("entre 2 y 5")  # range pattern
-    _: print("otro")
-
-# match con guard
-match x:
-    n if n > 10: print("grande")
-    n: print("chico")
-
-# match sobre tipo
-match value:
-    is str: print("es string: " + value)
-    is i32: print("es entero: " + value.to_str())
-    _: print("otro tipo")
-
-# match sobre optional
-result = might_return_none()
-match result:
-    val: print(val)       # Some case
-    none: print("nada")   # None case
-```
-
----
-
-## 5. Clases y Tipos
-
-```byle
-# Clase final (no heredable)
-final class Point:
-    x: i32
-    y: i32
-
-p = Point(x: 10, y: 20)
-p.x = 30   # ERROR: campos inmutables por defecto
-
-# Clase con campos mutables
-final class Counter:
-    count: ^i32 = 0
-    name: str
-
-    fn increment():
-        this.count += 1
-
-    fn get_count() i32:
-        return this.count
-
-c = Counter(name: "test")
-c.increment()
-print(c.get_count())  # 1
-
-# Clase heredable
 class Animal:
     name: str
 
     fn speak() str:
         return "..."
 
-# Herencia
 class Dog :: Animal:
     fn speak() str:
-        return "guau!"
+        return "guau"
 
-# Clase abstracta
-abstract class Shape:
-    fn area() f64
+abstract class Named:
+    label: str = "anonymous"
 
-class Circle :: Shape:
-    radius: f64
+    fn display() str:
+        return "named"
 
-    fn area() f64:
-        return 3.14159 * radius * radius
+class Person :: Named:
+    pass
 
-# Enum con payload
-enum Result:
-    Ok(value: str)
-    Error(code: i32, msg: str)
+contract Drawable:
+    fn draw()
 
-r = Result.Ok("exito")
-match r:
-    Result.Ok(v): print(v)
-    Result.Error(c, m): print(c.to_str() + ": " + m)
+contract Clickable:
+    fn click()
+
+class Shape:
+    pass
+
+class Circle :: Shape, Drawable:
+    fn draw():
+        print("círculo")
+
+class RootShape :: Drawable:
+    fn draw():
+        print("shape")
+
+class MultiShape :: Drawable, Clickable:
+    fn draw():
+        print("multi-shape")
+
+    fn click():
+        pass
 ```
 
-### Genéricos
+`::` inicia la lista de bases. Se permite como máximo una clase padre y debe
+ser el primer nombre; todos los nombres posteriores son contracts. Si el
+primer nombre es un contract, todos los nombres de la lista son contracts.
+Así, `class Child :: Parent, Drawable:`
+hereda de `Parent` y conforma `Drawable`, mientras que
+`class Shape :: Drawable:` conforma el contract sin heredar de una clase. Los
+contracts también pueden listarse solos como `class Shape :: Drawable, Clickable:`.
+El orden contract primero y clase después, y la lista de dos clases padre, se
+rechazan. `::` no puede quedar vacío: debe llevar al menos una clase o
+contract, y la lista no admite nombres repetidos ni coma final. Las bases
+actualmente se escriben con nombres simples; los
+argumentos genéricos en bases de clase o contract todavía no están
+implementados y se rechazan explícitamente. Los métodos
+requeridos por un contract deben ser públicos; los nombres de base no
+resueltos o que no designen clase/contract se rechazan. Una implementación
+`_method` o `__method` se rechaza con `BYLE-E0022`. La conformidad se comprueba estáticamente, y los
+parámetros contract permiten dispatch síncrono no escapante por los métodos
+declarados; el E2E cubre argumentos y resultados `i32`/`str` en dos clases.
+El parámetro contract es una vista prestada: guardarlo en una variable local o
+devolverlo como valor propio se rechaza. También se rechaza devolver una clase
+concreta donde el retorno declara un contract. `tests/negative/111_contract_values_escape.by`
+verifica estos límites semánticos. El almacenamiento y retorno de valores
+contract requieren una representación con ownership/lifetime explícitos; async
+y escapes tampoco están soportados. La herencia de clases es simple y su
+resolución de métodos es estática: una instancia derivada no es actualmente
+asignable a un valor cuyo tipo declarado sea su clase base. Por ejemplo,
+`Child` no puede usarse como payload declarado `Base` en un enum. Para el
+dispatch dinámico actualmente verificado, se debe declarar un `contract` y
+usarlo como tipo del parámetro.
+`final class`
+impide heredar. `super.method()` llama estáticamente al método del padre
+inmediato; E2E cubre tres niveles, argumentos y retorno fallible. `struct` tiene una declaración
+separada de campos; no se debe tratar como sinónimo semántico probado de una
+clase final.
 
-```byle
-# Clase genérica
-final class Box<T>:
-    value: T
+Una `abstract class` no se puede instanciar directamente; una clase concreta
+puede heredar sus campos (incluidos defaults) y métodos con cuerpo. Esto está
+comprobado por `tests/syntax/38_abstract_class_runtime.by` y
+`tests/negative/26_abstract_class_instantiation.by`. `this` recibe el tipo de
+la clase declarante, incluidos sus argumentos genéricos, así que los accesos
+tipados a campos funcionan en métodos de clases ordinarias y abstractas.
+`tests/syntax/10_generics.by` cubre un método genérico con receptor implícito.
+El receptor no transfiere la propiedad de sus campos: para devolver un campo
+con ownership como valor independiente, el método debe clonarlo explícitamente (por
+ejemplo, `return this.label.clone()`). La prueba runtime de la clase abstracta
+verifica también que el valor devuelto y el campo original se limpian sin
+doble liberación. El checker rechaza el retorno directo de un campo no-Copy de
+`this`/`self` con `BYLE-E0001`, y mantiene ese origen al asignarlo a una
+variable local o reasignarla; la prueba semántica cubre ambos caminos. Para un
+campo de tipo genérico `T`, el retorno por valor requiere `T: Copy`; las
+instancias inferidas como `str` se rechazan tanto en literales como en llamadas
+posicionales al constructor. `tests/syntax/10_generics.by` ejecuta métodos de
+clases construidas con constructor sintetizado, con constructor explícito de
+copia de campos, y con constructor explícito que inicializa otro campo en ambas
+ramas de una condición. También cubre un default constante omitido. Defaults
+que dependan de parámetros previos y las interacciones amplias con ownership
+aún requieren cobertura runtime.
 
-    fn get() T:
-        return this.value
+Los campos de un `struct` no tienen valores por defecto: cada literal debe
+inicializar todos los campos exactamente una vez, con nombres y tipos válidos.
+Campos omitidos, desconocidos, duplicados o incompatibles producen un error de
+tipo antes de bajar a MIR, evitando leer almacenamiento sin inicializar.
 
-b = Box(value: 42)
-v = b.get()   # v es i32
+```by
+struct Point:
+    x: i32
+    y: i32
 
-# Función genérica
-fn first<T>(items: &[T]) T:
-    return items[0]
-
-# Genérico con constraint
-fn max<T: copy>(a: T, b: T) T:
-    if a > b: return a
-    return b
-
-# Múltiples parámetros
-final class Pair<A, B>:
-    first: A
-    second: B
+point = Point { x: 12, y: 30 }
 ```
 
----
+Los structs genéricos infieren parámetros desde campos que los usan directamente
+o dentro de tipos estructurados compatibles, como listas, opcionales, arrays,
+tuplas, `box<T>`, diccionarios y contenedores nativos. Los usos repetidos del mismo parámetro
+deben inferir tipos compatibles; los parámetros que no aparecen en los campos
+no se pueden inferir y se rechazan. La prueba positiva ejecutable está en
+`tests/syntax/36_struct_literal.by`; los diagnósticos negativos de campos
+incompletos y de inferencias incompatibles directas/anidadas están en
+`tests/negative/20_incomplete_struct_literal.by`,
+`tests/negative/21_inconsistent_generic_struct.by` y
+`tests/negative/22_inconsistent_nested_generic_struct.by`. Los parámetros que
+no se pueden inferir y los nombres de tipo desconocidos se rechazan en
+`tests/negative/23_uninferable_generic_struct.by` y
+`tests/negative/24_unknown_struct_literal.by`.
 
-## 6. Colecciones
+Los literales de clase validan campos conocidos, valores duplicados, tipos y
+campos obligatorios (los campos con default pueden omitirse), incluidos los
+campos heredados. Un campo redeclarado en la subclase reemplaza el del padre
+solo si conserva su tipo; cambiar el tipo heredado se rechaza para preservar
+la disposición común. `tests/negative/105_inherited_field_type_change.by`
+protege este diagnóstico; el default más específico de un campo compatible se
+usa al inicializar. El E2E
+`tests/syntax/37_class_literal.by` comprueba el default sobrescrito en runtime;
+`class_literals_validate_fields_defaults_and_inheritance`
+comprueba diagnósticos semánticos. Los parámetros genéricos de clase se
+infieren desde campos en los casos directos cubiertos por
+`tests/syntax/10_generics.by`; la combinación de herencia genérica y defaults
+requiere más cobertura.
 
-```byle
-# Lista {T}
-items: ^{i32} = {1, 2, 3}
-items.push(4)
-items.pop()
-first = items[0]
-items[0] = 99
-len = items.len()
-contains = items.contains(2)
+La evaluación de un literal conserva un orden definido: primero se evalúan las
+expresiones de los campos explícitos, en el orden escrito; después, los
+defaults de campos omitidos, en el orden de los campos del tipo, desde los
+heredados hacia los declarados por la clase concreta. El agregado se materializa
+solo cuando esas expresiones terminan correctamente. Si una expresión usa `!`
+y propaga un error, los valores propios evaluados antes se limpian antes del
+retorno. `tests/syntax/44_partial_struct_propagation.by` y
+`tests/syntax/45_partial_class_default_propagation.by` ejecutan propagación
+fallida de inicializadores; pruebas MIR verifican el `by_free` en ambas rutas
+de error. La cobertura no equivale a instrumentación de allocators ni cubre
+inicialización parcial dentro de constructores. La asignación a un campo
+mutable de tipo propietario ya inicializado evalúa el nuevo valor, conserva el
+anterior en un temporal y lo libera mediante `DropIfOwned`; el constructor no
+libera el almacenamiento previo. `tests/syntax/46_owned_field_replacement.by`
+y su prueba MIR cubren los campos `str` y `[i32]`, lectura posterior y la
+distinción respecto de la inicialización. Tipos propietarios menos comunes,
+campos agregados anidados, aliasing y asignaciones parciales por ramas aún
+requieren cobertura.
 
-# Dict {K: V}
-scores: ^{str: i32} = {"ana": 100, "bob": 85}
-scores.set("ana", 95)     # actualizar
-if scores.has("carlos"):
-    print(scores.get("carlos"))
-scores.remove("bob")
+La visibilidad de miembros de clase se deriva de los prefijos: `name` es
+público, `_name` protegido (clase declarante y subclases) y `__name` privado
+(solo la clase declarante). El typechecker aplica esas restricciones a campos,
+métodos y campos inicializados por literales de clase: un literal no permite
+eludir la visibilidad. `tests/negative/25_private_class_literal.by` comprueba
+el rechazo desde otro módulo; una prueba semántica confirma que una subclase sí
+puede inicializar un campo protegido. También hay E2E de accesos
+privados/protegidos entre módulos e imports/ejecución de contracts y enums.
+Faltan más layouts de paquetes. No es una frontera de
+seguridad en runtime.
 
-# Set set<T>
-ids: ^set<i32> = set()
-ids.add(1)
-ids.add(2)
-if ids.contains(1):
-    ids.remove(1)
+## 7. Pattern matching y errores
 
-# Array fijo [T, N]
-arr: [i32, 3] = [10, 20, 30]
-first = arr[0]
+```by
+match color:
+    Color.Red(value): print(value.to_str())
+    Color.Green: print("verde")
+    _: print("otro")
 
-# Tupla
-pair = (1, "hola")
-a, b = pair   # destructuring
-
-# Slice (vista prestada)
-fn sum_slice(nums: &[i32]) i32:
-    total = 0
-    for n in nums:
-        total += n
-    return total
-
-# Iterators
-squares = items.map(fn(x): x * x).collect()
-evens = items.filter(fn(x): x % 2 == 0).collect()
-sum = items.fold(0, fn(acc, x): acc + x)
-```
-
----
-
-## 7. Punteros
-
-```byle
-# ptr — raw pointer (sin ownership, sin borrow checking)
-extern fn by_ptr_read_i32(p: ptr) i32
-extern fn by_ptr_write_i32(p: ptr, val: i32)
-
-fn read_word(addr: ptr) i32:
-    return by_ptr_read_i32(addr)
-
-# box<T> — heap allocation con ownership único
-final class Node:
-    value: i32
-    next: box<Node>?   # None si es el último
-
-n = Node(value: 1, next: none)
-
-# unsafe para operaciones con punteros
-fn copy_memory(dest: ptr, src: ptr, len: i64):
-    unsafe:
-        for i in 0..len:
-            byte = by_ptr_read_i32(src + i)
-            by_ptr_write_i32(dest + i, byte)
-```
-
----
-
-## 8. Manejo de Errores
-
-```byle
-# T! — función que puede fallar
 fn divide(a: i32, b: i32) i32!:
     if b == 0:
-        return error("division by zero")
+        return error("división por cero")
     return ok(a / b)
 
-# ! — operador de propagación
-fn calculate(a: i32, b: i32) i32!:
-    result = divide(a, b)!   # si falla, propaga el error
+fn calculate() i32!:
+    result = divide(12, 3)!
     return ok(result * 2)
-
-# T? — valor opcional
-fn find_user(id: i32) User?:
-    if id < 0: return none
-    return User(id: id)
-
-# Uso de optional
-user = find_user(42)
-match user:
-    u: print(u.name)
-    none: print("not found")
-
-# ? — null-coalescing
-name = user.name ?? "anonymous"
 ```
 
----
+Los `match` deben cubrir todos los casos de `bool`, `T?`, `T!` y enums. Para
+tipos de dominio abierto como enteros o strings se requiere `_` o un patrón
+identificador; los brazos protegidos con guard no cuentan como cobertura. Se
+rechazan variantes duplicadas y brazos posteriores a una cobertura completa.
+Esta comprobación enumera variantes y no prueba subpatrones de payload. Aunque
+el parser reconoce patrones de tupla y `is Type`, el checker los rechaza hasta
+que tengan lowering semánticamente correcto.
 
-## 9. Módulos e Imports
+`T?` y `T!` son tipos distintos: ausencia no es un error. `expr!` propaga el
+error de una expresión fallible hacia una función compatible; no equivale al
+unwrap de un opcional. Actualmente `T!` corresponde a `Result<T, str>`; el
+segundo tipo de `Result<T, E>` debe ser `str`. La E2E cubre payloads `i32`,
+`str` y `[i32]`. El descarte directo de `Result` libera el payload activo para
+esos dos tipos según `tests/syntax/26_result_discard_cleanup.by`; el helper
+WASM solo soporta actualmente `str` y listas. No se ha probado aún la matriz
+completa de payloads/ownership ni todos los retornos tempranos. Consulta [la
+especificación de Result](03-language/error-handling/result.md) y sus [casos
+E2E](../tests/syntax/22_result_propagation.by).
 
-```byle
-# Importar símbolo específico
-use http.server.Router
+## 8. Módulos e imports
 
-# Importar múltiples
-use json.{parse, stringify}
+Los módulos son archivos `.by`. El parser acepta `use`, `import` y
+`from ... import ...`; la forma recomendada para código nuevo es `use`.
 
-# Importar todo
-use os
-
-# Importar con alias
-use views.home as home_page
-
-# Import relativo
-use ~utils.helper
-use ~~models.User
-
-# Import de package
-use sqlite.connection.Connection
-
-# Visibilidad
-name = "KYOS"              # público (default)
-_internal = "hidden"       # _ = protected (visible en módulo)
-__private = "secret"       # __ = privado (solo este archivo)
+```by
+use utils.math
+use utils.math as math
+use utils.math.{sum, average}
+use ~helpers.text
 ```
 
----
+Las rutas relativas y aliases dependen del resolver y del contexto del
+proyecto. El driver filtra imports para exponer solo declaraciones públicas.
+Hay E2E de importación y ejecución de un enum público, de imports de contracts
+y de rechazo de imports privados; también hay pruebas de acceso a miembros
+entre módulos y subclases. Aún falta una matriz completa de layouts de paquetes.
+Ver
+[módulos](03-language/syntax/modules.md) y no tratar la visibilidad como
+frontera de seguridad en runtime.
 
-## 10. Operator Overloading
+## 9. Colecciones y memoria
 
-```byle
-final class Vec2:
-    x: f32
-    y: f32
+La sintaxis de listas literales usa corchetes; los diccionarios usan llaves con
+pares clave/valor; los sets usan `set{...}`. Arrays fijos tienen longitud en
+el tipo. La mutabilidad de una variable/colección y la mutabilidad de sus
+elementos son cuestiones relacionadas pero distintas.
 
-    fn op_add(this, other: Vec2) Vec2:
-        return Vec2(x: this.x + other.x, y: this.y + other.y)
-
-    fn op_sub(this, other: Vec2) Vec2:
-        return Vec2(x: this.x - other.x, y: this.y - other.y)
-
-    fn op_eq(this, other: Vec2) bool:
-        return this.x == other.x and this.y == other.y
-
-a = Vec2(x: 1, y: 2)
-b = Vec2(x: 3, y: 4)
-c = a + b           # llama a op_add
-print(a == b)       # llama a op_eq
+```by
+values: ^[i32] = [1, 2, 3]
+values.push(4)
+values.clear()
+last = values.pop()
+first = values.pop_first()
+removed = values.remove_at(0)
+scores: {str: i32} = {"ana": 10}
+ids: set<i32> = set{1, 2, 3}
+fixed: [i32, 3] = [4, 5, 6]
 ```
 
-### Operadores sobrecargables
+El modelo incluye move/copy, `clone()`, préstamos `&T` y `^&T`. Sus garantías
+de aliasing, lifetimes y destrucción deben verificarse por la suite del
+compilador; no inferirlas solo de la sintaxis. La referencia detallada es
+[ownership](03-language/types/ownership.md).
+`List.clear()` conserva la lista y destruye elementos propietarios para los
+tipos de runtime con destructor implementado; la evidencia y los límites de
+paridad WASM se detallan en
+[colecciones](03-language/types/collections.md).
+Las operaciones de retirada devuelven `Option<T>`: `Some(value)` transfiere el
+ownership y una lista vacía o un índice fuera de rango devuelve `none`.
+`remove_at` recibe un índice entero. Desenvuelve el resultado con `unwrap`,
+`unwrap_or`, `is_some` o `match`.
 
-| Categoría | Operador | Método |
-|-----------|----------|--------|
-| Aritmético | `+` | `op_add` |
-| | `-` | `op_sub` |
-| | `*` | `op_mul` |
-| | `/` | `op_div` |
-| | `%` | `op_mod` |
-| Comparación | `==` | `op_eq` |
-| | `!=` | `op_not` (negación de op_eq) |
-| | `<` `>` `<=` `>=` | `op_cmp` |
-| Unario | `-` | `op_neg` |
-| | `!` | `op_not` |
-| Bitwise | `&` | `op_and` |
-| | `\|` | `op_or` |
-| | `^` | `op_xor` |
-| | `<<` | `op_shl` |
-| | `>>` | `op_shr` |
-| Index | `[]` | `op_index` / `op_index_set` |
+## 10. Comandos principales
 
----
-
-## 11. Compund Assignment
-
-```byle
-count += 1      # count = count + 1
-count -= 1      # count = count - 1
-count *= 2      # count = count * 2
-count /= 2      # count = count / 2
-count %= 2      # count = count % 2
+```sh
+by run examples/hello.by
+by build examples/hello.by
+by check examples/hello.by
+by test
+by new my_app
 ```
 
----
+Se puede pasar una ruta explícita a `run`, `build` y `check`. En modo proyecto,
+`by.toml` puede definir `main` relativo a la raíz; si no está definido, se
+busca `app.byx`, `src/main.byx` y `src/main.by`, en ese orden.
+`by run --target` solo ejecuta un triple compatible con el host. Para targets
+cruzados usa `by build` y ejecuta el binario en el sistema destino.
+`by test` ejecuta los tests del proyecto definido por `by.toml`; no selecciona
+un archivo de prueba por argumento.
 
-## 12. Async
+## Conformidad
 
-```byle
-async fn fetch_data(url: &str) str:
-    return http.get(url)
-
-async fn main():
-    result = await fetch_data("https://api.example.com")
-    print(result)
-
-# Channels
-ch: chan<i32> = channel()
-
-async fn producer(ch: chan<i32>):
-    for i in 0..10:
-        ch.send(i)
-
-async fn consumer(ch: chan<i32>):
-    while true:
-        val = ch.recv()
-        print(val)
-```
-
----
-
-## 13. Atajos de teclado del compilador
-
-```bash
-by build file.by              # Compilar a binario
-by build freestanding file.by # Compilar con entry _start (sin wrapper)
-by build --release file.by    # Compilar con optimizaciones
-by run file.by                # Compilar y ejecutar
-by check file.by              # Solo type-check (rápido)
-by fmt file.by                # Formatear código
-by new project                # Crear nuevo proyecto
-```
-
----
-
-## 14. Errores comunes al portar
-
-```byle
-# ERROR 1: Usar variable inmutable como mutable
-name = "KYOS"
-name = "otro"  # ERROR: name no es ^str
-
-# ERROR 2: No marcar ^ en parámetros mutables
-fn append(s: str):
-    s = s + "!"  # ERROR: s no es mutable
-
-# ERROR 3: No usar & para prestamo
-fn view(s: &str):
-    print(s)
-
-s = "hola"
-view(s)   # ERROR: debe ser view(&s)
-
-# ERROR 4: No hay ++
-count++   # ERROR
-count += 1 # OK
-
-# ERROR 5: No hay pass
-if true:
-    pass    # ERROR
-    none    # OK (expresión nula)
-    true    # OK (expresión que no hace nada)
-
-# ERROR 6: No hay let/var/const/mut
-let x = 5  # ERROR
-x: ^i32 = 5 # OK
-
-# ERROR 7: No hay goto
-loop:
-    goto loop   # ERROR
-while true:
-    none        # OK
-```
+Los capítulos descriptivos bajo `docs/03-language/` deben enlazar a esta
+referencia y no contradecirla. Cada forma marcada como implementada debe tener
+al menos: prueba de lexer/parser, prueba semántica positiva, prueba negativa
+cuando corresponda y prueba de ejecución end-to-end. La biblioteca estándar
+requiere pruebas por API, no solo compilar sus módulos.

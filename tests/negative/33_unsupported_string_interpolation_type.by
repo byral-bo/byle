@@ -1,0 +1,7 @@
+struct User:
+    name: str
+
+fn main():
+    user = User { name: "Byle" }
+    message = "user={user}"
+    print(message)

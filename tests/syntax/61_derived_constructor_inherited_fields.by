@@ -1,0 +1,19 @@
+class Base:
+    value: i32
+
+    Base(value: i32):
+        this.value = value
+
+class Child :: Base:
+    own: i32
+
+    Child(value: i32):
+        super(value)
+        this.own = 2
+
+fn main():
+    child = Child(9)
+    if child.value == 9 and child.own == 2:
+        print("PASS: explicit parent-constructor chain initializes inherited and own fields")
+    else:
+        print("FAIL: derived constructor left a field uninitialized")

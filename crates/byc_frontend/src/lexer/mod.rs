@@ -9,7 +9,6 @@ use byc_core::span::{Position, Span};
 
 /// The BYLE lexer.
 pub struct Lexer {
-    source: String,
     chars: Vec<char>,
     pos: usize,
     line: usize,
@@ -24,7 +23,6 @@ impl Lexer {
     pub fn new(source: &str) -> Self {
         let chars: Vec<char> = source.chars().collect();
         Self {
-            source: source.to_string(),
             chars,
             pos: 0,
             line: 1,
@@ -380,7 +378,8 @@ impl Lexer {
             "abstract" => TokenKind::Abstract,
             "abs" => TokenKind::Abstract, // temporary alias for compat
             "final" => TokenKind::Final,
-            "struct" => TokenKind::Struct, // temporary alias for final class
+            // Struct has its own field-only AST declaration; it is not an alias for `final class`.
+            "struct" => TokenKind::Struct,
             "enum" => TokenKind::Enum,
             "contract" => TokenKind::Contract,
             "if" => TokenKind::If,
@@ -413,7 +412,6 @@ impl Lexer {
             "get" => TokenKind::Get,
             "set" => TokenKind::Set,
             "static" => TokenKind::Static,
-            "implements" => TokenKind::Implements,
             "and" => TokenKind::And,
             "or" => TokenKind::Or,
             "not" => TokenKind::Bang,
@@ -733,6 +731,19 @@ mod tests {
         assert_eq!(
             kinds,
             vec![TokenKind::Integer("0b1010".into()), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn numeric_underscores_are_not_part_of_integer_literals() {
+        let kinds = tokenize("42_00");
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Integer("42".into()),
+                TokenKind::Identifier("_00".into()),
+                TokenKind::Eof,
+            ]
         );
     }
 

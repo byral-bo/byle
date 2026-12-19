@@ -1,0 +1,18 @@
+class Base:
+    value: i32
+
+    Base():
+        this.value = 7
+
+class Child :: Base:
+    own: i32
+
+    Child():
+        this.own = 2
+
+fn main():
+    child = Child()
+    if child.value == 7 and child.own == 2:
+        print("PASS: zero-argument parent constructor runs automatically")
+    else:
+        print("FAIL: implicit parent constructor chain skipped base initialization")

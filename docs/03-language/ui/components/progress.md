@@ -154,5 +154,5 @@ Column {
 ## Referencias
 
 - [spinner](spinner.md)
-- [skeleton](skeleton.md)
+- [skeleton (componente planificado)](README.md#feedback)
 - [Componentes nativos](README.md)

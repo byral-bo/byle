@@ -1,48 +1,39 @@
-# Attributes
+# Atributos
 
-> Metadatos for functions, clasis y modulis using `#[...]`.
+Los atributos son metadatos escritos antes de una declaración. El soporte y
+efecto de cada atributo debe confirmarse en parser, driver y pruebas; que el
+parser acepte `#[...]` no implica que el CLI ejecute esa función.
 
-## Attributis disponibles
+## `#[test]`
 
-| Attribute | Destino | Description |
-|----------|---------|-------------|
-| `#[test]` | `fn` | Marcar funcion as test |
-| `#[bench]` | `fn` | Marcar funcion as benchmark |
-
-## #[test]
+El parser registra el atributo y `by test` ejecuta las funciones de prueba
+top-level de los archivos `.by` ubicados directamente dentro del directorio
+`tests/` del proyecto. Las funciones no pueden recibir parámetros; cada una se
+compila y ejecuta en un proceso separado.
 
 ```by
+use std.testing.{Assert}
+
 #[test]
 fn test_addition():
- assert.eq(2 + 2, 4)
-
-#[test]
-fn test_string():
- assert.eq("hello", "hello")
+    Assert.eq(2 + 2, 4)
 ```
 
-Ejecutar:
+La búsqueda no es recursiva. `#[bench]` también se reconoce y el CLI actual lo
+ejecuta como una prueba ordinaria; no realiza mediciones de rendimiento ni
+ofrece un formato de benchmark estable.
 
-```bash
-by test
-```
+## `#[bench]`
 
-## #[bench]
+El parser reconoce la forma, pero no se documenta aquí un runner de benchmarks
+estable ni su formato de salida. Trátalo como experimental hasta que exista
+una prueba de integración del comando correspondiente.
 
-```by
-#[bench]
-fn bench_fib():
- fib(1000000)
-```
+## Importaciones
 
-## Attributis en modulis (import)
+`use module.name` pertenece a la sintaxis de módulos, no es un atributo. La
+resolución de rutas, visibilidad y selección de símbolos tiene limitaciones
+conocidas; consulta [modules](modules.md) antes de asumir encapsulación.
 
-```by
-use jare.json
-use http.client
-```
-
-## See also
-
-- `04-standard-library/testing.md` — Testing with aserciones
-- `macros.md` — Macros (futuro)
+No se promete soporte general para atributos personalizados, macros de
+atributos ni atributos de clase/módulo.

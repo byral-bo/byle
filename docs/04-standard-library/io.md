@@ -1,46 +1,32 @@
-# io — Console input/output
+# `std.io`
 
-> Print to and read from the terminal.
-> Import: `use std.io`
-
-## Printing
+`Io` wraps descriptor-based file I/O. Global `print`, `println` and `input`
+remain available directly; the class exposes them as convenience methods too.
 
 ```by
-use std.io
+use std.io.{Io}
 
-print("hello")     # without newline
-println("hello")   # with newline
+fn main() i32:
+    fd = Io.open("data.txt", "w")
+    if fd < 0:
+        return 1
+    Io.write(fd, "hello")
+    Io.close(fd)
+    return 0
 ```
 
-## Reading input
+| API | Contract |
+|---|---|
+| `Io.print/println(text)` | Write text to stdout, with/without a newline. |
+| `Io.input()` | Read one stdin line. The wrapper currently has no prompt parameter. |
+| `Io.open(path, mode)` | Open with `r`, `r+`, `w`, `w+`, `a`, or `a+`; returns descriptor or `-1`. |
+| `Io.read(fd, count)` | Read at most `count` bytes; returns an empty string for non-positive counts, EOF or error. |
+| `Io.write(fd, text)` | Write the null-terminated string; returns bytes written or `-1`. |
+| `Io.close(fd)` | Close the descriptor; returns `0` or `-1`. |
+| `Io.sleep(ms)` | Sleep for positive milliseconds; non-positive values are no-ops. |
 
-```by
-line: str = io.input()       # read line
-line = io.input("> ")        # read line with prompt
-```
-
-## Globals
-
-`print()` and `println()` are available globally without import:
-
-```by
-print("hello")
-println("hello")
-name: str = input("> ")
-```
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `print(text)` | `fn(text: &str)` | Print text without newline |
-| `println(text)` | `fn(text: &str)` | Print text with newline |
-| `io.input(prompt)` | `fn(prompt: &str) str` | Read line with prompt |
-| `io.clear()` | `fn()` | Clear terminal |
-
-## Example
-
-```by
-name: str = input("What is your name? ")
-println("Hello, " + name + "!")
-```
+The Windows descriptor implementation is currently a placeholder and returns
+errors; this module is not yet cross-platform functional. The E2E test
+[`tests/std_io.by`](../../tests/std_io.by) runs on Unix-like hosts and exercises
+write/read at the exact requested byte count, close, invalid descriptors and
+cleanup. The runtime allocates one extra byte for the string terminator.

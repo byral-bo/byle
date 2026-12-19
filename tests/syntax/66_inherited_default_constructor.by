@@ -1,0 +1,16 @@
+class Parent:
+    value: i32
+
+    Parent(value: i32 = 19):
+        this.value = value
+
+class Child :: Parent:
+    fn marker() i32:
+        return 1
+
+fn main():
+    child = Child()
+    if child.value == 19:
+        print("PASS: inherited constructor applies parent defaults")
+    else:
+        print("FAIL: inherited constructor default was not applied")

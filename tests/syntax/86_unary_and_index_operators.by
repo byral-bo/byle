@@ -1,0 +1,46 @@
+final class Measure:
+    value: i32
+
+    fn op_neg(this) Measure:
+        return Measure { value: this.value * -1 }
+
+    fn op_not(this) bool:
+        return this.value == 0
+
+final class Table:
+    values: [i32]
+
+    fn op_index(this, index: i32) i64:
+        return this.values[index]
+
+    fn op_index_set(this, index: i32, value: i32) void:
+        this.values[index] = value
+
+final class SetterOnly:
+    values: [i32]
+
+    fn op_index_set(this, index: i32, value: i32) void:
+        this.values[index] = value
+
+fn main() i32:
+    positive = Measure { value: 7 }
+    negative = -positive
+    if negative.value != 0 - 7:
+        return 1
+    zero = Measure { value: 0 }
+    if !positive or not (!zero):
+        return 2
+
+    table = Table { values: [4, 8] }
+    if table[0] != 4:
+        return 3
+    table[1] = 12
+    if table[1] != 12:
+        return 4
+
+    setter_only = SetterOnly { values: [1] }
+    setter_only[0] = 13
+    if setter_only.values[0] != 13:
+        return 5
+
+    return 0

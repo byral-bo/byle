@@ -1,0 +1,2 @@
+fn replace(items: ^[str]):
+    items.set(0, items[1])

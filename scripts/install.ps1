@@ -1,18 +1,21 @@
 # install.ps1 — Windows PowerShell installer for Byle
 #
 # Usage:
-#   iwr -Uri "https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1" | iex
+#   iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 #
 # Environment variables:
 #   $env:BY_VERSION = "v0.8.9"     Version to install (default: latest)
 #   $env:BY_PREFIX = "C:\by"       Install directory (default: ~\.by)
 
 param(
-    [string]$Version = "v0.8.9",
+    [string]$Version = "",
     [string]$Prefix = ""
 )
 
-$Repo = "kyal-tech/byle"
+$Repo = "byral-bo/byle"
+if (-not $Version) {
+    $Version = if ($env:BY_VERSION) { $env:BY_VERSION } else { "latest" }
+}
 
 # ─── Detect architecture ────────────────────────────────────
 
@@ -24,7 +27,11 @@ if ($RuntimeArch -ne "X64") {
 $Arch = "x64"
 $Platform = "windows-$Arch"
 $Bundle = "by-windows-$Arch.zip"
-$BundleUrl = "https://github.com/$Repo/releases/download/$Version/$Bundle"
+if ($Version -eq "latest") {
+    $BundleUrl = "https://github.com/$Repo/releases/latest/download/$Bundle"
+} else {
+    $BundleUrl = "https://github.com/$Repo/releases/download/$Version/$Bundle"
+}
 
 Write-Host "Detected: $Platform"
 
@@ -38,11 +45,11 @@ if (-not $Prefix) {
 
 $BinDir = "$env:BY_PREFIX\bin"
 $LibDir = "$env:BY_PREFIX\lib"
+$StdDir = "$env:BY_PREFIX\std"
 
 # ─── Download ───────────────────────────────────────────────
 
-$TmpDir = "$env:TEMP\by-install"
-if (Test-Path $TmpDir) { Remove-Item -Recurse -Force $TmpDir }
+$TmpDir = Join-Path $env:TEMP ("byle-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
 $OutFile = "$TmpDir\$Bundle"
@@ -91,6 +98,10 @@ if (-not (Test-Path "$TmpDir\by.exe")) {
     Get-ChildItem $TmpDir
     exit 1
 }
+if (-not (Test-Path "$TmpDir\std")) {
+    Write-Host "Error: standard library 'std' not found in archive"
+    exit 1
+}
 
 # ─── Install ─────────────────────────────────────────────────
 
@@ -99,9 +110,11 @@ Write-Host "Installing to $env:BY_PREFIX..."
 # Create directories
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LibDir | Out-Null
+New-Item -ItemType Directory -Force -Path $StdDir | Out-Null
 
 # Copy files
 Copy-Item "$TmpDir\by.exe" "$BinDir\by.exe" -Force
+Copy-Item "$TmpDir\std\*" $StdDir -Recurse -Force
 if (Test-Path "$TmpDir\libbyc_runtime.a") {
     Copy-Item "$TmpDir\libbyc_runtime.a" "$LibDir\libbyc_runtime.a" -Force
 } elseif (Test-Path "$TmpDir\byc_runtime.lib") {

@@ -13,8 +13,8 @@ por API y sirve para cualquiera de tus proyectos.
 ./scripts/protect-branch.sh OWNER REPO BRANCH
 
 # Ejemplos
-./scripts/protect-branch.sh kyal-tech byle main
-./scripts/protect-branch.sh kyal-tech byle develop
+./scripts/protect-branch.sh byral-bo byle main
+./scripts/protect-branch.sh byral-bo byle develop
 ./scripts/protect-branch.sh mi-usuario mi-app main
 
 # QUITAR la protección

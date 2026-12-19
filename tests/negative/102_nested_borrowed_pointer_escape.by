@@ -1,0 +1,13 @@
+fn retain_and_return(address: ptr) str:
+    saved: ptr = address
+    return "ok"
+
+fn observe(value: &str):
+    print(value)
+
+fn relay(value: &str):
+    observe(retain_and_return(value as ptr))
+
+fn main():
+    text = "temporary"
+    relay(text)

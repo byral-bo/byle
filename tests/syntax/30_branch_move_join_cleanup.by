@@ -1,0 +1,11 @@
+fn consume(^value: str):
+    return
+
+fn exercise(condition: bool):
+    owned = "branch-owned value".clone()
+    if condition:
+        consume(owned)
+
+fn main():
+    exercise(true)
+    exercise(false)

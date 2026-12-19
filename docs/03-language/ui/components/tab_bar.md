@@ -202,6 +202,6 @@ Column {
 
 ## Referencias
 
-- [bottom_nav](bottom_nav.md)
+- [bottom_nav (componente planificado)](README.md#navegación)
 - [sidebar](sidebar.md)
 - [Componentes nativos](README.md)

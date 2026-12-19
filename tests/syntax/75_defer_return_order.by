@@ -1,0 +1,31 @@
+fn return_value() i32:
+    print("V")
+    return 7
+
+fn with_defer() i32:
+    defer print("1")
+    defer print("2")
+    return return_value()
+
+fn failing_value() i32!:
+    return error("failure")
+
+fn propagate_with_defer() i32!:
+    defer print("E")
+    value = failing_value()!
+    return ok(value)
+
+fn main():
+    result = with_defer()
+    if result == 7:
+        print("PASS: defer runs LIFO after return expression evaluation")
+    else:
+        print("FAIL: defer changed the return value")
+    match propagate_with_defer():
+        ok(_):
+            print("FAIL: expected propagated error")
+        error(message):
+            if message == "failure":
+                print("PASS: defer runs on propagated error")
+            else:
+                print("FAIL: propagated error payload changed")

@@ -1,0 +1,7 @@
+fn update_both(first: ^&i32, second: ^&i32):
+    first.set(1)
+    second.set(2)
+
+fn main():
+    value: ^i32 = 0
+    update_both(^&value, ^&value)

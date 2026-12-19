@@ -1,320 +1,115 @@
-# Byle Language Syntax — Complete Feature Checklist
+# Byle language conformance matrix
 
-> **Legend:**
-> - `[x]` = Confirmed working (test exists)
-> - `[x]R` = Compiles but runtime crash / wrong values (use workaround below)
-> - `[?]` = Documented but untested / uncertain
-> - `[ ]` = Not implemented / syntax/link/type error
+This file is a test index, not a claim that every listed feature works. A
+feature is **verified** only when a dedicated test exercises the relevant
+parser, semantic analysis, generated code and runtime behavior. Workspace test
+counts alone are not feature coverage.
 
-**Total: 244 confirmed, 0 runtime-issues, 0 untested, 3 missing**
+## Evidence currently present
 
-> **`return ok(42)`:** ✅ FIXED.
-> **`match ok(n)/error(e)` vía función:** ✅ FIXED.
-> **`&[T]` slice creation + function params:** ✅ FIXED.
-> **`!` error propagation:** ✅ FIXED.
-> **Field access en clases:** ✅ FIXED (retorna tipo correcto, no truncado a i32).
-> **`_call` SSA verify error:** ✅ FIXED (str_builder_* declaraciones en backend).
-> **`&str` prelude (fs, uuid, decimal, etc.):** ✅ FIXED (ref_param_locals sin by_ptr_read_ptr).
-> **`use X.Y`** es la ÚNICA sintaxis de importación. `from X import Y` está deprecado.
-> **`#[test]`/`#[bench]`** ✅ ya funcionan.
+| Area | Existing evidence | Remaining gap |
+|---|---|---|
+| Lexer/parser | Unit tests in `crates/byc_frontend/src/parser/tests.rs`; syntax programs in `tests/syntax/` | Tests need a traceable feature ID and positive/negative cases for each grammar rule. |
+| Semantic analysis | Unit tests in `crates/byc_semantic/src/type_checker/tests.rs` and pipeline tests; negative fixtures 106–109 reject incompatible function, generic function, generic class-method arguments/returns. `tests/syntax/83_generic_class_method_types.by` executes a getter/setter on `Cell<i32>` and verifies its return type. Generic methods that declare their own type parameters are rejected before backend lowering by `tests/negative/110_generic_method_not_supported.by`. | Calls validate declared parameter types for ordinary functions, function values, direct generic functions, class methods (including inherited methods and instantiated generic receiver types), and contracts. Generic method monomorphization is not implemented. Generic class parameters that do not occur in initialized fields cannot yet be inferred from the annotated destination; broader ABI interactions still need coverage. |
+| Native E2E | `scripts/test-by.sh` executes syntax/std/examples/project/package flows, configured `by.toml`, and an isolated installed layout that resolves bundled `std/` and runtime; any program output containing `FAIL:` fails the case even with exit code zero. It also confirms the CLI reports an error instead of panicking when the process working directory has been removed. The CLI std test receives explicit flag/positional args. | Existing suite is representative, not exhaustive; test success still depends on each test covering its API's failure and boundary cases. |
+| LSP source positions | `byc_tools::lsp::position_tests` checks UTF-16↔UTF-8/scalar conversions for edits, compiler spans, TOML byte spans, cursor indexing and semantic-token identifier widths using supplementary-plane Unicode. | Full protocol-level client interoperability and negotiated UTF-8 position encoding are not tested; the server currently uses LSP's default UTF-16 encoding. |
+| WASM target | `bash scripts/test-wasm.sh` builds `tests/wasm_smoke.by` for `wasm32-unknown-unknown`, validates and executes it in Node.js; assertions cover exported `main`, bool/f64/Unicode-char interpolation and exact string output, mutable references for all signed/unsigned integer widths, `f32`, `f64`, `bool` and Unicode `char`, i64-min conversion/length and matching free, direct enum-owned `str` payloads, nested struct access, an owned enum `str` inside a returned two-level aggregate, struct/enum payload cleanup callbacks, nested-list replacement/access through a local borrowed alias, scalar/owned-string `List.clear()`, and `Option<T>` results for list removal including empty, invalid-index and zero-valued cases; type preservation through `unwrap()`/`unwrap_or()` on removed string elements. WASM runtime unit tests check assertion ABI, unaligned scalar helpers, nested-list destruction/replacement and exactly-once destruction for active enum `str` and custom struct/enum and class payloads. | Narrow smoke coverage only: compiled aggregate cleanup is not allocator-instrumented; invalidated-alias rejection is E2E-verified on native but not exercised by the WASM smoke. WASM printing is a no-op; browser APIs, FS, networking, threads, and broader stdlib parity remain unverified. |
+| macOS ARM64 bundle and native cross-link checks | Two isolated `scripts/build-release.sh` runs built the current `by-macos-arm64.tar.gz` with matching SHA-256 `1ceb999373911213393989cf1504489519bed541b443a42e97ae38c9b40b0971`. The extracted bundle ran `by --version`, `--help`, `examples/hello.by`, syntax fixtures 85–90 and `tests/std_math.by`; the build applied ad-hoc signatures. The CLI also linked x86_64 macOS and x86_64/ARM64 Linux outputs; `file` confirmed Mach-O/ELF architectures in the earlier cross-link check. Windows GNU cross-link now fails early with an actionable diagnostic. | Cross-linked outputs were not run on target OSes; Windows installer execution and native Linux/macOS Intel runner validation remain for CI. |
+| Release publication and installation safety | `.github/workflows/release.yml` creates/reuses a draft, uploads each platform bundle only after its checksum and packaged smoke test pass, and publishes only after all four platform jobs succeed. A rerun on an already-published tag is a no-op. CI runs `scripts/test_installer.py` on Linux and macOS; mocked downloads verify successful installation, rejection of a mismatched checksum before installation, custom-prefix isolation, and macOS ARM dylib relocation/signing calls. | The workflow has not been exercised against GitHub Actions in this worktree; draft/upload/publish behavior still needs a successful tag run, and native Windows installer execution and release jobs require the platform runners. |
+| macOS Gatekeeper trust | The release and installer currently use ad-hoc signatures. `install.sh` clears quarantine and now warns that the bundle is not Apple-notarized and that this is not a developer-identity check. | Preview distribution is not notarized. Distribution-grade Gatekeeper trust requires a Developer ID certificate, secure CI secrets, hardened runtime, timestamp, notarization and clean-machine validation; no evidence confirms those credentials are configured for this repository. |
+| Standard library | E2E programs cover bytes, CLI (including omitted-option defaults), CSV (quoted delimiters, escaped quotes, embedded newlines, custom delimiter, malformed quotes, uneven-row rejection and write errors), log format/filter/output errors, sync, JSON, strings, math, date/time (all wrappers, Duration overflow/cleanup and reserved timestamp sentinel), filesystem success and failure sentinels, paths including invalid handles/dotfiles/empty paths, regex, random, crypto, URL, process environment, file I/O, TCP invalid-input behavior, thread APIs, task-handle await/release lifecycle, and all four `Assert` methods plus builtins and a failing assertion; all `std/*.by` are checked. Runtime unit tests cover process argv conversion, including `argv[0]`, null entries, invalid argv and cleanup, plus task-handle repeat-await/release behavior. | TCP listener lifecycle was separately exercised on macOS outside the network-restricted sandbox; Windows file I/O, CSV encoding edge cases and several other modules remain incomplete. |
+| macOS ARM | Full gate (2026-12-18): `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` passed format, Markdown links, migration hygiene, locked workspace tests, strict Clippy, advisory scan (165 dependencies; no findings), ARM64 release build, 290/290 native E2E cases, allocator-instrumented cleanup and WASM smoke. Fixture 84 covers primitive-width and numeric conversions; fixture 85 executes all eleven binary overloads; fixture 86 tests unary/index overloads, including setter-only classes; fixture 87 executes all ten compound assignments and right-associative exponentiation; fixture 88 executes generic binary, unary and index overloads for `Box<i32>`, while negative fixture 128 rejects a mismatched generic operand; fixture 89 executes inherited binary, unary and index overloads through two inheritance levels; fixture 90 verifies inherited contract implementation and override dispatch. Parser tests cover precedence groups and associativity. Negative fixtures 113–127 cover invalid overload signatures. Two isolated ARM64 bundles matched SHA-256 `1ceb999373911213393989cf1504489519bed541b443a42e97ae38c9b40b0971`; the extracted CLI passed `--version`, `--help`, `examples/hello.by`, fixtures 85–90, and `tests/std_math.by`. The linker emitted a Homebrew `libunwind` warning; allocator instrumentation also reported objects built for macOS 27.3 linked against 27.0. | Implicit subclass-to-base assignment for operator operands, additional generic parameter shapes, broader cross-target coverage and linker/toolchain deployment-target warnings remain open. |
 
----
+## P0 — garantías prioritarias de lenguaje: evidencia y límites
 
-## 1. Variables & Mutability (11 features)
+Las filas siguientes recogen garantías ya implementadas en el subconjunto
+indicado y las comprobaciones que las sustentan; no significan que cada
+interacción esté cerrada ni que estas características estén pendientes en su
+totalidad. Las brechas explícitas permanecen como trabajo abierto.
 
-[x] 1.1 Immutable variable (default): `name = "Byle"`
-[x] 1.2 Mutable variable (`^T`): `count: ^i32 = 0`
-[x] 1.3 Type annotation: `x: i32 = 42`
-[x] 1.4 Type inference: `y = 10`
-[x] 1.5 Compound assignment: `count += 1`
-[x] 1.6 Destructuring tuple: `(x, y) = pair`
-[x] 1.7 Destructuring list via tuple syntax `(a, b) = list`
-[x] 1.8 Constants: `NAME := value`
-[x] 1.9 Block scope
-[x] 1.10 No `let`/`var`/`mut`
-[x] 1.11 Use `this` not `self`
+| Feature | Current source finding | Required tests |
+|---|---|---|
+| `final class` | Implemented with `ClassDecl::is_final`; typechecker rejects inheritance from it. | `tests/negative/04_final_class_inheritance.by` confirms rejection; `tests/syntax/23_extensible_class.by` confirms ordinary inheritance and overriding still work. |
+| `super.method()` | Parser preserves a dedicated receiver; semantics requires a parent and method; MIR dispatches to the immediate parent. | E2E now covers overrides, three inheritance levels, arguments and fallible-return propagation; semantic negative covers missing parent method. |
+| Visibility and imports | Top-level imports expose public names only; class methods/fields enforce public, protected (`_`) and private (`__`) access in semantic analysis, including fields initialized by class literals. | Driver tests cover import-all filtering across functions, classes, enums and aliases plus selective rejection; E2E imports a public enum and runs payload matching, while a negative E2E rejects private enum imports and private/protected field initialization through a cross-module class literal (`tests/negative/25_private_class_literal.by`). Semantic tests verify private/protected rejection and allow protected initialization from a subclass. |
+| Contracts | `::` accepts zero or one parent class, always first, followed by zero or more contracts; without a parent, the list contains contracts only. `::` cannot be empty, names cannot repeat, and a trailing comma is rejected. Bases are simple names; generic class/contract base arguments are currently rejected pending type substitution through inheritance. Unknown/wrong-kind bases and contract-before-class ordering are rejected. Static conformance checks signatures, visibility and inherited implementations. Synchronous dynamic dispatch through contract-typed parameters is supported for the E2E-covered subset. Contract parameters are borrowed views: storing one in a local or returning it as owned is rejected; converting a concrete class value to a contract on return is also unsupported. | `tests/syntax/19_imported_contracts.by` verifies imported conforming classes and a local class conforming to an imported contract; `tests/syntax/24_contract_dispatch.by` runs two method slots, arguments, `i32`/`str` returns and two concrete classes. `tests/syntax/90_inherited_contract_dispatch.by` verifies inherited implementation and overriding dispatch. `tests/syntax/91_base_list_order.by` executes class-only inheritance, contract-only lists, and class-first mixed lists. Negative fixtures 12, 13, 129–137 reject incomplete/imported-private implementations, invalid/unknown/empty bases, generic base arguments, duplicate bases, trailing commas and incorrect class/contract ordering. `tests/negative/111_contract_values_escape.by` verifies rejection of stored/returned contract parameters and returning a concrete class as a contract. Async/escaping lifetimes, abstract and broader ownership/ABI behavior remain open. |
+| Generic closers and aliases | Type parser splits `>>` in generic type context; semantic analysis validates declared arity and MIR lowering substitutes generic alias parameters, including alias chains. | Parser unit/E2E covers three nested levels; semantic tests cover optional/list alias chains and missing/extra arguments; release E2E imports and executes `PublicVector<i32>`. Constraints and full monomorphization remain open. |
+| Null/absence distinction | `none` denotes optional absence; `null` is a distinct raw-pointer null literal. | Semantic tests confirm `T? = none`, `ptr = null`, and reject `T? = null`; `tests/syntax_comprehensive.by` allocates four bytes, validates pointer read/write, and frees the allocation. It does not dereference a null pointer. |
+| `never` | Not a supported Byle type; old docs mentioned it but semantic `Type` has no `Never` variant. | Explicitly excluded from the supported type inventory; do not claim it is available. Implement only if adopted by a future language proposal. |
+| List notation | `[T]` is canonical; `{T}` and `list<T>` remain compatible spellings and normalize to `AstType::List`. | Parser normalization and release E2E checks of type-check/runtime length and indexed values across all three spellings pass. |
 
-## 2. Types — Primitives (32 features)
+## P1 — syntax coverage matrix
 
-[x] 2.1-2.16 i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, bool, char, str, ptr, void, never
-[x] 2.17 bytes, uuid, datetime, duration, date, time, fs (exists)
-[x] 2.18 decimal, url, regex, big_int, json, path, sha256 — ✅ Funcionan (regex necesita runtime: `by_regex_new` no implementado)
-[x] 2.19 str_builder, env — ✅ str_builder funciona. `env_get` requiere `packages/env` (usa `extern fn getenv` de libc)
-[x] 2.20 file (`open`/`write_str`/`close`), socket (`by_tcp_*`) — ✅ Funcionan
+Function-value calls currently reject borrowed arguments because `FunctionType`
+does not carry a verified no-escape parameter contract. Negative fixture
+`tests/negative/85_borrowed_value_indirect_call.by` protects this conservative
+boundary; calling a directly declared function with an explicit borrow remains
+covered separately. Supporting borrowed calls through function values requires
+preserving and checking parameter modes across the function type and call ABI.
 
-## 3. Types — Compound (37 features)
+Enum variants can carry owned struct/enum/class values: `tests/syntax/72_enum_aggregate_payload_cleanup.by` and `tests/syntax/73_enum_class_payload_cleanup.by` execute construction, pattern access, nested cleanup and early returns across repeated runs. The WASM smoke exercises generated drop glue, and native/WASM runtime tests verify active-variant callback dispatch exactly once. `tests/allocator/enum_class_payload_cleanup.by` measures balanced runtime allocation/deallocation totals for a class nested in an enum payload and returned struct. This does not prove per-pointer exactly-once cleanup; other aggregate/container combinations and compiled WASM allocation instrumentation remain open.
 
-[x] 3.1 Fixed array `[T, N]` — creation and .len()
-[x] 3.4 Array indexing (arr[1] returns correct value)
-[x] 3.7 Dynamic list `{T}`
-[x] 3.8 List `.push(val)`
-[x] 3.9 List `.pop()`
-[x] 3.10 List `.get(i)`
-[x] 3.11 List `.insert(i, v)`
-[x] 3.12 List `.pop_first()`
-[x] 3.13 List `.len()`
-[x] 3.14 List `.contains(val)`
-[x] 3.15 List `.clear()`
-[x] 3.16 List `.set(i, v)`
-[x] 3.17 List `.remove_at(i)`
-[x] 3.18 List `.map(&fn)`
-[x] 3.19 List `.reduce(&fn)` — funciona con función global + `&fn`. Closures inline `&(x): x*2` no soportados como args.
-[x] 3.20 List `.sort()`
-[x] 3.21 List `.reverse()`
-[x] 3.22 Dict `{K: V}`
-[x] 3.23 Dict `.set(key, val)`
-[x] 3.24 Dict `.get(key)`
-[x] 3.26 Dict `.remove(key)`
-[x] 3.27 Dict `.len()`
-[x] 3.28 Dict `.clear()`
-[x] 3.29 Tuple `(T1, T2, ...)` — `.0/.1` indexing
-[x] 3.30 Tuple destructuring `(x, y) = t`
-[x] 3.31 Dict iteration `for key in &d`
-[x] 3.32 Slice `&[T]` from `arr[1..4]` (.len(), [i])
-[x] 3.33 Set `set<T>` creation
-[x] 3.34 Set `.add()/.remove()`
+Tests should be added under `tests/syntax/` (valid programs),
+`tests/negative/` (programs that must fail), and `tests/regression/` (bugs
+reproduced then fixed). Each valid case should run, not just parse.
 
-## 4. Functions (16 features)
+| Domain | Cases to cover |
+|---|---|
+| Bindings | Inferred/annotated, immutable/mutable, constants, reassignment, shadowing and scope. `tests/syntax/53_mutable_assignment_type.by` checks mutable reassignment; negative fixtures 55/56 reject incompatible simple/compound assignment, fixture 58 rejects an incompatible class-field assignment and fixture 60 rejects an incompatible list-element assignment. Tuple destructuring requires a tuple RHS of matching arity: `tests/syntax_comprehensive.by` executes heterogeneous destructuring from a local and function return, `tests/syntax/54_tuple_destructure_reassignment.by` updates existing mutable bindings, negative fixtures 53/57/59 reject scalar RHS, wrong arity and element type mismatch, and fixture 54 confirms one diagnostic for an unresolved tuple element. List destructuring and complex shadowing/scope interactions remain unverified. |
+| Primitive types | `tests/syntax/84_primitive_types.by` executes signed `i8`/`i16`/`i32`/`i64` minima and maxima, unsigned `u8`/`u16`/`u32`/`u64` maxima, `f32`/`f64`, bool, Unicode `char`, `ptr = null`, and a void function call. It verifies unsigned widening, unsigned-to-float, float-to-unsigned truncation, mixed `f32`/`f64` comparison, and repeats unsigned/mixed-float cases in a function with a list local to exercise non-SSA codegen. | Overflow/trapping rules, the full source-target cast matrix, NaN/infinity, and direct primitive `bytes` behavior are not exhaustively specified/tested. |
+| Owned aggregate removal cleanup | Native fixture `tests/syntax/80_owned_aggregate_list_removal.by` executes struct field reads after `pop()`, `pop_first()` and `remove_at()`; the E2E runner repeats it ten times and the extracted ARM64 bundle runs it. `tests/allocator/owned_aggregate_list_removal.by`, run by `scripts/test-allocator-cleanup.sh`, measures balanced allocation/deallocation totals after each operation's function scope exits. | Native instrumentation proves aggregate balance for the covered struct shape, not per-pointer exactly-once cleanup. Equivalent compiled allocator instrumentation on WASM and broader aggregate/container shapes remain unverified. |
+| Fallible partial aggregate initialization | `tests/syntax/44_partial_struct_propagation.by` covers an owned field followed by a failing `Result!` field initializer; `tests/syntax/45_partial_class_default_propagation.by` covers an owned explicit field followed by a failing class default. `tests/allocator/partial_initialization_cleanup.by` measures allocation/deallocation balance after the struct error, struct success and class-default error paths return. | This is aggregate balance for these three paths, not per-pointer exactly-once proof or coverage of every constructor/control-flow shape. |
+| Owned aggregate Option payloads | `tests/syntax/81_option_owned_aggregate_transfer.by` exercises `some`, direct `T? = value`, optional function return, `unwrap`, `unwrap_or`, `??`, `match`, and scope-exit cleanup for a struct owning `str`. Fixture `tests/syntax/82_option_aggregate_field.by` exercises extraction and scope-exit cleanup through struct/class fields, plus nested Option locals and struct fields; the E2E runner repeats it ten times. `scripts/test-allocator-cleanup.sh` instruments the native runtime and verifies balanced totals for local Options, struct/class fields and nested local/field Options. A MIR optimizer regression ensures DCE retains aggregate transfers until BorrowAnalysis can insert cleanup. Negative fixtures `tests/negative/103_copy_owned_option.by` and `104_copy_option_into_some.by` reject copying owned Options, passing one by value and nesting a named owner in `some`. | Function-argument transfer is deliberately rejected until ownership-aware Option parameter lowering exists. Allocator instrumentation proves aggregate balance for the five exercised paths, not per-pointer exactly-once freeing, all control-flow exits, alias safety or every generic payload combination. |
+| Collections | list, fixed array, slice, dict, set, tuple, queue, stack, deque, linked list, channel; empty, nested, mutation, bounds, iteration, move/clone. `tests/syntax_comprehensive.by` executes ASCII string iteration and set iteration; `tests/syntax/06_collections.by` executes dict-key iteration and checks `[T]`, `{T}` and `list<T>` runtime equivalence. String/set/dict iteration lower through temporary lists. `tests/syntax/25_clone_semantics.by` covers value behavior for built-in `str`/list/dict clones. `tests/syntax/47_owned_list_element_replacement.by` exercises owned `str` replacement through both index assignment and `.set()`, with exact output; runtime tests verify one-time destruction of the previous value, incoming-value cleanup on invalid indices and cleanup of each owned list element at list destruction. `tests/syntax/48_nested_owned_list_cleanup.by` exercises replacement and cleanup of nested `list<list<str>>`; WASM smoke checks chained indexing, replacement and nested cleanup, plus an owned struct with a `str` field through list construction, indexing, replacement, clear and reuse. Fixtures `tests/syntax/49_borrowed_alias_ends_before_mutation.by` and `tests/syntax/50_borrowed_nested_container_mutation.by` verify that a dead alias permits outer replacement and that mutating an inner list preserves its alias; `tests/negative/47_borrowed_collection_alias_invalidation.by` rejects using the alias after replacing its outer element. `push`/`insert` transfer direct owning handles, whose cleanup is emitted for supported direct element types. `tests/syntax/58_scalar_struct_list_cleanup.by` covers scalar-only structs; `tests/syntax/59_owned_struct_list_cleanup.by`, the WASM smoke and native/WASM runtime callback tests cover structs with an owned `str` field through indexing, replacement, clear, reuse and destruction; fixture 59 and the WASM smoke also use a nine-field `str` struct and read its last field to exercise heap storage beyond 64 bytes. `tests/syntax/80_owned_aggregate_list_removal.by` verifies field values after `pop()`, `pop_first()` and `remove_at()` for an owned struct with a `str` field; native E2E repeats it ten times. Compiler-generated callbacks recursively drop supported owned struct fields, but broader aggregate field/container combinations remain unverified. Enum list elements remain unverified. Native and WASM tests cover nested list chains ending in directly owned strings/lists; WASM does not provide destructors for every runtime container. `pop()`, `pop_first()` and `remove_at(index)` return `Option<T>`; syntax fixture 57 covers empty lists, invalid indices, `Some(0)`, owned strings/nested lists; negative fixture 68 enforces the optional return type. Native/WASM runtime tests protect ownership transfer; the WASM smoke executes all three, while an independent module verifies `unwrap(none)` traps. MIR tests confirm discarded string clones are freed on return. In `Result` matches, consumed `str` error and `[i32]` success payloads are released at arm end; E2E verifies returned list/error payloads are not released prematurely. `tests/syntax/26_result_discard_cleanup.by` covers direct and local discard cleanup for `str` errors and `[i32]` successes; the native MIR helper handles additional owning payload families, but the E2E matrix and WASM parity remain incomplete. Explicit `clone()` lowering remains built in only for those types; nested pointer-like elements, Unicode string iteration, key allocation cleanup and all early-return paths need further verification. |
+| Functions | Return forms, defaults, variadic, generics, function values, closures/captures, async (zero and one integer argument verified; multi-argument async rejected). Variadic E2E 69 covers empty/multiple/trailing args and defaults; E2E 70 passes borrowed strings in 1,000 calls to exercise temporary-list cleanup. Negative 76–78 check borrowed escape, element mismatch and reject non-Copy `^...` elements; negatives 79–81 reject unsupported extern ABI, non-final placement and defaults; negative 83 prevents returning the borrowed argument pack as owned; negative 84 rejects using a variadic function as a value because `FunctionType` has no variadic marker. E2E 71 verifies invoking a non-capturing closure; negative 82 rejects capturing a local because the closure ABI has no environment. Owned variadic moves, extern C variadics and variadic function values remain unsupported. `tests/std_task.by` covers direct awaits of both zero- and one-argument functions, explicit idempotent release, and `tests/syntax/18_async_single_parameter.by` covers a stored handle; runtime tests cover repeat-await before release. Stored/detached handles still require manual release; no linear `Task<T>` ownership or cross-thread ownership verification. Also const, extern and static combinations. |
+| Borrowing and aliasing | `tests/syntax/40_string_interpolation_order.by` verifies two simultaneous shared scalar borrows and native mutable scalar reads/writes; `tests/syntax/41_shared_string_borrow.by` verifies shared `&str` parameters from a local, literal and two-argument call. Borrowed return types, including aliases/wrappers, are rejected until lifetime provenance is implemented (`tests/negative/36_borrowed_reference_return.by`); `tests/syntax/42_clone_borrowed_return.by` verifies returning an owned clone instead. Negative fixtures 37/38 reject local/collection storage (including `match` expression results), struct/class fields, enum payloads and contract returns. Fixture 39 verifies parameter provenance across aliases, reassignment and owned returns; fixture 40 rejects borrowed arguments retained by a class constructor or inserted into a list; fixture 41 rejects returning a non-`Copy` indexed or `.get()` element from borrowed or owned collections; fixture 42 rejects passing a borrow to an unresolved method without a no-escape contract; fixtures 45/46 reject storing a borrowed list element via index assignment and `.set()`. Fixtures 43 exact-output tests copied `i32` elements through both indexing and `.get()`. Fixtures 48 and WASM smoke verify that a local alias of a nested list element is not independently dropped. Fixture 47 rejects using that alias after replacing the outer element; fixture 48 rejects the same invalidation across a conditional branch; fixture 49 confirms a dead alias does not block replacement; fixture 50 verifies that mutating the aliased inner list leaves the alias usable. Fixture 51 permits replacing a known different outer slot while preserving the alias; negative fixture 52 rejects branch reassignment that could hide an earlier origin. Negative fixtures 49/50 reject use after direct inner replacement and transitive invalidation through the outer collection. Fixtures 95/96 reject escaping a borrowed value through an explicit `as ptr` return or local storage, and fixture 97 rejects passing it to a Byle function accepting `ptr`. Fixtures 98–100 reject storing the pointer in a list, returned aggregate or class field. Positive fixture 78 executes a synchronous cast to an `extern` pointer parameter; the caller remains responsible for pointer lifetime and validity. Fixture 101 rejects deferring the borrowed pointer to an ordinary Byle function; fixture 102 rejects a capturing call nested as another call's argument. Syntax fixture 79 confirms that a deferred call with a declared `&str` parameter remains accepted. The checker conservatively rejects a live borrowed alias across recognized mutators. Reassignment inside a branch unions possible origins to avoid missing invalidation, while complex joins and precise path-sensitive lifetime cases remain unverified. `tests/wasm_smoke.by` checks mutable scalar reads/writes on WASM. `tests/negative/34_aliasing_two_mutable_borrows.by` and `tests/negative/35_aliasing_shared_and_mutable_borrow.by` verify same-call exclusivity diagnostics. General indirect module/FFI retention other than the explicit cast boundary, cross-statement lifetime reasoning, joins/loops, aliases through aggregates/fields, and exclusivity across indirect calls remain unverified. |
+| Struct/class literal initialization | Struct literals require every declared field exactly once; semantic checks reject missing, unknown, duplicate and wrongly typed fields and unknown type names. Generic struct parameters infer through direct and nested fields and must remain consistent. `tests/syntax/36_struct_literal.by` executes concrete and generic struct literals; negative fixtures `20`–`24` cover invalid cases. Class literals validate inherited/local fields, defaults, duplicates, unknown fields and types; `tests/syntax/37_class_literal.by` exercises inherited default initialization at runtime and the semantic test checks diagnostics. `tests/syntax/44_partial_struct_propagation.by` and `tests/syntax/45_partial_class_default_propagation.by` verify field initializer order and fallible propagation after an owned initializer; driver MIR regressions assert cleanup on error return. `tests/syntax/46_owned_field_replacement.by` executes replacement of mutable `str` and `[i32]` fields; MIR verifies replacement cleanup and that constructor initialization skips cleanup. Direct generic class inference is exercised by `tests/syntax/10_generics.by`; generic inheritance/default interactions and replacement of other owning field types remain open. |
+| Control flow and transfer cleanup | `tests/syntax/29_early_return_cleanup.by` runs both early and normal return paths with an owned clone; a MIR unit test asserts the destructor is inserted in both return blocks, and E2E repeats the case ten times. `tests/negative/18_branch_dependent_use_after_move.by` confirms post-join reads after a conditional move are rejected. `tests/syntax/30_branch_move_join_cleanup.by` exercises a conditional predecessor with a direct edge to a two-predecessor merge; MIR structural coverage confirms that edge is split through a trampoline and only the surviving owner is freed. MIR verifies `^param` is freed by its callee while borrowed parameters are not; `tests/syntax/31_return_moved_parameter.by` executes and checks a returned `^param` forwarded through a second function, and a MIR regression asserts that it is not freed in the callee. MIR emits recursive cleanup for known struct/class fields; `tests/syntax/32_aggregate_move_return.by` confirms a moved nested `str` remains readable after aggregate return, and `tests/syntax/35_enum_inside_aggregate_cleanup.by` verifies a returned two-level aggregate containing both an owning enum `str` and a scalar enum variant, plus early and normal cleanup exits. `tests/syntax/44_partial_struct_propagation.by` covers an owned field evaluated before a later `Result!` field expression returns early; `tests/syntax/45_partial_class_default_propagation.by` covers a fallible omitted-field default after explicit owned fields. `tests/syntax/75_defer_return_order.by` verifies LIFO order, evaluation of the return value before deferred calls, and deferred cleanup when `!` propagates an error. Fixture 77 additionally tests nested loops: per-iteration cleanup on normal exit, `break` and `continue`, and return while two lexical scopes are active. Driver MIR regressions assert cleanup on each error return; the E2E suite repeats the failure paths ten times. `tests/syntax/46_owned_field_replacement.by` covers mutable `str` and list replacement, repeated ten times; this is not allocator-instrumented. WASM smoke validates nested struct access and a returned two-level aggregate containing an owning enum `str`. MIR confirms generated recursive destructors for struct/enum payloads; fixtures 72/73 execute nested owned struct and class payload cleanup on native; the WASM smoke exercises both custom struct and class payloads. Runtime tests count exactly-once callbacks for active/inactive variants; allocator instrumentation measures aggregate balance for partial struct error/success and class-default error paths in `tests/allocator/partial_initialization_cleanup.by`, and for the enum→class→struct path in `tests/allocator/enum_class_payload_cleanup.by`. Other compiled aggregate shapes, per-pointer exactly-once proof and allocator-instrumented WASM remain open. Constructor shapes outside these Result paths and replacement of other owning field types remain open. `tests/syntax/33_owning_enum_payload.by` and a MIR regression verify direct, variant-aware cleanup for owned enum payloads. Cleanup through aliases, panic and partially initialized class constructors remain unverified. |
+| Patterns | `tests/syntax_comprehensive.by` asserts identifier bindings in match guards on negative, zero, in-range and fallthrough paths and exercises a three-payload enum variant. `tests/syntax/34_enum_multiple_payloads.by` executes construction and statement/expression matching of a two-payload variant; semantic unit tests check payload types and constructor/pattern arity. `tests/syntax/76_match_exhaustiveness.by` executes exhaustive bool, Option, Result, enum/or-pattern matches in statements and expressions, tests Option/Result values passed as parameters, and checks open integer matches with guards plus fallback. Semantic tests and negative fixtures 88–92 verify missing cases for enums, Option and Result, open-domain fallback requirements, guards not contributing coverage, and duplicate finite arms. Negative fixtures 93/94 verify that parsed `is Type` and tuple patterns are rejected until their runtime semantics are implemented. `tests/syntax/33_owning_enum_payload.by` checks that a returned owning `str` remains readable after moving its enum to another local, is released once at enum-owner exit and on early/normal returns, and that a scalar payload in another variant is not freed as a pointer. `tests/syntax/35_enum_inside_aggregate_cleanup.by` and WASM smoke cover an owned enum payload inside a returned aggregate. Payload-subpattern exhaustiveness, range overlap, panic cleanup and partial initialization beyond the allocator-measured struct/class Result paths remain open. |
+| Classes | fields, mutability, defaults, constructors, implicit constructor, methods, static methods, properties, inheritance, override, abstract/final, `super`. Inheritance currently resolves members statically and does not make a derived class assignable to its base; ownership-safe upcasts need concrete-type drop information. A subclass may redeclare an inherited field with the same type, but `tests/negative/105_inherited_field_type_change.by` rejects changing the inherited field type so the base layout remains compatible. Runtime polymorphic dispatch is exercised through `contract` types. The parser assigns implicit `this` the declaring class type, preserving generic parameters; parser tests and `tests/syntax/10_generics.by` cover generic receivers. The checker validates positional constructor arity and argument types (`tests/negative/31_constructor_argument_type.by`) and enforces `T: Copy` through literal and positional generic construction (`tests/negative/28_generic_copy_constraint.by`, `tests/negative/30_generic_copy_constructor.by`), including an explicit parameter-to-field constructor. `tests/syntax/10_generics.by` executes specialized methods after synthesized construction, pure field-copy explicit construction, and an explicit generic constructor that initializes another field in both conditional branches; it also covers an omitted trailing constant default. `tests/negative/69_constructor_early_return.by` confirms constructors reject `return`, which could bypass the implicit completed-object return; `tests/negative/70_constructor_error_propagation.by` confirms they reject `!` because constructors have no fallible return type. Fallible construction should use a factory function returning `Result`. Fixture `tests/negative/74_constructor_uninitialized_inherited_field.by` rejects an uninitialized base field when a derived class has its own field; `tests/syntax/61_derived_constructor_inherited_fields.by` verifies explicit initialization of both. `super(args)` must be the first and only parent-constructor call; fixture 75 checks that this is required for explicit constructors when the parent has required arguments, including fieldless subclasses. Fieldless subclasses with a synthesized constructor forward arguments to the inherited constructor; fixtures 62–68 cover automatic zero-argument chaining, multilevel chaining, inherited argument forwarding, explicit fieldless chaining, defaulted parent constructors with synthesized and explicit child constructors, and an owned string field initialized through a parent constructor with side effects. Every class-declared field must be assigned on every explicit-constructor path; fixtures 71/72/73 reject uninitialized, one-branch-only, and compound-only field assignments, while semantic test `constructors_require_fields_on_every_control_flow_path` accepts assignments in both `if/else` branches. `tests/syntax/74_parameter_dependent_defaults.by` covers defaults in functions, instance/static methods (including `this`), `super.method()` calls, and positional and behavioral parent constructors that reference earlier parameters; broader constructor ownership interactions remain open. `tests/syntax/38_abstract_class_runtime.by` verifies inherited default access through `this`, explicit string cloning from an abstract-class method, and clean runtime teardown; `tests/negative/26_abstract_class_instantiation.by` rejects direct construction. The checker rejects return of a non-Copy `this` field directly or through a local alias; semantic tests cover direct, initializer-alias and reassignment-alias cases, while `tests/negative/27_return_borrowed_field.by` and `tests/negative/29_return_borrowed_field_alias.by` verify direct and aliased rejection in E2E. `tests/negative/19_use_after_move_into_struct_field.by` verifies source invalidation after field transfer; `tests/syntax/32_aggregate_move_return.by` proves access after aggregate return, not recursive cleanup. Nested heap-owning field destruction remains a release gap. |
+| Contracts | See the P0 contract row above. E2E currently proves synchronous dispatch through borrowed contract parameters for two methods and two concrete implementations; fixtures 111 and the P0 negative cases cover rejection boundaries. | Contract values stored/returned, async dispatch, escape lifetimes, broader inherited-contract combinations and ownership/ABI behavior remain unsupported or unverified. |
+| Operators | `tests/syntax/11_operators.by` checks overloaded `op_add`, `op_sub` and `op_eq`, plus selected logical/arithmetic precedence. `tests/syntax/85_operator_overloads.by` executes all eleven binary overload mappings. `tests/syntax/86_unary_and_index_operators.by` executes unary/index overloads and setter-only mutation. `tests/syntax/88_generic_operator_overload.by` executes `op_eq`, `op_not`, `op_index` and `op_index_set` on `Box<i32>`; negative fixture 128 rejects a `Box<str>` right operand. `tests/syntax/89_inherited_operator_overload.by` executes inherited binary/unary/index operators through two levels and confirms that the nearest override wins. Parser tests in `byc_frontend` cover all precedence groups, left associativity of ordinary binary operators, and right associativity of assignments, compound assignments, power and ternary. `tests/syntax/87_compound_assignments.by` executes all ten compound assignments and confirms `2 ** 3 ** 2 == 512`. Negative fixtures 113–127 reject invalid overload signatures and missing methods. | The language intentionally parses `-a ** b` as `(-a) ** b`; changing this requires a syntax decision. Implicit subclass-to-base assignment for operator operands, additional generic parameter shapes and cross-target behavior remain open. Bitwise `~` has no overload mapping. |
+| Errors | E2E covers Option methods/`unwrap(none)` abort in `tests/syntax/21_option_methods.by` and `tests/runtime-fail/option_unwrap_none.by`; Result `i32!`/`str!`/`[i32]!` success, error, match, payload methods and three-level numeric propagation are covered by `tests/syntax/22_result_propagation.by`. Fixture `tests/syntax/44_partial_struct_propagation.by` also verifies an owned struct success payload and propagation from a later field initializer. `tests/syntax/60_large_enum_result_payload.by` verifies transport of an enum with nine owning `str` payload slots through `Result`, beyond the 64-byte minimum heap-copy allocation; MIR unit coverage checks that allocation size includes every slot and that ownership transfer invalidates the source discriminant to prevent double cleanup. The E2E runner repeats this fixture ten times. MIR preserves a Result's success payload type for matching; tests verify consumed payload cleanup, propagation ownership, and direct/local discard cleanup in the combined `tests/syntax/26_result_discard_cleanup.by` plus isolated `27_result_discard_string.by` (error and success `str`) and `28_result_discard_list.by`; the E2E runner repeats the combined case ten times to expose nondeterministic invalid frees. Semantic tests enforce the explicit `Result<T, str>` arity/error-type contract; `tests/negative/15_result_error_payload_type.by`, `16_result_success_payload_type.by` and `17_result_custom_error_type.by` reject invalid payload types. The full payload-type and ownership matrix remains; enum payload cleanup through Result and WASM cleanup are not exhaustive, and convenience methods are not implemented. |
+| Modules | `tests/syntax/12_imports.by` executes selective `use std.str.{to_upper}`; `tests/syntax/17_module_visibility.by` imports public declarations and generic types, uses inherited protected access, and executes the imported APIs. Fixtures 19/20 cover imported contracts/enums. Negative fixtures 05, 09, 10 and 14 reject private imports and cross-module private/protected access. The driver suite also checks wildcard filtering across declaration kinds. | A complete matrix of relative/absolute resolution, aliases, wildcard/selective combinations, package layouts, cycles, duplicate names and re-exports is still missing. Visibility checks are compile-time API rules, not runtime security boundaries. |
+| FFI | Byte-buffer, crypto, allocator, network, I/O, path, list, dictionary and string exports use explicit unsafe Rust FFI contracts where they dereference caller pointers; Clippy denies `not_unsafe_ptr_arg_deref` in these nine native runtime modules. Runtime tests cover decoding, crypto vectors/errors, allocator retain/release, string bounds/invalid lengths, unaligned access, WebSocket payload validation, path-handle lifecycle, list mutations/callbacks/chunks, dictionary JSON round trips and packed struct conversion; E2E covers Byle std wrappers. `tests/negative/44_borrowed_argument_extern.by` verifies that an `extern fn` rejects direct borrowed arguments; the explicit `as ptr` trust boundary is covered by fixture 78 and the caller owns its lifetime contract. WASM has an executable Node.js smoke test for target ABI, allocation, clone/concatenation, string length/free and stable list growth. | The native runtime has no crate-wide raw-pointer lint allowance. WASM coverage remains narrow; printing, broader ownership/input validation, panic/OOM, module linking, opaque handles, callbacks and non-macOS ABI behavior still need tests before FFI is fully verified. |
+| Strings | `tests/syntax/39_string_interpolation.by` executes `str`/integer/f32/f64/bool/Unicode-char interpolation, arithmetic, a function call, escaped braces, a literal unmatched closing brace and exact output. `tests/syntax/40_string_interpolation_order.by` plus exact-output checking in `scripts/test-by.sh` verifies effectful interpolation runs once and left-to-right, including mutable references to all signed/unsigned integer widths, `f32`, `f64`, `bool` and Unicode `char`; both `.set()` and direct assignment are exercised. Native and WASM runtime tests cover width-correct unaligned scalar reference helpers, bool spelling and UTF-8 char conversion; WASM unit tests also cover f64 formatting. `tests/negative/32_unclosed_string_interpolation.by` requires a targeted parse diagnostic for an unmatched opening brace; `tests/negative/33_unsupported_string_interpolation_type.by` verifies structs are rejected instead of being miscast. Remaining: explicit `.to_str()` for complex values, effectful expressions with control flow/closures, and multiline interpolation. Raw/multiline literal interactions, Unicode indexing/length and split/find/replace edge cases also need broader executable coverage. |
 
-[x] 4.1 Basic function: `fn add(a: i32) i32:`
-[x] 4.2 Implicit return (last expression)
-[x] 4.3 Explicit `return`
-[x] 4.4 Void function (no return type)
-[x] 4.13 Move parameter
-[x] 4.14 Borrow param `&T`
-[x] 4.15 Mutable borrow param `^&T`
-[x] 4.16 Method with `this`
-[x] 4.5 Default params `fn f(x: i32 = 10)`
-[x] 4.6 Multi-return `fn f() (i32, i32)`
-[x] 4.7 Function pointer via `fn as ptr`
-[x] 4.8 Function pointer via `fn as ptr` (closures work)
-[x] 4.9 Static methods `static fn` on class
-[x] 4.10 Generic function `fn identity<T>(x: T) T:`
-[x] 4.11 Generic with type inference `identity(42)`
-[x] 4.12 Static method call `Math.square(5)`
+## P2 — standard-library verification
 
-## 5. Control Flow (20 features)
+The standard-library inventory is in `docs/04-standard-library/README.md`.
+Behavioral E2E suites now include bytes, CLI, CSV, the limited JSON handle API,
+URL parsing/building, process environment, string wrappers and sync. The JSON
+E2E verifies `i64::MIN`, object/array nesting, strings, fractions, booleans,
+`null`, array and string roots, compact/pretty output, object/array traversal,
+typed scalar reads and destruction of root/derived handles. Runtime tests
+round-trip general `serde_json::Value` structures, number boundaries and
+escaped keys; a direct ABI test covers typed getters, keyed/indexed access,
+invalid inputs and destruction of derived handles after freeing their root.
+JSON mutation and automatic conversion to/from Byle classes,
+enums and lists remain unimplemented; traversal coverage does not establish
+full JSON integration.
+`std.bytes` has size-carrying hex/base64 decoding helpers and E2E/Rust tests for
+decoding failures and empty input; new `*_checked` indexed accessors test
+negative, end, and empty-buffer bounds, while checked big-/little-endian reads
+verify the full integer width and offset. Legacy raw indexed/endian accessors
+still rely on caller-supplied pointer validity, and legacy decoders discard
+the allocation size.
+For every remaining exported function/method, add tests for normal input,
+boundary input, failure, resource cleanup and relevant concurrency behavior.
+Mark modules as `implemented`, `partial`, `experimental` or `planned` based on
+those tests; compiling a wrapper alone is not a passing behavioral test.
 
-[x] 5.1 `if`
-[x] 5.2 `elif`
-[x] 5.3 `else`
-[x] 5.6 `while`
-[x] 5.8 `for` over range
-[x] 5.10 `for` over list
-[x] 5.14 `for`-`else`
-[x] 5.15 `break`
-[x] 5.16 `continue`
-[x] 5.17 `return`
-[x] 5.18 `defer`
-[x] 5.19 `guard`
-[x] 5.4 `if` as expression `if x: "a" elif y: "b" else: "c"`
-[x] 5.5 Binding `if name = optional:`
-[x] 5.7 `for..=` inclusive range
-[x] 5.9 Dict iteration `for key in &d`
-[x] 5.11 `for val in &arr` (borrow array)
-[x] 5.12 `for val in ^&arr` (mutable borrow — read works, mutation requires set loop)
-[x] 5.13 `while` with list `.pop()`
-[x] 5.20 unsafe block (`as_ptr`) — ✅ `&val as ptr` funciona (usando `extern fn by_ptr_read_i32`/`by_ptr_write_i32` para acceso)
+## Evidence commands
 
-## 6. Match / Pattern Matching (11 features)
-
-[x] 6.1 `match` statement
-[x] 6.3 Literal pattern
-[x] 6.4 Identifier pattern
-[x] 6.5 Wildcard `_`
-[x] 6.6 Or-pattern `|`
-[x] 6.7 Guard `if`
-[x] 6.9 Enum variant pattern
-[x] 6.2 match as expression `result = match x:`
-[x] 6.8 Range pattern `1..=5` o `1..<5` en match
-[x] 6.10 `is` type pattern `is str:`
-[x] 6.11 `some(v)/none` patterns for T?
-[x] 6.12 match on T! with ok/error patterns
-
-## 7. Classes & Inheritance (13 features)
-
-[x] 7.1 `final class`
-[x] 7.2 Struct literal
-[x] 7.3 Method on class
-[x] 7.4 Mutable field `^T`
-[x] 7.5 Mutable field assignment
-[x] 7.6 Default field value
-[x] 7.7 Class inheritance `::`
-[x] 7.8 Method override
-[x] 7.9 abstract class
-[x] 7.10 Constructor with named params
-[x] 7.11 Properties with `get:/set:`
-[x] 7.12 contract declaration `contract Name: fn method() RetType`
-[x] 7.13 contract implementation `class Foo :: Contract:`
-
-## 8. Enums (5 features)
-
-[x] 8.1 Enum (no payload)
-[x] 8.2 Enum with payload
-[x] 8.3 Enum with multiple payloads
-[x] 8.4 Enum value construction
-[x] 8.5 Enum match
-
-## 9. Error Handling (18 features)
-
-[x] 9.1 Fallible return `T!`
-[x] 9.2 `error(msg)` built-in
-[x] 9.3 `ok(val)` built-in
-[x] 9.4 `!` error propagation
-[x] 9.6 `match` on `T!`
-[x] 9.7 Optional type `T?`
-[x] 9.8 `none` literal
-[x] 9.10 Safety check on `T?`
-[x] 9.11 Null-coalescing `??`
-[x] 9.16 Panic on division by zero
-[x] 9.18 Custom error messages
-[x] 9.5 `!` error propagation operator (FIXED: SSA codegen missing `build_unreachable`)
-[x] 9.9 match on T! (ok/error patterns)
-[x] 9.12 `.is_some()/.is_none()` on T?
-[x] 9.13 `.unwrap()` on T?
-[x] 9.14 `.unwrap_or(default)`
-[x] 9.15 T? construction `some(val)/none`
-[x] 9.17 Error in match returning `error(e)`
-
-## 10. Borrowing & Ownership (12 features)
-
-[x] 10.1 Move by default
-[x] 10.2 Copy semantics (primitives)
-[x] 10.3 Explicit `.clone()`
-[x] 10.4 Immutable borrow `&T`
-[x] 10.5 Mutable borrow `^&T`
-[x] 10.6 Call site `&x`
-[x] 10.7 Call site `^&x`
-[x] 10.8 No lifetime annotations
-[x] 10.9 No `&` return
-[x] 10.10 Use-after-move error
-[x] 10.11 Auto-free on scope exit
-[x] 10.12 LIFO deallocation
-
-## 11. Strings & Interpolation (24 features)
-
-[x] 11.1 String literal
-[x] 11.3 String concatenation `+`
-[x] 11.4 String interpolation
-[x] 11.8 `.len()`
-[x] 11.9 `.upper()`
-[x] 11.10 `.lower()`
-[x] 11.12 `.contains(sub)`
-[x] 11.15 `.char_at(i)`
-[x] 11.21 `.to_str()`
-[x] 11.2 Raw string `r"..."`
-[x] 11.5 `.find(sub)`
-[x] 11.6 `.split(delim)`
-[x] 11.7 `.starts_with(sub) .ends_with(sub)`
-[x] 11.11 `.trim()`
-[x] 11.13 `.replace(from, to)`
-[x] 11.14 `.substr(start, len)`
-[x] 11.18 `.is_digit()`
-[x] 11.19 `.is_alpha()`
-[x] 11.20 `.is_alnum()`
-[x] 11.22 `.is_whitespace()`
-[x] 11.23 `.is_upper()`
-[x] 11.24 `.is_lower()`
-
-## 12. Generics (7 features)
-
-[x] 12.1 Generic class `<T>`
-[x] 12.2 Generic method
-[x] 12.3 Generic function
-[x] 12.4 Multiple type params
-[x] 12.5 Type inference on generic
-[x] 12.7 Monomorphization
-[x] 12.6 Generic constraint `T: copy`
-
-## 13. Operators & Overloading (28 features)
-
-[x] 13.1 Arithmetic `+ - * / %`
-[x] 13.3 Comparison `== != < > <= >=`
-[x] 13.4 Logical `and or not`
-[x] 13.6 Range `..`
-[x] 13.8 Type cast `as`
-[x] 13.9 Assignment `=`
-[x] 13.10 Compound `+= -= *= /= %=`
-[x] 13.11 Null-coalescing `??`
-[x] 13.14 `op_add` overloading (class method)
-[x] 13.15 `op_sub` overloading (class method)
-[x] 13.20 `op_eq` overloading (class method)
-[x] 13.2 Bitwise `& | ^ << >>` on primitives
-[x] 13.5 Power `**`
-[x] 13.7 `in` via `.contains()`
-[x] 13.12 `op_ne` overloading (class method)
-[x] 13.13 `op_lt/op_gt` overloading (class method)
-[x] 13.16 `op_mul` overloading (class method)
-[x] 13.18 `op_mod` overloading for float
-[x] 13.17 `op_div` overloading (class method)
-[x] 13.19 `op_pow` overloading (class method)
-[x] 13.22 `op_neg` (unary) overloading (class method)
-[x] 13.21 `op_le/op_ge` overloading (class method)
-[x] 13.23 `op_not` (unary)
-[x] 13.24 `op_bitand` overloading on struct (class method)
-[x] 13.25 `op_bitor` overloading on struct (class method)
-[x] 13.26 `op_xor` overloading on struct (class method)
-[x] 13.27 `op_shl/op_shr` overloading on struct (class method)
-[x] 13.28 `op_index/op_index_set`
-
-## 14. FFI (11 features)
-
-[x] 14.1 `extern fn`
-[x] 14.2 `@link` directive
-[x] 14.6 `ptr` type
-[x] 14.9 Type mapping C ↔ Byle
-[x] 14.3 `@link "c"` + `extern fn` calling C (getpid)
-[x] 14.4 `extern fn malloc/free`
-[x] 14.5 `extern fn puts`
-[x] 14.7 C struct mapping (class with extern fn results)
-[x] 14.8 ptr arithmetic (`p + N`)
-[x] 14.10 ptr indexing (`p[0] as i8`) + `unsafe` block parsing
-[x] 14.11 Callback FFI (`atexit(fn as ptr)` works)
-
-## 15. Modules & Imports (11 features)
-
-> **NOTA:** `use X.Y` es la ÚNICA sintaxis. `from X import Y` está deprecado.
-
-[x] 15.1 Named import `use my.{hello}`
-[x] 15.2 Multi-import `use my.{a, b, c}`
-[x] 15.3 Wildcard import `use my.*`
-[x] 15.4 Aliased import `use my.{hello as hi}`
-[x] 15.5 Re-export via import (`use`) — `use` ya re-exporta automáticamente (declaraciones copiadas al módulo). `pub use` no es necesario.
-[x] 15.6 `_name` protected (scope resolver — FIXED)
-[x] 15.7 `__name` private (same issue — FIXED)
-[x] 15.8 Bare import `use math`
-[x] 15.9 Package import `use my.helper`
-[x] 15.10 Sub-package dot notation `use http.server.{Router}`
-[x] 15.11 Package dependency from `packages/<name>/src/`
-[x] 15.12 Relative import `use .helper`
-[x] 15.13 Package import `use http` / `use sqlite` — los packages se importan directo: `use http`, no `use std.io`.
-
-## 16. Attributes & Metaprogramming (6 features)
-
-[x] 16.1-16.2: #[test], #[bench] — ✅ ya funcionan en parser + `by test`.
-[ ] 16.3-16.6: Macros (macro_rules!, derive, proc macros) — NO PRIORIDAD.
-
-## 17. Async/Await & Concurrency (21 features)
-
-[x] 17.1-17.21: Async/await — ✅ FUNCIONA. `async fn`, `await`, channels (`by_channel_*`).
-
-## 18-25. Remaining: See full docs/03-language/
-
----
-
-## How to Verify
-
-```bash
-by build <file.by>    # debe compilar sin errores
-by run <file.by>       # debe ejecutar sin crashes
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --all-features --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+./scripts/test-by.sh ./target/release/by
+./scripts/test-allocator-cleanup.sh ./target/release/by
+WASM_LD=/path/to/wasm-ld ./scripts/test-wasm.sh
 ```
 
-Para features marcadas `[?]`, crear un archivo `.by` de prueba y compilarlo.
-
-## ✅ Todas las features están funcionando
-
-No hay features rotas actualmente. Los únicos items `[ ]` son features no implementadas sin prioridad:
-
-- `unsafe` block (`as_ptr` undefined)
-- Macros (`macro_rules!`, derive, proc macros)
-- Async/await (runtime existe, compilador sin lowering)
+For a single syntax regression, use `by check path/to/file.by` and `by run
+path/to/file.by`. Every change to this matrix should link its test file or
+issue; never inflate a “confirmed” feature count without reproducible evidence.

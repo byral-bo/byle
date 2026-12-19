@@ -1,0 +1,11 @@
+final class Table:
+    value: i32
+
+    fn op_index_set(this, index: i32, value: i32) i32:
+        this.value = value
+        return value
+
+fn main() i32:
+    table = Table { value: 1 }
+    table[0] = 2
+    return 0

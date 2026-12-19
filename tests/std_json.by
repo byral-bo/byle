@@ -1,0 +1,126 @@
+use std.json.{Json}
+use std.str.{Str}
+
+fn main() i32:
+    document = Json.parse("{\"count\":7}")
+    if document == 0:
+        return 1
+    compact = Json.stringify(document)
+    if compact != "{\"count\":7}":
+        Json.free(document)
+        return 2
+    pretty = Json.pretty(document)
+    if Str.contains(pretty, "\n") == false:
+        Json.free(document)
+        return 3
+    Json.free(document)
+
+    invalid = Json.parse("[")
+    if invalid != 0:
+        Json.free(invalid)
+        return 4
+
+    minimum = Json.parse("{\"minimum\":-9223372036854775808}")
+    if minimum == 0:
+        return 5
+    minimum_json = Json.stringify(minimum)
+    if minimum_json != "{\"minimum\":-9223372036854775808}":
+        Json.free(minimum)
+        return 6
+    Json.free(minimum)
+
+    unsigned = Json.parse("18446744073709551615")
+    if unsigned == 0 or Json.kind(unsigned) != 3 or Json.as_u64(unsigned) != 18446744073709551615:
+        if unsigned != 0:
+            Json.free(unsigned)
+        return 20
+    Json.free(unsigned)
+
+    complex = Json.parse("{\"name\":\"byle\",\"ratio\":1.5,\"enabled\":true,\"nothing\":null,\"nested\":[1,{\"ok\":false}]}")
+    if complex == 0:
+        return 7
+    if Json.kind(complex) != 7 or Json.len(complex) != 5:
+        Json.free(complex)
+        return 8
+    name = Json.get(complex, "name")
+    if name == 0 or Json.kind(name) != 5 or Json.as_str(name) != "byle":
+        if name != 0:
+            Json.free(name)
+        Json.free(complex)
+        return 9
+    Json.free(name)
+    ratio = Json.get(complex, "ratio")
+    if ratio == 0 or Json.kind(ratio) != 4 or Json.as_f64(ratio) != 1.5:
+        if ratio != 0:
+            Json.free(ratio)
+        Json.free(complex)
+        return 10
+    Json.free(ratio)
+    enabled = Json.get(complex, "enabled")
+    if enabled == 0 or Json.as_bool(enabled) != 1:
+        if enabled != 0:
+            Json.free(enabled)
+        Json.free(complex)
+        return 11
+    Json.free(enabled)
+    nothing = Json.get(complex, "nothing")
+    if nothing == 0 or Json.kind(nothing) != 0:
+        if nothing != 0:
+            Json.free(nothing)
+        Json.free(complex)
+        return 12
+    Json.free(nothing)
+    nested = Json.get(complex, "nested")
+    if nested == 0 or Json.kind(nested) != 6 or Json.len(nested) != 2:
+        if nested != 0:
+            Json.free(nested)
+        Json.free(complex)
+        return 13
+    first = Json.at(nested, 0)
+    second = Json.at(nested, 1)
+    ok_value = Json.get(second, "ok")
+    if first == 0 or Json.as_i64(first) != 1 or second == 0 or ok_value == 0 or Json.as_bool(ok_value) != 0:
+        if first != 0:
+            Json.free(first)
+        if second != 0:
+            Json.free(second)
+        if ok_value != 0:
+            Json.free(ok_value)
+        Json.free(nested)
+        Json.free(complex)
+        return 14
+    Json.free(first)
+    Json.free(ok_value)
+    Json.free(second)
+    if Json.get(complex, "missing") != 0 or Json.at(nested, -1) != 0 or Json.at(nested, 2) != 0:
+        Json.free(nested)
+        Json.free(complex)
+        return 15
+    Json.free(nested)
+    complex_json = Json.stringify(complex)
+    roundtrip = Json.parse(complex_json)
+    if roundtrip == 0:
+        Json.free(complex)
+        return 16
+    if Json.stringify(roundtrip) != complex_json:
+        Json.free(roundtrip)
+        Json.free(complex)
+        return 17
+    Json.free(roundtrip)
+    Json.free(complex)
+
+    array_root = Json.parse("[1,\"two\",false,null,[3]]")
+    if array_root == 0 or Json.stringify(array_root) != "[1,\"two\",false,null,[3]]":
+        if array_root != 0:
+            Json.free(array_root)
+        return 18
+    Json.free(array_root)
+
+    scalar_root = Json.parse("\"root string\"")
+    if scalar_root == 0 or Json.stringify(scalar_root) != "\"root string\"":
+        if scalar_root != 0:
+            Json.free(scalar_root)
+        return 19
+    Json.free(scalar_root)
+
+    return 0

@@ -2,8 +2,91 @@ use crate::mir::*;
 use byc_core::ast::*;
 use std::cell::RefCell;
 
+pub(super) fn abstract_class_as_class(class: &AbstractClassDecl) -> ClassDecl {
+    ClassDecl {
+        name: class.name.clone(),
+        is_final: false,
+        type_params: class.type_params.clone(),
+        parent: class.parent.clone(),
+        contracts: class.contracts.clone(),
+        members: class.members.clone(),
+        span: class.span,
+    }
+}
+
+fn field_copy_constructor_fields(class: &ClassDecl) -> Option<Vec<String>> {
+    let constructor = class.members.iter().find_map(|member| match member {
+        ClassMember::Constructor(constructor) => Some(constructor),
+        _ => None,
+    })?;
+    let fields: Vec<_> = class
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            ClassMember::Field(field) => Some(field),
+            _ => None,
+        })
+        .collect();
+    if constructor.params.len() != fields.len()
+        || constructor.body.statements.len() != fields.len()
+        || constructor
+            .params
+            .iter()
+            .zip(&fields)
+            .any(|(parameter, field)| {
+                parameter.name != field.name
+                    // Positional lowering may fill omitted values from field
+                    // defaults, so it is equivalent only when constructor and
+                    // field defaults are exactly the same AST expression.
+                    || parameter.default.as_deref() != field.default.as_deref()
+            })
+    {
+        return None;
+    }
+    let assigns_own_field = |statement: &Stmt, expected: &str| {
+        let Stmt::Expression(expression) = statement else {
+            return false;
+        };
+        let (target, value) = match expression {
+            Expr::Assignment {
+                target,
+                value,
+                operator: None,
+                ..
+            }
+            | Expr::Binary {
+                left: target,
+                right: value,
+                operator: BinaryOp::Assign,
+                ..
+            } => (target, value),
+            _ => return false,
+        };
+        let Expr::PropertyAccess {
+            object, property, ..
+        } = target.as_ref()
+        else {
+            return false;
+        };
+        let Expr::Identifier { name: receiver, .. } = object.as_ref() else {
+            return false;
+        };
+        let Expr::Identifier { name: source, .. } = value.as_ref() else {
+            return false;
+        };
+        receiver == "this" && property == expected && source == expected
+    };
+    constructor
+        .body
+        .statements
+        .iter()
+        .zip(&fields)
+        .all(|(statement, field)| assigns_own_field(statement, &field.name))
+        .then(|| fields.into_iter().map(|field| field.name.clone()).collect())
+}
+
 thread_local! {
-    static TYPE_ALIAS_CACHE: RefCell<std::collections::HashMap<String, AstType>> = RefCell::new(std::collections::HashMap::new());
+    static TYPE_ALIAS_CACHE: RefCell<std::collections::HashMap<String, TypeAlias>> = RefCell::new(std::collections::HashMap::new());
 }
 
 pub mod ctx;
@@ -34,9 +117,14 @@ pub struct Lowerer {
     /// Maps each class to its optional parent class name, used to walk the
     /// inheritance chain when resolving method calls (polymorphism/override).
     class_parent_map: RefCell<std::collections::HashMap<String, Option<String>>>,
+    /// Contract declarations in source order; field 0 of the generated
+    /// contract-object layout is the receiver pointer, following fields are
+    /// method pointers in this order.
+    contract_methods: RefCell<std::collections::HashMap<String, Vec<ContractMethod>>>,
     /// Enum variant index map: enum_name -> (variant_name -> index)
     enum_variants:
         RefCell<std::collections::HashMap<String, std::collections::HashMap<String, usize>>>,
+    enum_payload_types: RefCell<std::collections::HashMap<(String, String), Vec<MirType>>>,
     /// Counter for generating unique closure function names.
     closure_counter: RefCell<usize>,
     /// Closure functions generated during lowering.
@@ -51,6 +139,10 @@ pub struct Lowerer {
     generic_function_templates: RefCell<std::collections::HashMap<String, FunctionDecl>>,
     /// Generic class methods keyed by class name, for monomorphization during struct literal lowering.
     generic_class_methods: RefCell<std::collections::HashMap<String, Vec<FunctionDecl>>>,
+    /// Generic classes whose constructor consists exactly of positional field
+    /// copies; these can lower through generic struct literals without changing
+    /// observable constructor behavior.
+    generic_positional_class_fields: RefCell<std::collections::HashMap<String, Vec<String>>>,
     /// All function declarations (for default-value resolution at call sites).
     function_decls: RefCell<std::collections::HashMap<String, FunctionDecl>>,
     /// Specialized MIR functions generated by monomorphization.
@@ -77,7 +169,9 @@ impl Lowerer {
             method_table: RefCell::new(std::collections::HashMap::new()),
             static_methods: RefCell::new(std::collections::HashSet::new()),
             class_parent_map: RefCell::new(std::collections::HashMap::new()),
+            contract_methods: RefCell::new(std::collections::HashMap::new()),
             enum_variants: RefCell::new(std::collections::HashMap::new()),
+            enum_payload_types: RefCell::new(std::collections::HashMap::new()),
             closure_counter: RefCell::new(0),
             closure_functions: RefCell::new(Vec::new()),
             async_counter: RefCell::new(0),
@@ -85,6 +179,7 @@ impl Lowerer {
             generic_struct_templates: RefCell::new(std::collections::HashMap::new()),
             generic_function_templates: RefCell::new(std::collections::HashMap::new()),
             generic_class_methods: RefCell::new(std::collections::HashMap::new()),
+            generic_positional_class_fields: RefCell::new(std::collections::HashMap::new()),
             function_decls: RefCell::new(std::collections::HashMap::new()),
             specialized_mir_functions: RefCell::new(Vec::new()),
             field_defaults: RefCell::new(std::collections::HashMap::new()),
@@ -92,6 +187,76 @@ impl Lowerer {
     }
     /// Lower a program to a MirModule.
     pub fn lower_program(&self, program: &Program) -> MirModule {
+        // The parser synthesizes a zero-argument constructor for a class with
+        // no fields. For a fieldless derived class, the language permits the
+        // inherited constructor to be called through the derived type; make
+        // that forwarding explicit in the lowering AST so its ABI matches the
+        // constructor selected by semantic checking.
+        let mut normalized_program = program.clone();
+        let parent_constructors: std::collections::HashMap<_, _> = program
+            .declarations
+            .iter()
+            .filter_map(|declaration| match declaration {
+                Decl::Class(class) => class.members.iter().find_map(|member| match member {
+                    ClassMember::Constructor(constructor) => {
+                        Some((class.name.clone(), constructor.clone()))
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .collect();
+        for declaration in &mut normalized_program.declarations {
+            let Decl::Class(class) = declaration else {
+                continue;
+            };
+            let Some(parent_name) = class.parent.as_deref() else {
+                continue;
+            };
+            if class
+                .members
+                .iter()
+                .any(|member| matches!(member, ClassMember::Field(_)))
+            {
+                continue;
+            }
+            let Some(parent_constructor) = parent_constructors.get(parent_name) else {
+                continue;
+            };
+            let Some(constructor) = class.members.iter_mut().find_map(|member| match member {
+                ClassMember::Constructor(constructor)
+                    if constructor.params.is_empty()
+                        && constructor.span.start == class.span.start =>
+                {
+                    Some(constructor)
+                }
+                _ => None,
+            }) else {
+                continue;
+            };
+            constructor.params = parent_constructor.params.clone();
+            let arguments = constructor
+                .params
+                .iter()
+                .map(|parameter| Expr::Identifier {
+                    name: parameter.name.clone(),
+                    span: parameter.span,
+                })
+                .collect();
+            constructor.body = Block {
+                statements: vec![Stmt::Expression(Expr::FunctionCall {
+                    target: Box::new(Expr::Identifier {
+                        name: "__byle_super__".into(),
+                        span: constructor.span,
+                    }),
+                    arguments,
+                    type_args: Vec::new(),
+                    span: constructor.span,
+                })],
+                span: constructor.span,
+            };
+        }
+        let program = &normalized_program;
         // Pre-scan type alias definitions — must happen before function pre-scans
         // so that ast_type_to_mir can resolve alias names during fn_returns population.
         TYPE_ALIAS_CACHE.with(|cache| {
@@ -99,7 +264,7 @@ impl Lowerer {
             aliases.clear();
             for decl in &program.declarations {
                 if let Decl::TypeAlias(t) = decl {
-                    aliases.insert(t.name.clone(), t.type_.clone());
+                    aliases.insert(t.name.clone(), t.clone());
                 }
             }
         });
@@ -114,8 +279,15 @@ impl Lowerer {
             let mut generic_templates = self.generic_struct_templates.borrow_mut();
             struct_defs.clear();
             generic_templates.clear();
+            self.contract_methods.borrow_mut().clear();
             // Pass 1: insert all names with empty field lists
             for decl in &program.declarations {
+                if let Decl::Contract(contract) = decl {
+                    struct_defs.insert(contract.name.clone(), vec![]);
+                    self.contract_methods
+                        .borrow_mut()
+                        .insert(contract.name.clone(), contract.methods.clone());
+                }
                 if let Decl::Struct(s) = decl {
                     if !s.type_params.is_empty() {
                         generic_templates.insert(s.name.clone(), s.clone());
@@ -123,7 +295,12 @@ impl Lowerer {
                         struct_defs.insert(s.name.clone(), vec![]);
                     }
                 }
-                if let Decl::Class(c) = decl {
+                let class = match decl {
+                    Decl::Class(class) => Some(class.clone()),
+                    Decl::AbstractClass(class) => Some(abstract_class_as_class(class)),
+                    _ => None,
+                };
+                if let Some(c) = class {
                     if !c.type_params.is_empty() {
                         // Generic class — store as struct template
                         generic_templates.insert(
@@ -155,6 +332,16 @@ impl Lowerer {
             }
             // Pass 2: resolve field types with full struct_defs map
             for decl in &program.declarations {
+                if let Decl::Contract(contract) = decl {
+                    let mut fields =
+                        vec![("data".to_string(), MirType::Ptr(Box::new(MirType::Void)))];
+                    fields.extend(
+                        contract.methods.iter().map(|method| {
+                            (method.name.clone(), MirType::Ptr(Box::new(MirType::I8)))
+                        }),
+                    );
+                    struct_defs.insert(contract.name.clone(), fields);
+                }
                 if let Decl::Struct(s) = decl {
                     if !s.type_params.is_empty() {
                         continue; // Generic struct — skip, monomorphized on use
@@ -171,19 +358,29 @@ impl Lowerer {
                         .collect();
                     struct_defs.insert(s.name.clone(), fields);
                 }
-                if let Decl::Class(c) = decl {
+                let class = match decl {
+                    Decl::Class(class) => Some(class.clone()),
+                    Decl::AbstractClass(class) => Some(abstract_class_as_class(class)),
+                    _ => None,
+                };
+                if let Some(c) = class {
                     if !c.type_params.is_empty() {
                         continue; // Generic class — monomorphized on use
                     }
-                    let fields = Self::collect_class_fields(c, program, &struct_defs);
+                    let fields = Self::collect_class_fields(&c, program, &struct_defs);
                     struct_defs.insert(c.name.clone(), fields);
                 }
                 if let Decl::Enum(e) = decl {
-                    // Enums are represented as tagged unions: { disc: I32, payload: I64 }
-                    let fields = vec![
-                        ("disc".to_string(), MirType::I32),
-                        ("payload".to_string(), MirType::I64),
-                    ];
+                    let max_payloads = e
+                        .variants
+                        .iter()
+                        .map(|variant| variant.payload.len())
+                        .max()
+                        .unwrap_or(0);
+                    let mut fields = vec![("disc".to_string(), MirType::I32)];
+                    fields.extend(
+                        (0..max_payloads).map(|index| (format!("payload_{index}"), MirType::I64)),
+                    );
                     struct_defs.insert(e.name.clone(), fields);
                 }
             }
@@ -226,21 +423,54 @@ impl Lowerer {
 
         // Populate field defaults for classes
         {
+            fn collect_defaults(
+                class: &ClassDecl,
+                program: &Program,
+                visited: &mut std::collections::HashSet<String>,
+            ) -> std::collections::HashMap<String, Expr> {
+                if !visited.insert(class.name.clone()) {
+                    return std::collections::HashMap::new();
+                }
+                let mut defaults = class
+                    .parent
+                    .as_deref()
+                    .and_then(|parent_name| {
+                        program.declarations.iter().find_map(|decl| match decl {
+                            Decl::Class(parent) if parent.name == parent_name => {
+                                Some(collect_defaults(parent, program, visited))
+                            }
+                            Decl::AbstractClass(parent) if parent.name == parent_name => {
+                                let parent = abstract_class_as_class(parent);
+                                Some(collect_defaults(&parent, program, visited))
+                            }
+                            _ => None,
+                        })
+                    })
+                    .unwrap_or_default();
+                for member in &class.members {
+                    if let ClassMember::Field(field) = member
+                        && let Some(default) = &field.default
+                    {
+                        defaults.insert(field.name.clone(), (**default).clone());
+                    }
+                }
+                defaults
+            }
+
             let mut fds = self.field_defaults.borrow_mut();
             fds.clear();
             for decl in &program.declarations {
-                if let Decl::Class(c) = decl {
+                let class = match decl {
+                    Decl::Class(class) => Some(class.clone()),
+                    Decl::AbstractClass(class) => Some(abstract_class_as_class(class)),
+                    _ => None,
+                };
+                if let Some(c) = class {
                     if !c.type_params.is_empty() {
                         continue;
                     }
-                    let mut defaults = std::collections::HashMap::new();
-                    for member in &c.members {
-                        if let ClassMember::Field(f) = member
-                            && let Some(ref default_expr) = f.default
-                        {
-                            defaults.insert(f.name.clone(), (**default_expr).clone());
-                        }
-                    }
+                    let defaults =
+                        collect_defaults(&c, program, &mut std::collections::HashSet::new());
                     fds.insert(c.name.clone(), defaults);
                 }
             }
@@ -268,6 +498,7 @@ impl Lowerer {
 
         // Pre-scan enum variant indices
         {
+            let mut pending_payload_types = Vec::new();
             let mut ev = self.enum_variants.borrow_mut();
             ev.clear();
             for decl in &program.declarations {
@@ -275,6 +506,11 @@ impl Lowerer {
                     let mut variant_map = std::collections::HashMap::new();
                     for (idx, variant) in e.variants.iter().enumerate() {
                         variant_map.insert(variant.name.clone(), idx);
+                        pending_payload_types.push((
+                            e.name.clone(),
+                            variant.name.clone(),
+                            variant.payload.clone(),
+                        ));
                     }
                     ev.insert(e.name.clone(), variant_map);
                 }
@@ -300,6 +536,19 @@ impl Lowerer {
                     ],
                 );
             }
+            drop(struct_defs);
+            let struct_defs = self.struct_defs.borrow();
+            let mut payload_types = self.enum_payload_types.borrow_mut();
+            payload_types.clear();
+            for (enum_name, variant_name, ast_types) in pending_payload_types {
+                payload_types.insert(
+                    (enum_name, variant_name),
+                    ast_types
+                        .iter()
+                        .map(|ty| ast_type_to_mir(ty, Some(&struct_defs)))
+                        .collect(),
+                );
+            }
         }
 
         // Pre-scan function declarations and class constructors to build a return-type map.
@@ -311,11 +560,16 @@ impl Lowerer {
             let mut method_table = self.method_table.borrow_mut();
             let mut class_parent_map = self.class_parent_map.borrow_mut();
             let mut generic_fn_templates = self.generic_function_templates.borrow_mut();
+            let mut generic_class_methods = self.generic_class_methods.borrow_mut();
+            let mut generic_positional_fields = self.generic_positional_class_fields.borrow_mut();
+            self.function_decls.borrow_mut().clear();
             fn_returns.clear();
             cc_map.clear();
             method_table.clear();
             class_parent_map.clear();
             generic_fn_templates.clear();
+            generic_class_methods.clear();
+            generic_positional_fields.clear();
             for decl in &program.declarations {
                 if let Decl::Function(f) = decl {
                     if !f.type_params.is_empty() {
@@ -343,44 +597,100 @@ impl Lowerer {
                         .borrow_mut()
                         .insert(f.name.clone(), f.clone());
                 }
-                if let Decl::Class(c) = decl {
+                let class = match decl {
+                    Decl::Class(class) => Some(class.clone()),
+                    Decl::AbstractClass(class) => Some(abstract_class_as_class(class)),
+                    _ => None,
+                };
+                if let Some(c) = class {
                     class_parent_map.insert(c.name.clone(), c.parent.clone());
                     if !c.type_params.is_empty() {
                         // Generic class — store methods as templates for lazy monomorphization
                         let mut class_methods = Vec::new();
                         for member in &c.members {
-                            if let ClassMember::Method(m) = member {
-                                let template_name = format!("{}::{}", c.name, m.name);
-                                generic_fn_templates.insert(template_name, m.clone());
-                                class_methods.push(m.clone());
+                            match member {
+                                ClassMember::Method(method) => {
+                                    let template_name = format!("{}::{}", c.name, method.name);
+                                    generic_fn_templates.insert(template_name, method.clone());
+                                    class_methods.push(method.clone());
+                                }
+                                ClassMember::Constructor(constructor) => {
+                                    let constructor_name = format!("{}::__byle_ctor", c.name);
+                                    self.function_decls.borrow_mut().insert(
+                                        constructor_name.clone(),
+                                        FunctionDecl {
+                                            name: constructor_name,
+                                            type_params: Vec::new(),
+                                            params: constructor.params.clone(),
+                                            return_type: None,
+                                            is_async: false,
+                                            is_const: false,
+                                            is_static: false,
+                                            is_abstract: false,
+                                            is_extern: false,
+                                            is_test: false,
+                                            is_bench: false,
+                                            visibility: Visibility::Public,
+                                            body: Some(constructor.body.clone()),
+                                            span: constructor.span,
+                                        },
+                                    );
+                                }
+                                _ => {}
                             }
                         }
-                        self.generic_class_methods
-                            .borrow_mut()
-                            .insert(c.name.clone(), class_methods);
+                        generic_class_methods.insert(c.name.clone(), class_methods);
+                        if let Some(fields) = field_copy_constructor_fields(&c) {
+                            generic_positional_fields.insert(c.name.clone(), fields);
+                        }
                     }
                     if c.members
                         .iter()
                         .any(|m| matches!(m, ClassMember::Constructor(_)))
                     {
-                        cc_map.insert(c.name.clone(), format!("{}::new", c.name));
+                        for constructor in c.members.iter().filter_map(|member| match member {
+                            ClassMember::Constructor(constructor) => Some(constructor),
+                            _ => None,
+                        }) {
+                            let name = format!("{}::__byle_ctor", c.name);
+                            self.function_decls
+                                .borrow_mut()
+                                .entry(name.clone())
+                                .or_insert_with(|| FunctionDecl {
+                                    name,
+                                    type_params: Vec::new(),
+                                    params: constructor.params.clone(),
+                                    return_type: None,
+                                    is_async: false,
+                                    is_const: false,
+                                    is_static: false,
+                                    is_abstract: false,
+                                    is_extern: false,
+                                    is_test: false,
+                                    is_bench: false,
+                                    visibility: Visibility::Public,
+                                    body: Some(constructor.body.clone()),
+                                    span: constructor.span,
+                                });
+                        }
+                        cc_map.insert(c.name.clone(), format!("{}::__byle_ctor", c.name));
                         for member in &c.members {
                             if let ClassMember::Constructor(_ctor) = member {
                                 let defs = self.struct_defs.borrow();
                                 let fields = defs.get(&c.name).cloned().unwrap_or_default();
                                 fn_returns.insert(
-                                    format!("{}::new", c.name),
+                                    format!("{}::__byle_ctor", c.name),
                                     MirType::Struct(c.name.clone(), fields),
                                 );
                             }
                         }
                     } else {
                         // No explicit constructor — auto-register a default one
-                        cc_map.insert(c.name.clone(), format!("{}::new", c.name));
+                        cc_map.insert(c.name.clone(), format!("{}::__byle_ctor", c.name));
                         let defs = self.struct_defs.borrow();
                         let fields = defs.get(&c.name).cloned().unwrap_or_default();
                         fn_returns.insert(
-                            format!("{}::new", c.name),
+                            format!("{}::__byle_ctor", c.name),
                             MirType::Struct(c.name.clone(), fields),
                         );
                     }
@@ -394,6 +704,12 @@ impl Lowerer {
                         if let ClassMember::Method(m) = member {
                             let mangled = format!("{}::{}", c.name, m.name);
                             methods.insert(m.name.clone(), mangled.clone());
+                            let mut method_decl = m.clone();
+                            method_decl.name = mangled.clone();
+                            self.function_decls
+                                .borrow_mut()
+                                .entry(mangled.clone())
+                                .or_insert(method_decl);
                             if m.is_static {
                                 static_set.insert(mangled.clone());
                             }
@@ -434,6 +750,24 @@ impl Lowerer {
             let cf = self.closure_functions.borrow();
             for func in cf.iter() {
                 module.functions.push(func.clone());
+            }
+        }
+
+        // Abstract classes cannot be instantiated, but their concrete methods
+        // still participate in inherited dispatch from concrete subclasses.
+        for decl in &program.declarations {
+            if let Decl::AbstractClass(class) = decl {
+                if !class.type_params.is_empty() {
+                    continue; // Generic abstract methods are specialized lazily.
+                }
+                for member in &class.members {
+                    if let ClassMember::Method(method) = member
+                        && method.body.is_some()
+                        && let Some(func) = self.lower_method(method, &class.name)
+                    {
+                        module.functions.push(func);
+                    }
+                }
             }
         }
 
@@ -538,7 +872,27 @@ impl Lowerer {
                             }
                         }
                         if let ClassMember::Constructor(ctor) = member {
-                            let mut mir_func = MirFunction::new(format!("{}::new", c.name));
+                            let initializer = FunctionDecl {
+                                name: "__byle_init".into(),
+                                type_params: Vec::new(),
+                                params: ctor.params.clone(),
+                                return_type: None,
+                                is_async: false,
+                                is_const: false,
+                                is_static: false,
+                                is_abstract: false,
+                                is_extern: false,
+                                is_test: false,
+                                is_bench: false,
+                                visibility: Visibility::Private,
+                                body: Some(ctor.body.clone()),
+                                span: ctor.span,
+                            };
+                            if let Some(initializer) = self.lower_method(&initializer, &c.name) {
+                                module.functions.push(initializer);
+                            }
+
+                            let mut mir_func = MirFunction::new(format!("{}::__byle_ctor", c.name));
                             {
                                 let defs = self.struct_defs.borrow();
                                 mir_func.params = ctor
@@ -555,6 +909,7 @@ impl Lowerer {
                             }
                             let mut ctx = LowerCtx::new();
                             ctx.struct_defs = self.struct_defs.borrow().clone();
+                            ctx.current_method_name = Some("__byle_ctor".into());
                             // Allocate `this` local for the struct being constructed
                             // so that constructor body can use `this.field = value` syntax.
                             let this_type = if let Some(fields) = ctx.struct_defs.get(&c.name) {
@@ -577,8 +932,13 @@ impl Lowerer {
                                 });
                                 ctx.locals.insert(param.name.clone(), local);
                             }
+                            ctx = self.lower_parent_initializer(ctx, &c.name, &ctor.body);
                             let last_is_tail = match ctor.body.statements.last() {
-                                Some(Stmt::Expression(e)) => !matches!(e, Expr::Assignment { .. }),
+                                Some(Stmt::Expression(e)) => {
+                                    !matches!(e, Expr::Assignment { .. })
+                                        && !matches!(e, Expr::FunctionCall { target, .. }
+                                            if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__"))
+                                }
                                 _ => false,
                             };
                             let tail_is_field_assign =
@@ -594,9 +954,11 @@ impl Lowerer {
                                                     return name == "this";
                                                 }
                                             }
-                                            Expr::Binary { left, operator, .. }
-                                                if matches!(operator, BinaryOp::Assign) =>
-                                            {
+                                            Expr::Binary {
+                                                left,
+                                                operator: BinaryOp::Assign,
+                                                ..
+                                            } => {
                                                 if let Expr::PropertyAccess { object, .. } =
                                                     left.as_ref()
                                                     && let Expr::Identifier { name, .. } =
@@ -611,6 +973,13 @@ impl Lowerer {
                                     false
                                 });
                             for stmt in &ctor.body.statements {
+                                if matches!(
+                                    stmt,
+                                    Stmt::Expression(Expr::FunctionCall { target, .. })
+                                        if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__")
+                                ) {
+                                    continue;
+                                }
                                 ctx = self.lower_stmt(ctx, stmt);
                             }
                             if ctx.current_block.terminator == MirTerminator::Unreachable {
@@ -728,6 +1097,58 @@ impl Lowerer {
         }
 
         module.links = program.links.clone();
+        {
+            let struct_defs = self.struct_defs.borrow();
+            module.aggregate_names = program
+                .declarations
+                .iter()
+                .filter_map(|decl| match decl {
+                    Decl::Struct(decl) => Some(decl.name.clone()),
+                    Decl::Class(decl) => Some(decl.name.clone()),
+                    Decl::AbstractClass(decl) => Some(decl.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            // Include concrete generic instantiations registered during lowering.
+            let aggregate_bases = module.aggregate_names.clone();
+            module.aggregate_names.extend(
+                struct_defs
+                    .keys()
+                    .filter(|name| {
+                        name.starts_with("_tuple_")
+                            || aggregate_bases
+                                .iter()
+                                .any(|base| name.starts_with(&format!("{base}__")))
+                    })
+                    .cloned(),
+            );
+            module.aggregate_names.sort();
+            module.aggregate_names.dedup();
+            module.enum_defs = program
+                .declarations
+                .iter()
+                .filter_map(|decl| {
+                    let Decl::Enum(enum_decl) = decl else {
+                        return None;
+                    };
+                    Some(MirEnumDef {
+                        name: enum_decl.name.clone(),
+                        variants: enum_decl
+                            .variants
+                            .iter()
+                            .map(|variant| MirEnumVariant {
+                                name: variant.name.clone(),
+                                payload: variant
+                                    .payload
+                                    .iter()
+                                    .map(|ty| ast_type_to_mir(ty, Some(&struct_defs)))
+                                    .collect(),
+                            })
+                            .collect(),
+                    })
+                })
+                .collect();
+        }
         module
     }
 }

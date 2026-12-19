@@ -1,5 +1,59 @@
 use super::*;
 
+pub(super) fn expand_or_match_arms(arms: &[MatchArm]) -> Vec<MatchArm> {
+    fn expand(arm: &MatchArm, pattern: &Pattern, output: &mut Vec<MatchArm>) {
+        if let Pattern::Or { patterns, .. } = pattern {
+            for alternative in patterns {
+                expand(arm, alternative, output);
+            }
+        } else {
+            let mut expanded = arm.clone();
+            expanded.pattern = pattern.clone();
+            output.push(expanded);
+        }
+    }
+
+    let mut expanded = Vec::new();
+    for arm in arms {
+        expand(arm, &arm.pattern, &mut expanded);
+    }
+    expanded
+}
+
+impl super::Lowerer {
+    pub(super) fn lower_block(&self, mut ctx: LowerCtx, statements: &[Stmt]) -> LowerCtx {
+        let defer_depth = ctx.deferred_exprs.len();
+        for statement in statements {
+            ctx = self.lower_stmt(ctx, statement);
+        }
+        let block_value = ctx.next_local.checked_sub(1);
+        let local_defers = ctx
+            .deferred_exprs
+            .get(defer_depth..)
+            .unwrap_or_default()
+            .to_vec();
+        for deferred in local_defers.iter().rev() {
+            ctx = self.lower_expr(ctx, deferred);
+        }
+        ctx.deferred_exprs
+            .truncate(defer_depth.min(ctx.deferred_exprs.len()));
+        ctx.scoped_block_value = block_value;
+        ctx
+    }
+
+    fn lower_loop_defers(&self, mut ctx: LowerCtx) -> LowerCtx {
+        if let Some(depth) = ctx.loop_defer_depths.last().copied() {
+            let active = ctx.deferred_exprs.get(depth..).unwrap_or_default().to_vec();
+            for deferred in active.iter().rev() {
+                ctx = self.lower_expr(ctx, deferred);
+            }
+            ctx.deferred_exprs
+                .truncate(depth.min(ctx.deferred_exprs.len()));
+        }
+        ctx
+    }
+}
+
 impl super::Lowerer {
     pub(crate) fn lower_stmt(&self, mut ctx: LowerCtx, stmt: &Stmt) -> LowerCtx {
         match stmt {
@@ -31,8 +85,7 @@ impl super::Lowerer {
                     }
                     // Then create ArrayElemPtr + Store for each element
                     let max_i = elements.len().min(*size);
-                    for i in 0..max_i {
-                        let elem_local = elem_locals[i];
+                    for (i, elem_local) in elem_locals.iter().take(max_i).enumerate() {
                         let elem_ptr = ctx.alloc_local("_ael", MirType::I64);
                         ctx.current_block.insts.push(MirInst::ArrayElemPtr {
                             dest: elem_ptr,
@@ -41,20 +94,20 @@ impl super::Lowerer {
                             arr_type: Box::new(var_type.clone()),
                             elem_type: Box::new(elem_type.clone()),
                         });
-                        let elem_val = if let Some(et) = ctx.local_types.get(&elem_local) {
+                        let elem_val = if let Some(et) = ctx.local_types.get(elem_local) {
                             if *et != elem_type {
                                 let cast = ctx.alloc_local("_aec", elem_type.clone());
                                 ctx.current_block.insts.push(MirInst::Cast {
                                     dest: cast,
-                                    value: MirValue::Local(elem_local),
+                                    value: MirValue::Local(*elem_local),
                                     to_type: elem_type.clone(),
                                 });
                                 MirValue::Local(cast)
                             } else {
-                                MirValue::Local(elem_local)
+                                MirValue::Local(*elem_local)
                             }
                         } else {
-                            MirValue::Local(elem_local)
+                            MirValue::Local(*elem_local)
                         };
                         ctx.current_block.insts.push(MirInst::Store {
                             dest: elem_ptr,
@@ -136,11 +189,7 @@ impl super::Lowerer {
                                         | MirType::Box(_)
                                         | MirType::Ptr(_)
                                         | MirType::Bytes
-                                ) {
-                                    t
-                                } else if matches!(
-                                    t,
-                                    MirType::Str
+                                        | MirType::Str
                                         | MirType::I64
                                         | MirType::F64
                                         | MirType::Char
@@ -190,12 +239,9 @@ impl super::Lowerer {
                 ctx
             }
             Stmt::Return(ret_val) => {
-                // Emit deferred calls in reverse LIFO order before returning
-                let deferred = std::mem::take(&mut ctx.deferred_exprs);
-                for expr in deferred.iter().rev() {
-                    ctx = self.lower_expr(ctx, expr);
-                }
                 if let Some(expr) = ret_val {
+                    // Evaluate and preserve the return value before running
+                    // deferred calls so they cannot change the returned value.
                     let mut val_ctx = self.lower_expr(ctx, expr);
                     // If the expression already finished the block (e.g., ok/error handler),
                     // return directly without adding another return
@@ -212,9 +258,17 @@ impl super::Lowerer {
                     } else {
                         MirValue::Constant(MirConstant::Void)
                     };
+                    let deferred = val_ctx.deferred_exprs.clone();
+                    for deferred_expr in deferred.iter().rev() {
+                        val_ctx = self.lower_expr(val_ctx, deferred_expr);
+                    }
                     val_ctx.emit_return(val);
                     val_ctx
                 } else {
+                    let deferred = ctx.deferred_exprs.clone();
+                    for expr in deferred.iter().rev() {
+                        ctx = self.lower_expr(ctx, expr);
+                    }
                     ctx.emit_return(MirValue::Constant(MirConstant::Void));
                     ctx
                 }
@@ -338,6 +392,7 @@ impl super::Lowerer {
                         false_block: end_label.clone(),
                     });
                 }
+                let branch_defers = ctx.deferred_exprs.clone();
                 // Then block
                 ctx.current_block = MirBasicBlock::new(then_label);
                 // `if opt:` — extract payload and rebind so the body sees the
@@ -397,13 +452,13 @@ impl super::Lowerer {
                         value: MirValue::Local(pay_val),
                     });
                 }
-                for stmt in &s.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
+                ctx = self.lower_block(ctx, &s.body.statements);
                 if is_tail {
                     if let Some(ra) = result_alloca {
                         if !ctx.last_stmt_was_if {
-                            let last = ctx.next_local - 1;
+                            let last = ctx
+                                .scoped_block_value
+                                .unwrap_or(ctx.next_local.saturating_sub(1));
                             let last_type =
                                 ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                             ctx.local_types.insert(ra, last_type);
@@ -418,7 +473,9 @@ impl super::Lowerer {
                     }
                 } else if let Some(ra) = ctx.if_result_alloca {
                     // Parent if is a tail expression: store last expr to parent's result alloca
-                    let last = ctx.next_local - 1;
+                    let last = ctx
+                        .scoped_block_value
+                        .unwrap_or(ctx.next_local.saturating_sub(1));
                     let last_type = ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                     ctx.local_types.insert(ra, last_type);
                     ctx.current_block.insts.push(MirInst::Store {
@@ -432,6 +489,7 @@ impl super::Lowerer {
 
                 // Handle elif branches
                 for (i, elif) in s.elif_branches.iter().enumerate() {
+                    ctx.deferred_exprs = branch_defers.clone();
                     ctx.current_block = MirBasicBlock::new(elif_cond_labels[i].clone());
                     let elif_cond_ctx = self.lower_expr(ctx, &elif.condition);
                     ctx = elif_cond_ctx;
@@ -499,13 +557,13 @@ impl super::Lowerer {
                     });
                     // elif then
                     ctx.current_block = MirBasicBlock::new(elif_then_label);
-                    for stmt in &elif.body.statements {
-                        ctx = self.lower_stmt(ctx, stmt);
-                    }
+                    ctx = self.lower_block(ctx, &elif.body.statements);
                     if is_tail {
                         if let Some(ra) = result_alloca {
                             if !ctx.last_stmt_was_if {
-                                let last = ctx.next_local - 1;
+                                let last = ctx
+                                    .scoped_block_value
+                                    .unwrap_or(ctx.next_local.saturating_sub(1));
                                 let last_type =
                                     ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                                 ctx.local_types.insert(ra, last_type);
@@ -519,7 +577,9 @@ impl super::Lowerer {
                             ctx.emit_return(MirValue::Local(ctx.next_local - 1));
                         }
                     } else if let Some(ra) = ctx.if_result_alloca {
-                        let last = ctx.next_local - 1;
+                        let last = ctx
+                            .scoped_block_value
+                            .unwrap_or(ctx.next_local.saturating_sub(1));
                         let last_type = ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                         ctx.local_types.insert(ra, last_type);
                         ctx.current_block.insts.push(MirInst::Store {
@@ -534,14 +594,15 @@ impl super::Lowerer {
 
                 // Else block
                 if let Some(el) = &s.else_branch {
+                    ctx.deferred_exprs = branch_defers.clone();
                     ctx.current_block = MirBasicBlock::new(else_label);
-                    for stmt in &el.statements {
-                        ctx = self.lower_stmt(ctx, stmt);
-                    }
+                    ctx = self.lower_block(ctx, &el.statements);
                     if is_tail {
                         if let Some(ra) = result_alloca {
                             if !ctx.last_stmt_was_if {
-                                let last = ctx.next_local - 1;
+                                let last = ctx
+                                    .scoped_block_value
+                                    .unwrap_or(ctx.next_local.saturating_sub(1));
                                 let last_type =
                                     ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                                 ctx.local_types.insert(ra, last_type);
@@ -555,7 +616,9 @@ impl super::Lowerer {
                             ctx.emit_return(MirValue::Local(ctx.next_local - 1));
                         }
                     } else if let Some(ra) = ctx.if_result_alloca {
-                        let last = ctx.next_local - 1;
+                        let last = ctx
+                            .scoped_block_value
+                            .unwrap_or(ctx.next_local.saturating_sub(1));
                         let last_type = ctx.local_types.get(&last).cloned().unwrap_or(MirType::I64);
                         ctx.local_types.insert(ra, last_type);
                         ctx.current_block.insts.push(MirInst::Store {
@@ -567,6 +630,7 @@ impl super::Lowerer {
                         ctx.finish_block(MirTerminator::Br(end_label.clone()));
                     }
                 } else if !s.elif_branches.is_empty() {
+                    ctx.deferred_exprs = branch_defers.clone();
                     ctx.current_block = MirBasicBlock::new(else_label);
                     if is_tail {
                         ctx.emit_return(MirValue::Constant(MirConstant::Void));
@@ -593,6 +657,7 @@ impl super::Lowerer {
                     }
                 } else {
                     ctx.current_block = MirBasicBlock::new(end_label);
+                    ctx.deferred_exprs = branch_defers;
                     // Restore the pre-if binding — the unwrapped shadow only
                     // lives inside the then-body.
                     if let Some((name, _, prev)) = &opt_rebind {
@@ -648,6 +713,8 @@ impl super::Lowerer {
 
                 // Body block
                 ctx.current_block = MirBasicBlock::new(body_label);
+                let defer_depth = ctx.deferred_exprs.len();
+                ctx.loop_defer_depths.push(defer_depth);
                 let break_target = if has_else {
                     else_label.clone()
                 } else {
@@ -658,12 +725,11 @@ impl super::Lowerer {
                 if has_else {
                     ctx.break_flag_local = flag_local;
                 }
-                for stmt in &s.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
+                ctx = self.lower_block(ctx, &s.body.statements);
                 ctx.break_flag_local = None;
                 ctx.break_targets.pop();
                 ctx.continue_targets.pop();
+                ctx.loop_defer_depths.pop();
                 ctx.finish_block(MirTerminator::Br(cond_label.clone()));
 
                 if has_else {
@@ -683,9 +749,7 @@ impl super::Lowerer {
                     // exit_label: else body
                     ctx.current_block = MirBasicBlock::new(exit_label);
                     if let Some(eb) = &s.else_branch {
-                        for stmt in &eb.statements {
-                            ctx = self.lower_stmt(ctx, stmt);
-                        }
+                        ctx = self.lower_block(ctx, &eb.statements);
                     }
                     ctx.finish_block(MirTerminator::Br(merge_label.clone()));
 
@@ -803,6 +867,8 @@ impl super::Lowerer {
 
                     // 3. Body block
                     ctx.current_block = MirBasicBlock::new(body_label.clone());
+                    let defer_depth = ctx.deferred_exprs.len();
+                    ctx.loop_defer_depths.push(defer_depth);
                     ctx.break_targets.push(false_target);
                     ctx.continue_targets.push(inc_label.clone());
                     if has_else {
@@ -810,12 +876,11 @@ impl super::Lowerer {
                     }
 
                     // Lower body statements
-                    for stmt in &s.body.statements {
-                        ctx = self.lower_stmt(ctx, stmt);
-                    }
+                    ctx = self.lower_block(ctx, &s.body.statements);
                     ctx.break_flag_local = None;
                     ctx.break_targets.pop();
                     ctx.continue_targets.pop();
+                    ctx.loop_defer_depths.pop();
 
                     // Fall through to inc block
                     ctx.finish_block(MirTerminator::Br(inc_label.clone()));
@@ -858,9 +923,7 @@ impl super::Lowerer {
                         // 5b. Check-label: execute else body
                         ctx.current_block = MirBasicBlock::new(check_label.clone());
                         if let Some(eb) = &s.else_branch {
-                            for stmt in &eb.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &eb.statements);
                         }
                         ctx.finish_block(MirTerminator::Br(merge_label.clone()));
 
@@ -900,73 +963,170 @@ impl super::Lowerer {
                     // 1. Lower the iterable expression
                     // When iterating over a list variable by name, use the original alloca
                     // directly (no Store) to avoid triggering borrow analysis move.
-                    let (iter_val, elem_type, iter_alloca) =
-                        if let Expr::BorrowRef { .. } = &*s.iterable {
-                            let var_name = match &*s.iterable {
-                                Expr::BorrowRef { expression, .. } => {
-                                    if let Expr::Identifier { name, .. } = expression.as_ref() {
-                                        name.clone()
-                                    } else {
-                                        String::new()
-                                    }
+                    let (iter_val, elem_type, iter_alloca) = if let Expr::BorrowRef { .. } =
+                        &*s.iterable
+                    {
+                        let var_name = match &*s.iterable {
+                            Expr::BorrowRef { expression, .. } => {
+                                if let Expr::Identifier { name, .. } = expression.as_ref() {
+                                    name.clone()
+                                } else {
+                                    String::new()
                                 }
-                                _ => String::new(),
-                            };
-                            let var_local = ctx.locals.get(&var_name).copied().unwrap_or(0);
-                            let var_type = ctx
-                                .local_types
-                                .get(&var_local)
-                                .cloned()
-                                .unwrap_or(MirType::I64);
-                            if matches!(&var_type, MirType::Dict(_, _)) {
-                                // Dict iteration
-                                let keys_list = ctx
-                                    .alloc_local("_dkeys", MirType::List(Box::new(MirType::I64)));
-                                ctx.current_block.insts.push(MirInst::Call {
-                                    dest: Some(keys_list),
-                                    name: "by_dict_keys".to_string(),
-                                    args: vec![MirValue::Local(var_local)],
-                                });
-                                (var_local, MirType::Str, None)
-                            } else if let MirType::List(inner) = &var_type {
-                                // List borrow: use original list variable directly (no Store)
-                                (var_local, inner.as_ref().clone(), Some(var_local))
-                            } else {
-                                ctx = self.lower_expr(ctx, &s.iterable);
-                                (ctx.next_local - 1, MirType::I64, None)
+                            }
+                            _ => String::new(),
+                        };
+                        let var_local = ctx.locals.get(&var_name).copied().unwrap_or(0);
+                        let var_type = ctx
+                            .local_types
+                            .get(&var_local)
+                            .cloned()
+                            .unwrap_or(MirType::I64);
+                        if matches!(&var_type, MirType::Str) {
+                            let chars =
+                                ctx.alloc_local("_str_iter", MirType::List(Box::new(MirType::I64)));
+                            ctx.current_block.insts.push(MirInst::Call {
+                                dest: Some(chars),
+                                name: "by_str_to_list".to_string(),
+                                args: vec![MirValue::Local(var_local)],
+                            });
+                            (chars, MirType::I64, None)
+                        } else if matches!(&var_type, MirType::Dict(_, _)) {
+                            // Dict iteration
+                            let keys_list =
+                                ctx.alloc_local("_dkeys", MirType::List(Box::new(MirType::I64)));
+                            ctx.current_block.insts.push(MirInst::Call {
+                                dest: Some(keys_list),
+                                name: "by_dict_keys".to_string(),
+                                args: vec![MirValue::Local(var_local)],
+                            });
+                            (keys_list, MirType::Str, None)
+                        } else if let MirType::Set(inner) = &var_type {
+                            let values = ctx.alloc_local("_set_iter", MirType::List(inner.clone()));
+                            ctx.current_block.insts.push(MirInst::Call {
+                                dest: Some(values),
+                                name: "by_set_to_list".to_string(),
+                                args: vec![MirValue::Local(var_local)],
+                            });
+                            (values, inner.as_ref().clone(), None)
+                        } else if let MirType::List(inner) = &var_type {
+                            // List borrow: use original list variable directly (no Store)
+                            (var_local, inner.as_ref().clone(), Some(var_local))
+                        } else {
+                            ctx = self.lower_expr(ctx, &s.iterable);
+                            (ctx.next_local - 1, MirType::I64, None)
+                        }
+                    } else {
+                        // Non-borrow: for list identifiers, use original local to avoid move
+                        let collection_ident_orig = match &*s.iterable {
+                            Expr::Identifier { name, .. } => {
+                                ctx.locals.get(name).copied().and_then(|local| {
+                                    let t = ctx.local_types.get(&local)?;
+                                    if matches!(
+                                        t,
+                                        MirType::List(_)
+                                            | MirType::Str
+                                            | MirType::Set(_)
+                                            | MirType::Dict(_, _)
+                                    ) {
+                                        Some(local)
+                                    } else {
+                                        None
+                                    }
+                                })
+                            }
+                            _ => None,
+                        };
+                        let (iv, et, ia) = if let Some(source_local) = collection_ident_orig {
+                            match ctx.local_types.get(&source_local).cloned().unwrap() {
+                                MirType::List(inner) => {
+                                    (source_local, inner.as_ref().clone(), Some(source_local))
+                                }
+                                MirType::Str => {
+                                    let source = ctx.alloc_local("_str_iter_source", MirType::Str);
+                                    ctx.current_block.insts.push(MirInst::Load {
+                                        dest: source,
+                                        src: source_local,
+                                    });
+                                    let chars = ctx.alloc_local(
+                                        "_str_iter",
+                                        MirType::List(Box::new(MirType::I64)),
+                                    );
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(chars),
+                                        name: "by_str_to_list".to_string(),
+                                        args: vec![MirValue::Local(source)],
+                                    });
+                                    (chars, MirType::I64, None)
+                                }
+                                MirType::Set(inner) => {
+                                    let values =
+                                        ctx.alloc_local("_set_iter", MirType::List(inner.clone()));
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(values),
+                                        name: "by_set_to_list".to_string(),
+                                        args: vec![MirValue::Local(source_local)],
+                                    });
+                                    (values, inner.as_ref().clone(), None)
+                                }
+                                MirType::Dict(_, _) => {
+                                    let keys = ctx.alloc_local(
+                                        "_dict_iter",
+                                        MirType::List(Box::new(MirType::Str)),
+                                    );
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(keys),
+                                        name: "by_dict_keys".to_string(),
+                                        args: vec![MirValue::Local(source_local)],
+                                    });
+                                    (keys, MirType::Str, None)
+                                }
+                                _ => unreachable!("filtered iterable type changed"),
                             }
                         } else {
-                            // Non-borrow: for list identifiers, use original local to avoid move
-                            let list_ident_orig = match &*s.iterable {
-                                Expr::Identifier { name, .. } => {
-                                    ctx.locals.get(name).copied().and_then(|local| {
-                                        let t = ctx.local_types.get(&local)?;
-                                        if matches!(t, MirType::List(_)) {
-                                            Some(local)
-                                        } else {
-                                            None
-                                        }
-                                    })
+                            ctx = self.lower_expr(ctx, &s.iterable);
+                            let iv = ctx.next_local - 1;
+                            match ctx.local_types.get(&iv).cloned().unwrap_or(MirType::I64) {
+                                MirType::Set(inner) => {
+                                    let values =
+                                        ctx.alloc_local("_set_iter", MirType::List(inner.clone()));
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(values),
+                                        name: "by_set_to_list".to_string(),
+                                        args: vec![MirValue::Local(iv)],
+                                    });
+                                    (values, inner.as_ref().clone(), None)
                                 }
-                                _ => None,
-                            };
-                            let (iv, et, ia) = if let Some(orig_local) = list_ident_orig {
-                                let et = match ctx.local_types.get(&orig_local) {
-                                    Some(MirType::List(inner)) => inner.as_ref().clone(),
-                                    _ => MirType::I64,
-                                };
-                                (orig_local, et, Some(orig_local))
-                            } else {
-                                ctx = self.lower_expr(ctx, &s.iterable);
-                                let iv = ctx.next_local - 1;
-                                let et = match ctx.local_types.get(&iv) {
-                                    Some(MirType::List(inner)) => inner.as_ref().clone(),
-                                    _ => MirType::I64,
-                                };
-                                (iv, et, None)
-                            };
-                            (iv, et, ia)
+                                MirType::Dict(_, _) => {
+                                    let keys = ctx.alloc_local(
+                                        "_dict_iter",
+                                        MirType::List(Box::new(MirType::Str)),
+                                    );
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(keys),
+                                        name: "by_dict_keys".to_string(),
+                                        args: vec![MirValue::Local(iv)],
+                                    });
+                                    (keys, MirType::Str, None)
+                                }
+                                MirType::List(inner) => (iv, inner.as_ref().clone(), None),
+                                MirType::Str => {
+                                    let chars = ctx.alloc_local(
+                                        "_str_iter",
+                                        MirType::List(Box::new(MirType::I64)),
+                                    );
+                                    ctx.current_block.insts.push(MirInst::Call {
+                                        dest: Some(chars),
+                                        name: "by_str_to_list".to_string(),
+                                        args: vec![MirValue::Local(iv)],
+                                    });
+                                    (chars, MirType::I64, None)
+                                }
+                                _ => (iv, MirType::I64, None),
+                            }
                         };
+                        (iv, et, ia)
+                    };
 
                     // Allocate loop variable with proper type
                     let var_local = ctx.alloc_local(&s.variable, elem_type.clone());
@@ -1056,6 +1216,8 @@ impl super::Lowerer {
 
                     // 3. Body block
                     ctx.current_block = MirBasicBlock::new(body_label.clone());
+                    let defer_depth = ctx.deferred_exprs.len();
+                    ctx.loop_defer_depths.push(defer_depth);
                     ctx.break_targets.push(false_target);
                     ctx.continue_targets.push(inc_label.clone());
                     if has_else {
@@ -1114,12 +1276,11 @@ impl super::Lowerer {
                     }
 
                     // Lower body statements
-                    for stmt in &s.body.statements {
-                        ctx = self.lower_stmt(ctx, stmt);
-                    }
+                    ctx = self.lower_block(ctx, &s.body.statements);
                     ctx.break_flag_local = None;
                     ctx.break_targets.pop();
                     ctx.continue_targets.pop();
+                    ctx.loop_defer_depths.pop();
 
                     ctx.finish_block(MirTerminator::Br(inc_label.clone()));
 
@@ -1161,9 +1322,7 @@ impl super::Lowerer {
                         // 5b. Check-label: execute else body
                         ctx.current_block = MirBasicBlock::new(check_label.clone());
                         if let Some(eb) = &s.else_branch {
-                            for stmt in &eb.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &eb.statements);
                         }
                         ctx.finish_block(MirTerminator::Br(merge_label.clone()));
 
@@ -1180,10 +1339,13 @@ impl super::Lowerer {
                 }
             }
             Stmt::Match(s) => {
+                let expanded_arms = expand_or_match_arms(&s.arms);
+                let match_defers = ctx.deferred_exprs.clone();
                 let end_label = ctx.fresh_block();
-                let needs_val = s.arms.iter().any(|a| {
+                let needs_val = expanded_arms.iter().any(|a| {
                     matches!(a.pattern, Pattern::Literal { .. } | Pattern::EnumVariant { .. } | Pattern::Tuple { .. } | Pattern::Range { .. })
                         || matches!(&a.pattern, Pattern::Or { patterns, .. } if patterns.iter().any(|p| matches!(p, Pattern::Literal { .. } | Pattern::EnumVariant { .. } | Pattern::Tuple { .. } | Pattern::Range { .. })))
+                        || (a.guard.is_some() && matches!(a.pattern, Pattern::Identifier { .. }))
                 });
                 if needs_val {
                     ctx = self.lower_expr(ctx, &s.expression);
@@ -1206,8 +1368,9 @@ impl super::Lowerer {
                 } else {
                     None
                 };
-                let arm_count = s.arms.len();
-                for (i, arm) in s.arms.iter().enumerate() {
+                let arm_count = expanded_arms.len();
+                for (i, arm) in expanded_arms.iter().enumerate() {
+                    ctx.deferred_exprs = match_defers.clone();
                     let arm_label = ctx.fresh_block();
                     let is_last = i == arm_count - 1;
                     let next_target = if is_last {
@@ -1248,9 +1411,7 @@ impl super::Lowerer {
                                 });
                                 ctx.current_block = MirBasicBlock::new(arm_label);
                             }
-                            for stmt in &arm.body.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &arm.body.statements);
                             if let Some(result_local) = ctx.match_result_local {
                                 let last_val = ctx.next_local - 1;
                                 let result_type = ctx
@@ -1289,22 +1450,20 @@ impl super::Lowerer {
                                 .copied()
                                 .unwrap_or(0);
 
-                            let struct_type = MirType::Struct(
-                                if enum_name == "Result" {
-                                    "Result".to_string()
-                                } else {
-                                    enum_name.clone()
-                                },
-                                vec![
-                                    ("disc".to_string(), MirType::I32),
-                                    ("payload".to_string(), MirType::I64),
-                                ],
-                            );
-
                             // FieldPtr needs a pointer, but match_val is a loaded value.
                             // Store it to a temp alloca to get an addressable pointer.
                             let mv = match_val.unwrap();
                             let mv_type = ctx.local_types.get(&mv).cloned().unwrap_or(MirType::I64);
+                            let struct_type = match &mv_type {
+                                MirType::Struct(_, _) => mv_type.clone(),
+                                _ => MirType::Struct(
+                                    enum_name.clone(),
+                                    vec![
+                                        ("disc".to_string(), MirType::I32),
+                                        ("payload".to_string(), MirType::I64),
+                                    ],
+                                ),
+                            };
                             let struct_ptr = if matches!(mv_type, MirType::Struct(_, _)) {
                                 let alloca = ctx.alloc_local("_mvtmp", mv_type.clone());
                                 ctx.current_block.insts.push(MirInst::Store {
@@ -1373,67 +1532,161 @@ impl super::Lowerer {
                             }
 
                             // Bind payload values to pattern variables
+                            let mut owned_result_payload = None;
                             if !args.is_empty() {
-                                let payload_ptr = ctx.alloc_local("_pay_ptr", MirType::I64);
-                                ctx.current_block.insts.push(MirInst::FieldPtr {
-                                    dest: payload_ptr,
-                                    ptr: struct_ptr,
-                                    field_index: 1,
-                                    struct_type: Box::new(struct_type),
-                                });
-                                // Determine inner type for Option/Result
-                                let inner_type = match mv_type.clone() {
-                                    MirType::Struct(ref name, _) => {
-                                        if let Some(inner) = name.strip_prefix("Option__") {
-                                            match inner {
-                                                "str" => MirType::Str,
-                                                "i32" => MirType::I32,
-                                                "i64" => MirType::I64,
-                                                "f64" => MirType::F64,
-                                                "bool" => MirType::Bool,
-                                                _ => MirType::I64,
-                                            }
-                                        } else if name == "Result" {
-                                            MirType::I64
-                                        } else {
-                                            MirType::I64
-                                        }
-                                    }
-                                    _ => MirType::I64,
-                                };
-                                for arg in args.iter() {
-                                    if let Pattern::Identifier { name, .. } = arg {
-                                        let pay_val = ctx.alloc_local("_pay", inner_type.clone());
-                                        if inner_type == MirType::I64 {
+                                let enum_payload_types = self
+                                    .enum_payload_types
+                                    .borrow()
+                                    .get(&(enum_name.clone(), variant.clone()))
+                                    .cloned();
+                                if let Some(payload_types) = enum_payload_types
+                                    && enum_name != "Option"
+                                    && enum_name != "Result"
+                                    && !matches!(&mv_type, MirType::Struct(name, _) if name.starts_with("Option__"))
+                                {
+                                    for (index, arg) in args.iter().enumerate() {
+                                        let Pattern::Identifier { name, .. } = arg else {
+                                            continue;
+                                        };
+                                        let payload_type = payload_types
+                                            .get(index)
+                                            .cloned()
+                                            .unwrap_or(MirType::I64);
+                                        let payload_ptr = ctx.alloc_local(
+                                            "_pay_ptr",
+                                            MirType::Ptr(Box::new(MirType::I64)),
+                                        );
+                                        ctx.current_block.insts.push(MirInst::FieldPtr {
+                                            dest: payload_ptr,
+                                            ptr: struct_ptr,
+                                            field_index: index + 1,
+                                            struct_type: Box::new(struct_type.clone()),
+                                        });
+                                        let local = ctx.alloc_local(name, payload_type.clone());
+                                        if payload_type == MirType::I64 {
                                             ctx.current_block.insts.push(MirInst::Load {
-                                                dest: pay_val,
+                                                dest: local,
                                                 src: payload_ptr,
                                             });
                                         } else {
-                                            let pay_i64 = ctx.alloc_local("_pay_i64", MirType::I64);
+                                            let erased = ctx.alloc_local("_pay_i64", MirType::I64);
                                             ctx.current_block.insts.push(MirInst::Load {
-                                                dest: pay_i64,
+                                                dest: erased,
                                                 src: payload_ptr,
                                             });
                                             ctx.current_block.insts.push(MirInst::Cast {
-                                                dest: pay_val,
-                                                value: MirValue::Local(pay_i64),
-                                                to_type: inner_type.clone(),
+                                                dest: local,
+                                                value: MirValue::Local(erased),
+                                                to_type: payload_type,
                                             });
                                         }
-                                        let local = ctx.alloc_local(name, inner_type.clone());
-                                        ctx.current_block.insts.push(MirInst::Store {
-                                            dest: local,
-                                            value: MirValue::Local(pay_val),
-                                        });
                                         ctx.locals.insert(name.clone(), local);
+                                    }
+                                } else {
+                                    let payload_ptr = ctx.alloc_local("_pay_ptr", MirType::I64);
+                                    ctx.current_block.insts.push(MirInst::FieldPtr {
+                                        dest: payload_ptr,
+                                        ptr: struct_ptr,
+                                        field_index: 1,
+                                        struct_type: Box::new(struct_type),
+                                    });
+                                    // Result.Err always carries `str`. The Ok type is
+                                    // retained in its concrete MIR struct metadata.
+                                    let is_result_error = enum_name == "Result" && variant == "Err";
+                                    let inner_type = if is_result_error {
+                                        MirType::Str
+                                    } else {
+                                        match mv_type.clone() {
+                                            MirType::Struct(ref name, _) => {
+                                                if name.starts_with("Option__") {
+                                                    super::expr::option_inner_type(&ctx, name)
+                                                } else if enum_name == "Result" {
+                                                    result_payload_type(&mv_type)
+                                                        .unwrap_or(MirType::I64)
+                                                } else {
+                                                    MirType::I64
+                                                }
+                                            }
+                                            _ => MirType::I64,
+                                        }
+                                    };
+                                    let owns_result_payload = enum_name == "Result"
+                                        && (is_result_error || is_move_type(&inner_type));
+                                    for arg in args.iter() {
+                                        let binding_name = match arg {
+                                            Pattern::Identifier { name, .. } => Some(name.clone()),
+                                            _ => None,
+                                        };
+                                        if binding_name.is_some() || owns_result_payload {
+                                            let pay_val =
+                                                ctx.alloc_local("_pay", inner_type.clone());
+                                            if inner_type == MirType::I64 {
+                                                ctx.current_block.insts.push(MirInst::Load {
+                                                    dest: pay_val,
+                                                    src: payload_ptr,
+                                                });
+                                            } else {
+                                                let pay_i64 =
+                                                    ctx.alloc_local("_pay_i64", MirType::I64);
+                                                ctx.current_block.insts.push(MirInst::Load {
+                                                    dest: pay_i64,
+                                                    src: payload_ptr,
+                                                });
+                                                ctx.current_block.insts.push(MirInst::Cast {
+                                                    dest: pay_val,
+                                                    value: MirValue::Local(pay_i64),
+                                                    to_type: inner_type.clone(),
+                                                });
+                                                if matches!(enum_name.as_str(), "Result" | "Option")
+                                                    && matches!(inner_type, MirType::Struct(_, _))
+                                                {
+                                                    // Aggregate Result/Option payloads use an
+                                                    // owned heap handle in the erased i64 slot.
+                                                    // The cast materializes the value on the
+                                                    // stack; release only its wrapper allocation.
+                                                    ctx.current_block.insts.push(MirInst::Call {
+                                                        dest: None,
+                                                        name: "by_free".to_string(),
+                                                        args: vec![MirValue::Local(pay_i64)],
+                                                    });
+                                                    if enum_name == "Option" {
+                                                        ctx.current_block.insts.push(
+                                                            MirInst::Store {
+                                                                dest: disc_ptr,
+                                                                value: MirValue::Constant(
+                                                                    MirConstant::I32(0),
+                                                                ),
+                                                            },
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                            let local_name = if owns_result_payload {
+                                                format!(
+                                                    "__byle_owned_result_payload_{}",
+                                                    ctx.next_local
+                                                )
+                                            } else {
+                                                binding_name.clone().unwrap_or_default()
+                                            };
+                                            let local =
+                                                ctx.alloc_local(&local_name, inner_type.clone());
+                                            if owns_result_payload {
+                                                owned_result_payload = Some(local);
+                                            }
+                                            ctx.current_block.insts.push(MirInst::Store {
+                                                dest: local,
+                                                value: MirValue::Local(pay_val),
+                                            });
+                                            if let Some(name) = binding_name {
+                                                ctx.locals.insert(name, local);
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            for stmt in &arm.body.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &arm.body.statements);
                             if let Some(result_local) = ctx.match_result_local {
                                 let last_val = ctx.next_local - 1;
                                 let result_type = ctx
@@ -1452,6 +1705,11 @@ impl super::Lowerer {
                                     dest: result_local,
                                     value: store_val,
                                 });
+                            }
+                            if let Some(payload) = owned_result_payload {
+                                ctx.current_block
+                                    .insts
+                                    .push(MirInst::DropIfOwned { local: payload });
                             }
                             ctx.finish_block(MirTerminator::Br(end_label.clone()));
 
@@ -1522,9 +1780,7 @@ impl super::Lowerer {
                                 ctx.current_block = MirBasicBlock::new(arm_label);
                             }
                             // Execute arm body (handled below in shared code)
-                            for stmt in &arm.body.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &arm.body.statements);
                             if let Some(result_local) = ctx.match_result_local {
                                 let last_val = ctx.next_local - 1;
                                 let result_type = ctx
@@ -1557,6 +1813,20 @@ impl super::Lowerer {
                         Pattern::IsType { .. }
                         | Pattern::Wildcard { .. }
                         | Pattern::Identifier { .. } => {
+                            // Identifier patterns bind the matched value before
+                            // evaluating their guard; the binding is in scope in
+                            // both the guard and the arm body.
+                            if let Pattern::Identifier { name, .. } = &arm.pattern {
+                                let value = match_val.unwrap();
+                                let value_type =
+                                    ctx.local_types.get(&value).cloned().unwrap_or(MirType::I64);
+                                let local = ctx.alloc_local(name, value_type);
+                                ctx.locals.insert(name.clone(), local);
+                                ctx.current_block.insts.push(MirInst::Store {
+                                    dest: local,
+                                    value: MirValue::Local(value),
+                                });
+                            }
                             if let Some(guard) = &arm.guard {
                                 let guard_label = ctx.fresh_block();
                                 ctx.finish_block(MirTerminator::Br(guard_label.clone()));
@@ -1567,9 +1837,7 @@ impl super::Lowerer {
                                 ctx.finish_block(MirTerminator::Br(arm_label.clone()));
                                 ctx.current_block = MirBasicBlock::new(arm_label);
                             }
-                            for stmt in &arm.body.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &arm.body.statements);
                             if let Some(result_local) = ctx.match_result_local {
                                 let last_val = ctx.next_local - 1;
                                 let result_type = ctx
@@ -1600,6 +1868,7 @@ impl super::Lowerer {
                             } else {
                                 // No guard: this arm always matches, skip remaining arms
                                 ctx.current_block = MirBasicBlock::new(end_label.clone());
+                                ctx.deferred_exprs = match_defers;
                                 return ctx;
                             }
                         }
@@ -1609,9 +1878,7 @@ impl super::Lowerer {
                             ctx.current_block = MirBasicBlock::new(arm_label.clone());
                             // Create the arm body block (shared for all alternatives)
                             ctx.current_block = MirBasicBlock::new(arm_label.clone());
-                            for stmt in &arm.body.statements {
-                                ctx = self.lower_stmt(ctx, stmt);
-                            }
+                            ctx = self.lower_block(ctx, &arm.body.statements);
                             if let Some(result_local) = ctx.match_result_local {
                                 let last_val = ctx.next_local - 1;
                                 let result_type = ctx
@@ -1649,6 +1916,7 @@ impl super::Lowerer {
                 }
                 // If all arms were literal (no wildcard), the current block is already end_label
                 ctx.current_block = MirBasicBlock::new(end_label);
+                ctx.deferred_exprs = match_defers;
                 ctx
             }
             Stmt::Guard(g) => {
@@ -1776,20 +2044,13 @@ impl super::Lowerer {
                 ctx.finish_block(MirTerminator::Br(after.clone()));
                 // else: run body (should contain return/break)
                 ctx.current_block = MirBasicBlock::new(else_label);
-                for stmt in &g.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
+                ctx = self.lower_block(ctx, &g.body.statements);
                 ctx.current_block = MirBasicBlock::new(after);
                 ctx
             }
-            Stmt::Unsafe(u) => {
-                for stmt in &u.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
-                ctx
-            }
+            Stmt::Unsafe(u) => self.lower_block(ctx, &u.body.statements),
             Stmt::Defer(d) => {
-                ctx.deferred_exprs.push(d.call.clone());
+                ctx.deferred_exprs.push(d.call.as_ref().clone());
                 ctx
             }
             Stmt::BindingIf(b) => {
@@ -1880,16 +2141,12 @@ impl super::Lowerer {
                     dest: var_local,
                     value: MirValue::Local(pay_val),
                 });
-                for stmt in &b.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
+                ctx = self.lower_block(ctx, &b.body.statements);
                 ctx.finish_block(MirTerminator::Br(end_label.clone()));
                 // Else block
                 ctx.current_block = MirBasicBlock::new(else_label);
                 if let Some(el) = &b.else_branch {
-                    for stmt in &el.statements {
-                        ctx = self.lower_stmt(ctx, stmt);
-                    }
+                    ctx = self.lower_block(ctx, &el.statements);
                 }
                 ctx.finish_block(MirTerminator::Br(end_label.clone()));
                 // Merge
@@ -1897,6 +2154,7 @@ impl super::Lowerer {
                 ctx
             }
             Stmt::Break(_, _) => {
+                ctx = self.lower_loop_defers(ctx);
                 if let Some(flag) = ctx.break_flag_local {
                     ctx.current_block.insts.push(MirInst::Store {
                         dest: flag,
@@ -1911,6 +2169,7 @@ impl super::Lowerer {
                 ctx
             }
             Stmt::Continue(_) => {
+                ctx = self.lower_loop_defers(ctx);
                 if let Some(target) = ctx.continue_targets.last().cloned() {
                     ctx.finish_block(MirTerminator::Br(target));
                 } else {
@@ -1918,12 +2177,7 @@ impl super::Lowerer {
                 }
                 ctx
             }
-            Stmt::WhileBind(w) => {
-                for stmt in &w.body.statements {
-                    ctx = self.lower_stmt(ctx, stmt);
-                }
-                ctx
-            }
+            Stmt::WhileBind(w) => self.lower_block(ctx, &w.body.statements),
             Stmt::Constant(c) => {
                 ctx = self.lower_expr(ctx, &c.value);
                 ctx

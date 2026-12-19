@@ -1,0 +1,78 @@
+extern fn by_allocator_allocation_count() i64
+extern fn by_allocator_deallocation_count() i64
+
+struct OwnedItem:
+    name: str
+
+struct Holder:
+    item: OwnedItem?
+
+class ClassHolder:
+    item: OwnedItem?
+
+struct NestedHolder:
+    item: Option<Option<OwnedItem>>
+
+fn discard_local_option():
+    item = some(OwnedItem { name: "local".clone() })
+
+fn discard_struct_field():
+    holder = Holder {
+        item: some(OwnedItem { name: "struct-field".clone() })
+    }
+
+fn discard_class_field():
+    holder = ClassHolder {
+        item: some(OwnedItem { name: "class-field".clone() })
+    }
+
+fn discard_nested_local():
+    item: Option<Option<OwnedItem>> = some(some(OwnedItem { name: "nested-local".clone() }))
+
+fn discard_nested_field():
+    holder = NestedHolder {
+        item: some(some(OwnedItem { name: "nested-field".clone() }))
+    }
+
+fn has_balanced_allocations(before_allocations: i64, before_deallocations: i64) bool:
+    allocated = by_allocator_allocation_count() - before_allocations
+    deallocated = by_allocator_deallocation_count() - before_deallocations
+    return allocated > 0 and allocated == deallocated
+
+fn main() i32:
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    discard_local_option()
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: local Option cleanup is unbalanced\n")
+        return 1
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    discard_struct_field()
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: struct field Option cleanup is unbalanced\n")
+        return 2
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    discard_class_field()
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: class field Option cleanup is unbalanced\n")
+        return 3
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    discard_nested_local()
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: nested local Option cleanup is unbalanced\n")
+        return 4
+
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    discard_nested_field()
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: nested field Option cleanup is unbalanced\n")
+        return 5
+    print("PASS: all instrumented Option cleanup counts balance\n")
+    return 0

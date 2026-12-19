@@ -1,0 +1,42 @@
+struct OwnedRecord:
+    name: str
+    score: i32
+
+struct WideOwnedRecord:
+    a: str
+    b: str
+    c: str
+    d: str
+    e: str
+    f: str
+    g: str
+    h: str
+    i: str
+
+fn main() i32:
+    records: ^[OwnedRecord] = [OwnedRecord { name: "first".clone(), score: 10 }, OwnedRecord { name: "second".clone(), score: 20 }]
+    if records[0].score != 10:
+        return 5
+    if records[1].score != 20:
+        return 1
+
+    records[0] = OwnedRecord { name: "replacement".clone(), score: 30 }
+    if records[0].score != 30:
+        return 2
+
+    records.clear()
+    if records.len() != 0:
+        return 3
+    records.push(OwnedRecord { name: "reused".clone(), score: 40 })
+    if records[0].score != 40:
+        return 4
+
+    wide: ^[WideOwnedRecord] = [WideOwnedRecord {
+        a: "a".clone(), b: "b".clone(), c: "c".clone(),
+        d: "d".clone(), e: "e".clone(), f: "f".clone(),
+        g: "g".clone(), h: "h".clone(), i: "last-field".clone()
+    }]
+    if wide[0].i != "last-field":
+        return 6
+    wide.clear()
+    return 0

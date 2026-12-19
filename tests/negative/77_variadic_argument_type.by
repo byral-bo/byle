@@ -1,0 +1,5 @@
+fn first(...values: i32) i32:
+    return values[0]
+
+fn main():
+    first(1, "not an integer")

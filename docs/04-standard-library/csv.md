@@ -1,131 +1,38 @@
-# csv — CSV parsing and serialization
+# `std.csv`
 
-> Parse, serialize, read, and write CSV data.
-> Import: `use std.csv`
-
-## Parse CSV string
-
-```by
-use std.csv
-
-data: str = "name,age\nByle,30\nAna,25\n"
-rows: [csv.row] = csv.parse(data)!
-
-for row in rows:
-    println(row.get("name") + " is " + row.get("age"))
-```
-
-## Serialize to CSV
+El wrapper actual expone la clase estática `Csv` y representa resultados de
+parseo como handles `i64`. No ofrece objetos `csv.row`, conversión genérica a
+clases ni errores `T!` según los archivos fuente actuales.
 
 ```by
-rows: [csv.row] = [
-    csv.row({"name": "Byle", "age": "30"}),
-    csv.row({"name": "Ana", "age": "25"}),
-]
-
-data: str = csv.to_str(rows)
-println(data)
-# name,age
-# Byle,30
-# Ana,25
+table = Csv.parse("name,age\nByle,30\n")
+rows = Csv.row_count(table)
+columns = Csv.col_count(table)
+name = Csv.get_col(table, "name", 0)
+serialized = Csv.to_str(table)
+Csv.free(table)
 ```
 
-## Read CSV file
+## API declarada por `std/csv.by`
 
-```by
-rows: [csv.row] = csv.parse_file("users.csv")!
+| Método | Firma aproximada del wrapper |
+|---|---|
+| `Csv.parse(data)` | `&str -> i64` |
+| `Csv.parse_delim(data, delimiter)` | `(&str, &str) -> i64` |
+| `Csv.parse_file(path)` | `&str -> i64` (retorna cero si no encuentra/lee archivo) |
+| `Csv.free(handle)` | `i64 -> void` |
+| `Csv.row_count(handle)` | `i64 -> i32` |
+| `Csv.col_count(handle)` | `i64 -> i32` |
+| `Csv.get(handle, row, col)` | `(i64, i32, i32) -> str` |
+| `Csv.get_col(handle, column, row)` | `(i64, &str, i32) -> str` |
+| `Csv.to_str(handle)` | `i64 -> str` |
+| `Csv.to_file(path, handle)` | `(&str, i64) -> bool` — false si falla la escritura |
 
-for row in rows:
-    name: str = row.get("name")
-    age: i32 = row.get("age").to_i32()
-    println(name)
-```
-
-## Write CSV file
-
-```by
-rows: [csv.row] = [
-    csv.row({"name": "Byle", "age": "30"}),
-    csv.row({"name": "Ana", "age": "25"}),
-]
-
-csv.to_file("output.csv", rows)!
-```
-
-## Typed serialization with classes
-
-```by
-class User:
-    name: str
-    age: i32
-    active: bool
-
-users: [User] = [
-    User { name: "Byle", age: 30, active: true },
-    User { name: "Ana", age: 25, active: false },
-]
-
-# Class to CSV
-data: str = csv.to_str(users)!
-# name,age,active
-# Byle,30,true
-# Ana,25,false
-
-# CSV to class list
-parsed: [User] = csv.from_str<User>(data)!
-for user in parsed:
-    println(user.name)
-```
-
-## Options
-
-```by
-# Custom delimiter
-data: str = csv.parse_with("name;age\nByle;30\n", ";")!
-
-# With headers row
-rows: [csv.row] = csv.parse("a,b\n1,2\n3,4\n")
-for row in rows:
-    println(row.get("a"))
-```
-
-## csv.row
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `.get(col)` | `fn(col: &str) str` | Get value by column name |
-| `.get_at(index)` | `fn(index: i32) str` | Get value by column index |
-| `.columns()` | `fn() [str]` | Get all column names |
-| `.values()` | `fn() [str]` | Get all values |
-
-## Functions
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `parse(s)` | `fn(s: &str) [row]!` | Parse CSV string |
-| `parse_file(path)` | `fn(path: &str) [row]!` | Parse CSV file |
-| `to_str(rows)` | `fn(rows: &[row]) str` | Serialize rows to CSV |
-| `to_file(path, rows)` | `fn(path: &str, rows: &[row])!` | Write CSV to file |
-| `from_str<T>(s)` | `fn(s: &str) [T]!` | Parse CSV to class list |
-| `to_str(objs)` | `fn(objs: &[T]) str` | Serialize class list to CSV |
-| `row(fields)` | `fn(fields: &{str: str}) row` | Create CSV row |
-
-## Example
-
-```by
-use std.csv
-
-# Parse and process
-rows: [csv.row] = csv.parse_file("users.csv")!
-for row in rows:
-    name: str = row.get("name")
-    age: i32 = row.get("age").to_i32()
-    println(name + " is " + age.to_str() + " years old")
-
-# Filter and write
-adults: [csv.row] = []
-for row in rows:
-    if row.get("age").to_i32() >= 18:
-        adults.push(row)
-csv.to_file("adults.csv", adults)!
-```
+`parse_file` lee el archivo mediante funciones de filesystem y usa delimitador
+coma. El runtime entiende delimitadores configurables de un carácter, comillas,
+comillas escapadas (`""`), CRLF y saltos de línea dentro de campos; al
+serializar vuelve a escapar los campos cuando hace falta. El E2E y las pruebas
+Rust cubren esos casos y rechazan comillas sin cerrar, texto tras la comilla
+de cierre y filas con distinto número de columnas. Los campos vacíos finales
+se conservan. Aún faltan casos de encoding y validación más amplia de formatos;
+la suite está en `tests/std_csv.by`.

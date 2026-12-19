@@ -62,7 +62,7 @@ fn llvm_type(&self, mir_type: &MirType) -> BasicTypeEnum<'ctx> {
 | `Alloca` | `alloca type` |
 | `Load` | `load type, ptr` |
 | `Store` | `store value, ptr` |
-| `BinaryOp(Add)` | `add nsw i32 %a, %b` |
+| `BinaryOp(Add)` | `add i32 %a, %b` (modular; sin flags `nsw`/`nuw`) |
 | `BinaryOp(FAdd)` | `fadd double %a, %b` |
 | `Cast(I32→I64)` | `sext i32 %v to i64` |
 | `Cast(F64→I32)` | `fptosi double %v to i32` |
@@ -72,9 +72,12 @@ fn llvm_type(&self, mir_type: &MirType) -> BasicTypeEnum<'ctx> {
 | `CondBr` | `br i1 %cond, label %true, label %false` |
 | `Return` | `ret type %val` |
 
-## LLVM IR Quality
+## LLVM IR metadata and arithmetic
 
-El codegen aplica metadatos for improvementr calidad del IR generado:
+El codegen adjunta TBAA a ciertos accesos a memoria. No adjunta `noalias` a
+parámetros porque MIR no conserva suficiente información de préstamos para
+probar que dos punteros de entrada no se solapan. `noundef` se aplica a los
+parámetros de funciones compiladas.
 
 ### TBAA (Type-Based Alias Analysis)
 
@@ -84,22 +87,15 @@ store i32 %val, ptr %ptr, align 4, !tbaa !0
 !1 = !{!"any level"}
 ```
 
-### nsw (No Signed Wrap)
-
-```llvm
-%result = add nsw i32 %a, %b # allows optimizacionis asumiendo without overflow
-```
+La suma, resta y multiplicación enteras se emiten sin `nsw` ni `nuw`; Byle
+define esos resultados como aritmética modular de ancho fijo. Esas banderas
+convertirían el overflow en poison de LLVM y permitirían optimizaciones que
+contradicen la regla del lenguaje.
 
 ### inbounds GEP
 
 ```llvm
 %elem = getelementptr inbounds [3 x i32], ptr %arr, i32 0, i32 %idx
-```
-
-### noalias en parameters
-
-```llvm
-declare void @process(ptr noalias %input, ptr noalias %output)
 ```
 
 ## Calling convention

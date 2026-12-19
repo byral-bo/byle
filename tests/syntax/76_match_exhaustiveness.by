@@ -1,0 +1,105 @@
+enum Color:
+    Red
+    Green
+    Blue
+    Yellow
+
+fn inspect_bool(value: bool, expected: bool):
+    match value:
+        true:
+            if not expected:
+                print("FAIL: true branch selected incorrectly")
+        false:
+            if expected:
+                print("FAIL: false branch selected incorrectly")
+
+fn inspect_option(value: i32):
+    option: i32? = some(value)
+    match option:
+        some(number):
+            if number != value:
+                print("FAIL: Some payload mismatch")
+        none: print("FAIL: Some selected None branch")
+
+fn inspect_none():
+    option: i32? = none
+    match option:
+        some(_): print("FAIL: None selected Some branch")
+        none: print("PASS: None branch")
+
+fn inspect_optional_parameter(value: i32?, expected: i32):
+    match value:
+        some(number):
+            if number != expected:
+                print("FAIL: Option parameter payload mismatch")
+        none:
+            if expected != 0:
+                print("FAIL: Some parameter selected None branch")
+
+fn inspect_result_parameter(value: i32!, expected: i32):
+    match value:
+        ok(number):
+            if number != expected:
+                print("FAIL: Result parameter payload mismatch")
+        error(_):
+            if expected != 0:
+                print("FAIL: Ok parameter selected Err branch")
+
+fn inspect_results():
+    match ok(9):
+        ok(number):
+            if number != 9:
+                print("FAIL: Ok payload mismatch")
+        error(_): print("FAIL: Ok selected Err branch")
+    match error("failed"):
+        ok(_): print("FAIL: Err selected Ok branch")
+        error(_): print("PASS: Err branch")
+
+fn inspect_color(value: Color, expected: i32):
+    match value:
+        Color.Red:
+            if expected != 1:
+                print("FAIL: Red branch selected incorrectly")
+        Color.Green | Color.Blue:
+            if expected != 2:
+                print("FAIL: OR branch selected incorrectly")
+        Color.Yellow:
+            if expected != 3:
+                print("FAIL: Yellow branch selected incorrectly")
+
+fn inspect_color_expression(value: Color, expected: i32):
+    code = match value:
+        Color.Red: 1
+        Color.Green | Color.Blue: 2
+        Color.Yellow: 3
+    if code != expected:
+        print("FAIL: match expression selected the wrong OR alternative")
+
+fn inspect_integer(value: i32, expected: i32):
+    match value:
+        number if number < 0:
+            if expected != 1:
+                print("FAIL: guarded branch selected incorrectly")
+        _:
+            if expected != 2:
+                print("FAIL: fallback branch selected incorrectly")
+
+fn main():
+    inspect_bool(true, true)
+    inspect_bool(false, false)
+    inspect_option(7)
+    inspect_none()
+    inspect_optional_parameter(some(11), 11)
+    inspect_optional_parameter(none, 0)
+    inspect_results()
+    inspect_result_parameter(ok(12), 12)
+    inspect_result_parameter(error("failed"), 0)
+    inspect_color(Color.Red, 1)
+    inspect_color(Color.Green, 2)
+    inspect_color(Color.Blue, 2)
+    inspect_color(Color.Yellow, 3)
+    inspect_color_expression(Color.Green, 2)
+    inspect_color_expression(Color.Blue, 2)
+    inspect_color_expression(Color.Yellow, 3)
+    inspect_integer(-1, 1)
+    inspect_integer(0, 2)

@@ -1,0 +1,10 @@
+final class Measure:
+    value: i32
+
+    fn op_neg(this, extra: i32) Measure:
+        return Measure { value: this.value }
+
+fn main() i32:
+    value = Measure { value: 1 }
+    invalid = -value
+    return 0

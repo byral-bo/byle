@@ -1,40 +1,119 @@
 use std.csv.{Csv}
+use std.fs.{Fs}
 
-fn main():
+fn main() i32:
+    if test_quoted_csv() != 0:
+        return 16
+    if test_custom_delimiter() != 0:
+        return 17
+
     data := "name,age\nByle,30\nAna,25\n"
     h := Csv.parse(data)
     if h == 0:
-        println(&"FAIL: parse returned null")
+        return 1
     if Csv.row_count(h) != 2:
-        println(&"FAIL: row_count " + Csv.row_count(h).to_str())
+        Csv.free(h)
+        return 2
     if Csv.col_count(h) != 2:
-        println(&"FAIL: col_count " + Csv.col_count(h).to_str())
+        Csv.free(h)
+        return 3
 
     hdr := Csv.get(h, 0, 0)
     if hdr != "name":
-        println(&"FAIL: header[0] got '" + hdr + "'")
+        Csv.free(h)
+        return 4
     cell := Csv.get(h, 1, 1)
     if cell != "30":
-        println(&"FAIL: cell(1,1) got '" + cell + "'")
+        Csv.free(h)
+        return 5
     by := Csv.get_col(h, &"age", 1)
     if by != "25":
-        println(&"FAIL: get_col age row1 got '" + by + "'")
+        Csv.free(h)
+        return 6
     miss := Csv.get_col(h, &"nope", 0)
     if miss != "":
-        println(&"FAIL: get_col missing got '" + miss + "'")
+        Csv.free(h)
+        return 7
 
     s := Csv.to_str(h)
     if s != data:
-        println(&"FAIL: to_str got '" + s + "'")
+        Csv.free(h)
+        return 8
 
-    Csv.to_file(&"/tmp/byle_csv_out.csv", h)
-    h2 := Csv.parse_file(&"/tmp/byle_csv_out.csv")
-    if h2 == 0 or Csv.row_count(h2) != 2:
-        println(&"FAIL: parse_file roundtrip")
+    path := "target/.byle_std_csv_e2e.csv"
+    if Fs.exists(path) and not Fs.remove(path):
+        Csv.free(h)
+        return 9
+    if not Csv.to_file(path, h):
+        Csv.free(h)
+        return 10
+    if Csv.to_file("", h):
+        Csv.free(h)
+        Fs.remove(path)
+        return 11
+    h2 := Csv.parse_file(path)
+    if h2 == 0:
+        Csv.free(h)
+        Fs.remove(path)
+        return 12
+    if Csv.row_count(h2) != 2:
+        Csv.free(h2)
+        Csv.free(h)
+        Fs.remove(path)
+        return 13
     re := Csv.get_col(h2, &"age", 1)
     if re != "25":
-        println(&"FAIL: parse_file age got '" + re + "'")
+        Csv.free(h2)
+        Csv.free(h)
+        Fs.remove(path)
+        return 14
 
     Csv.free(h)
     Csv.free(h2)
-    println(&"csv: ok")
+    if not Fs.remove(path):
+        return 15
+    return 0
+
+fn test_quoted_csv() i32:
+    data := "name,note\r\nByle,\"one, two\"\r\nAna,\"say \"\"hi\"\"\nand bye\"\r\n"
+    table := Csv.parse(data)
+    if table == 0:
+        return 1
+    if Csv.get_col(table, &"note", 0) != "one, two":
+        Csv.free(table)
+        return 2
+    if Csv.get_col(table, &"note", 1) != "say \"hi\"\nand bye":
+        Csv.free(table)
+        return 3
+    normalized := "name,note\nByle,\"one, two\"\nAna,\"say \"\"hi\"\"\nand bye\"\n"
+    if Csv.to_str(table) != normalized:
+        Csv.free(table)
+        return 4
+    Csv.free(table)
+
+    invalid := Csv.parse("name,note\nByle,\"unfinished")
+    if invalid != 0:
+        Csv.free(invalid)
+        return 5
+    uneven_short := Csv.parse("name,note\nByle\n")
+    if uneven_short != 0:
+        Csv.free(uneven_short)
+        return 6
+    uneven_long := Csv.parse("name,note\nByle,ok,extra")
+    if uneven_long != 0:
+        Csv.free(uneven_long)
+        return 7
+    return 0
+
+fn test_custom_delimiter() i32:
+    table := Csv.parse_delim("name;note\nByle;\"a;b\"", &";")
+    if table == 0:
+        return 1
+    if Csv.get_col(table, &"note", 0) != "a;b":
+        Csv.free(table)
+        return 2
+    if Csv.to_str(table) != "name;note\nByle;\"a;b\"\n":
+        Csv.free(table)
+        return 3
+    Csv.free(table)
+    return 0

@@ -1,34 +1,40 @@
 @link "c"
 
-extern fn by_bytes_new(i32) ptr
-extern fn by_bytes_get(ptr, i32) i32
-extern fn by_bytes_set(ptr, i32, i32)
-extern fn by_bytes_free(ptr, i32)
-extern fn by_bytes_to_hex(ptr, i32) ptr
-extern fn by_bytes_from_hex(ptr, ptr) ptr
-extern fn by_bytes_to_base64(ptr, i32) ptr
-extern fn by_bytes_from_base64(ptr, ptr) ptr
-extern fn by_bytes_to_be_i32(i32) ptr
-extern fn by_bytes_to_le_i32(i32) ptr
-extern fn by_bytes_to_be_i64(i64) ptr
-extern fn by_bytes_to_le_i64(i64) ptr
-extern fn by_bytes_from_be_i32(ptr) i32
-extern fn by_bytes_from_le_i32(ptr) i32
-extern fn by_bytes_from_be_i64(ptr) i64
-extern fn by_bytes_from_le_i64(ptr) i64
-extern fn by_bytes_from_be_i32_at(ptr, i32) i32
-extern fn by_bytes_from_be_i64_at(ptr, i32) i64
-extern fn by_buffer_new(i32) i64
-extern fn by_buffer_free(i64)
-extern fn by_buffer_len(i64) i32
-extern fn by_buffer_write_byte(i64, i32)
-extern fn by_buffer_write_be_i32(i64, i32)
-extern fn by_buffer_write_le_i32(i64, i32)
-extern fn by_buffer_write_be_i64(i64, i64)
-extern fn by_buffer_write_le_i64(i64, i64)
-extern fn by_buffer_write_str(i64, ptr)
-extern fn by_buffer_to_bytes(i64, ptr) ptr
-extern fn by_buffer_clear(i64)
+extern fn by_bytes_new(arg0: i32) ptr
+extern fn by_bytes_get(arg0: ptr, arg1: i32) i32
+extern fn by_bytes_set(arg0: ptr, arg1: i32, arg2: i32)
+extern fn by_bytes_get_checked(arg0: ptr, arg1: i32, arg2: i32) i32
+extern fn by_bytes_set_checked(arg0: ptr, arg1: i32, arg2: i32, arg3: i32) i32
+extern fn by_bytes_free(arg0: ptr, arg1: i32)
+extern fn by_bytes_to_hex(arg0: ptr, arg1: i32) ptr
+extern fn by_bytes_from_hex(arg0: ptr, arg1: ptr) ptr
+extern fn by_bytes_to_base64(arg0: ptr, arg1: i32) ptr
+extern fn by_bytes_from_base64(arg0: ptr, arg1: ptr) ptr
+extern fn by_bytes_to_be_i32(arg0: i32) ptr
+extern fn by_bytes_to_le_i32(arg0: i32) ptr
+extern fn by_bytes_to_be_i64(arg0: i64) ptr
+extern fn by_bytes_to_le_i64(arg0: i64) ptr
+extern fn by_bytes_from_be_i32(arg0: ptr) i32
+extern fn by_bytes_from_le_i32(arg0: ptr) i32
+extern fn by_bytes_from_be_i64(arg0: ptr) i64
+extern fn by_bytes_from_le_i64(arg0: ptr) i64
+extern fn by_bytes_from_be_i32_at(arg0: ptr, arg1: i32) i32
+extern fn by_bytes_from_be_i64_at(arg0: ptr, arg1: i32) i64
+extern fn by_bytes_read_be_i32_checked(arg0: ptr, arg1: i32, arg2: i32, arg3: ptr) i32
+extern fn by_bytes_read_be_i64_checked(arg0: ptr, arg1: i32, arg2: i32, arg3: ptr) i32
+extern fn by_bytes_read_le_i32_checked(arg0: ptr, arg1: i32, arg2: i32, arg3: ptr) i32
+extern fn by_bytes_read_le_i64_checked(arg0: ptr, arg1: i32, arg2: i32, arg3: ptr) i32
+extern fn by_buffer_new(arg0: i32) i64
+extern fn by_buffer_free(arg0: i64)
+extern fn by_buffer_len(arg0: i64) i32
+extern fn by_buffer_write_byte(arg0: i64, arg1: i32)
+extern fn by_buffer_write_be_i32(arg0: i64, arg1: i32)
+extern fn by_buffer_write_le_i32(arg0: i64, arg1: i32)
+extern fn by_buffer_write_be_i64(arg0: i64, arg1: i64)
+extern fn by_buffer_write_le_i64(arg0: i64, arg1: i64)
+extern fn by_buffer_write_str(arg0: i64, arg1: ptr)
+extern fn by_buffer_to_bytes(arg0: i64, arg1: ptr) ptr
+extern fn by_buffer_clear(arg0: i64)
 
 fn new(n: i32) i64:
     by_bytes_new(n) as i64
@@ -38,6 +44,12 @@ fn byte_at(b: i64, i: i32) i32:
 
 fn set_byte(b: i64, i: i32, v: i32):
     by_bytes_set(b as ptr, i, v)
+
+fn byte_at_checked(b: i64, size: i32, i: i32) i32:
+    by_bytes_get_checked(b as ptr, size, i)
+
+fn set_byte_checked(b: i64, size: i32, i: i32, v: i32) i32:
+    by_bytes_set_checked(b as ptr, size, i, v)
 
 fn bytes_free(b: i64, size: i32):
     by_bytes_free(b as ptr, size)
@@ -52,12 +64,18 @@ fn to_base64(b: i64, size: i32) str:
     if raw == 0: return ""
     (raw as ptr) as str
 
-fn from_hex(s: &str) i64:
+fn from_hex(s: str) i64:
     out_size: ^i32 = 0
     by_bytes_from_hex(s as ptr, &out_size as ptr) as i64
 
-fn from_base64(s: &str) i64:
+fn from_hex_with_size(s: str, out_size: ^i32) i64:
+    by_bytes_from_hex(s as ptr, &out_size as ptr) as i64
+
+fn from_base64(s: str) i64:
     out_size: ^i32 = 0
+    by_bytes_from_base64(s as ptr, &out_size as ptr) as i64
+
+fn from_base64_with_size(s: str, out_size: ^i32) i64:
     by_bytes_from_base64(s as ptr, &out_size as ptr) as i64
 
 fn to_be_i32(val: i32) i64:
@@ -89,6 +107,18 @@ fn from_be_i32_at(b: i64, offset: i32) i32:
 
 fn from_be_i64_at(b: i64, offset: i32) i64:
     by_bytes_from_be_i64_at(b as ptr, offset)
+
+fn read_be_i32_checked(b: i64, size: i32, offset: i32, out: ^i32) i32:
+    by_bytes_read_be_i32_checked(b as ptr, size, offset, &out as ptr)
+
+fn read_be_i64_checked(b: i64, size: i32, offset: i32, out: ^i64) i32:
+    by_bytes_read_be_i64_checked(b as ptr, size, offset, &out as ptr)
+
+fn read_le_i32_checked(b: i64, size: i32, offset: i32, out: ^i32) i32:
+    by_bytes_read_le_i32_checked(b as ptr, size, offset, &out as ptr)
+
+fn read_le_i64_checked(b: i64, size: i32, offset: i32, out: ^i64) i32:
+    by_bytes_read_le_i64_checked(b as ptr, size, offset, &out as ptr)
 
 final class Buffer:
     handle: ^i64

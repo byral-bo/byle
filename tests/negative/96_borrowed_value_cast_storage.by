@@ -1,0 +1,6 @@
+fn keep_address(value: &str):
+    saved: ptr = value as ptr
+
+fn main():
+    text = "temporary"
+    keep_address(text)

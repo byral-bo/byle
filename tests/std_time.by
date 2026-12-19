@@ -1,0 +1,96 @@
+use std.time.{Date, Time, Datetime, Duration}
+
+fn main() i32:
+    leap_day := Date.from_ymd(2024, 2, 29)
+    if leap_day < 0:
+        return 1
+    next_day := Date.add_days(leap_day, 1)
+    if Date.year(next_day) != 2024 or Date.month(next_day) != 3 or Date.day(next_day) != 1:
+        return 2
+    if Date.from_ymd(2023, 2, 29) != -1:
+        return 3
+    if Date.parse("2024-02-29") != leap_day:
+        return 29
+    if Date.weekday(leap_day) != 3:
+        return 12
+    if Date.parse("not-a-date") != -1:
+        return 4
+    if Date.format(next_day, "%Y-%m-%d") != "2024-03-01":
+        return 5
+    if Date.format(-1, "%Y") != "":
+        return 24
+
+    clock := Time.from_hms(23, 59, 58)
+    if Time.hour(clock) != 23 or Time.minute(clock) != 59 or Time.second(clock) != 58:
+        return 6
+    if Time.from_hms(24, 0, 0) != -1 or Time.parse("25:00:00") != -1:
+        return 7
+    if Date.today() < 20200101 or Time.now() < 0 or Time.now() > 235959:
+        return 13
+    parsed_clock := Time.parse("08:09:10")
+    if Time.hour(parsed_clock) != 8 or Time.minute(parsed_clock) != 9 or Time.second(parsed_clock) != 10:
+        return 8
+
+    epoch := Datetime.parse("1970-01-01T00:00:00Z")
+    if epoch != 0 or Datetime.year(epoch) != 1970:
+        return 9
+    next_hour := Datetime.add_hours(epoch, 1)
+    if Datetime.diff(next_hour, epoch) != 3600000:
+        return 10
+    if Datetime.from_ymdhms(1970, 1, 1, 0, 0, 0) != epoch:
+        return 14
+    if Datetime.from_ymdhms(2023, 2, 29, 0, 0, 0) != -1:
+        return 25
+    next_day := Datetime.add_days(epoch, 1)
+    if Datetime.diff(next_day, epoch) != 86400000:
+        return 15
+    zoned := Datetime.parse("2024-02-29T12:30:45+02:00")
+    if Datetime.hour(zoned) != 10 or Datetime.minute(zoned) != 30:
+        return 16
+    naive_t := Datetime.parse("2024-02-29T12:30:45")
+    naive_space := Datetime.parse("2024-02-29 12:30:45")
+    if naive_t != Datetime.from_ymdhms(2024, 2, 29, 12, 30, 45) or naive_space != naive_t:
+        return 30
+    if Datetime.year(naive_t) != 2024 or Datetime.month(naive_t) != 2 or Datetime.day(naive_t) != 29:
+        return 31
+    if Datetime.hour(naive_t) != 12 or Datetime.minute(naive_t) != 30 or Datetime.second(naive_t) != 45:
+        return 32
+    current := Datetime.now()
+    if current <= epoch or Datetime.year(current) < 2020:
+        return 17
+    reserved_sentinel := Datetime.parse("1969-12-31T23:59:59.999Z")
+    if Datetime.parse("not-a-datetime") != -1 or reserved_sentinel != -1:
+        return 26
+    if Datetime.year(-1) != -1 or Datetime.add_days(-1, 1) != -1 or Datetime.diff(-1, 0) != -1:
+        return 28
+    if Datetime.format(epoch, "%Q") != "":
+        return 27
+    if Datetime.format(next_hour, "%Y-%m-%dT%H:%M:%S") != "1970-01-01T01:00:00":
+        return 11
+
+    seconds := Duration.from_secs(3661)
+    if Duration.to_str(seconds) != "1h 1m 1s":
+        return 18
+    Duration.free(seconds)
+    millis := Duration.from_millis(59999)
+    if Duration.to_str(millis) != "59s":
+        return 19
+    Duration.free(millis)
+    hours := Duration.from_hours(2)
+    if Duration.to_str(hours) != "2h 0m 0s":
+        return 20
+    Duration.free(hours)
+    days := Duration.from_days(1)
+    if Duration.to_str(days) != "24h 0m 0s":
+        return 21
+    Duration.free(days)
+    negative := Duration.from_days(-1)
+    if Duration.to_str(negative) != "0s":
+        return 22
+    Duration.free(negative)
+    large := Duration.from_hours(9223372036854775807)
+    large_text := Duration.to_str(large)
+    if large_text != "5124095576030431h 0m 15s":
+        return 23
+    Duration.free(large)
+    return 0

@@ -1,0 +1,40 @@
+fn main() i32:
+    empty: ^[i32] = []
+    if empty.pop().is_some():
+        return 1
+    if empty.pop_first().is_some():
+        return 2
+
+    zero_values: ^[i32] = [0]
+    zero = zero_values.pop().unwrap()
+    if zero != 0:
+        return 3
+
+    indexed_bounds: ^[i32] = [4]
+    negative_index = indexed_bounds.remove_at(-1)
+    if negative_index.is_some():
+        return 4
+    too_large_index = indexed_bounds.remove_at(1)
+    if too_large_index.is_some():
+        return 5
+    if indexed_bounds.len() != 1:
+        return 6
+
+    numbers: ^[i32] = [3, 8]
+    number = numbers.pop().unwrap()
+    if number != 8:
+        return 7
+    values: ^[str] = ["middle".clone(), "last".clone()]
+    last = values.pop().unwrap()
+    print(last)
+    first = values.pop_first().unwrap()
+    print(first)
+
+    remaining: ^[[str]] = [["nested".clone()]]
+    nested = remaining.pop().unwrap()
+    print(nested[0].clone())
+
+    indexed: ^[str] = ["removed".clone()]
+    removed = indexed.remove_at(0).unwrap()
+    print(removed.clone())
+    return 0

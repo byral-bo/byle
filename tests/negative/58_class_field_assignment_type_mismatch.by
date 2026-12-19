@@ -1,0 +1,9 @@
+class Holder:
+    value: ^i32
+
+    fn replace():
+        this.value = "wrong"
+
+fn main():
+    holder = Holder(1)
+    holder.replace()

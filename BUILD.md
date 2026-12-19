@@ -24,13 +24,15 @@ $env:LLVM_SYS_181_PREFIX = "C:\Program Files\LLVM"
 ## Build the Compiler
 
 ```bash
-git clone https://github.com/kyal-tech/byle.git
+git clone https://github.com/byral-bo/byle.git
 cd byle
 
 # Release build (recommended)
+cargo build --release -p byc_runtime --locked
 cargo build --release --bin by --locked
 
 # Debug build
+cargo build -p byc_runtime --locked
 cargo build --bin by --locked
 ```
 
@@ -41,7 +43,7 @@ cargo build --bin by --locked
 echo 'print("Hello from Byle!")' > hello.by
 ./target/release/by run hello.by
 
-# Type-check only
+# Parse, type-check, lower MIR and validate ownership (no binary output)
 ./target/release/by check hello.by
 
 # Build UI app (.byx)
@@ -88,10 +90,10 @@ código de Byle. CI valida el build en macOS y Linux por separado.
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.sh | sh
 
 # Windows (PowerShell)
-iwr -Uri "https://raw.githubusercontent.com/kyal-tech/byle/main/scripts/install.ps1" | iex
+iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 ```
 
 ## Editor integration

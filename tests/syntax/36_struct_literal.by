@@ -1,0 +1,20 @@
+struct Point:
+    x: i32
+    y: i32
+
+struct Pair<T>:
+    first: T
+    second: T
+
+fn main():
+    point = Point { x: 12, y: 30 }
+    if point.x == 12 and point.y == 30:
+        print("PASS: complete struct literal initializes every field")
+    else:
+        print("FAIL: struct literal field values were corrupted")
+
+    pair = Pair { first: "left", second: "right" }
+    if pair.first == "left" and pair.second == "right":
+        print("PASS: generic struct literal preserves inferred field types")
+    else:
+        print("FAIL: generic struct literal field values were corrupted")

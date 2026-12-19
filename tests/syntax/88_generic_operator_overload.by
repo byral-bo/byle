@@ -1,0 +1,27 @@
+final class Box<T: Copy>:
+    data: T
+    values: [i32]
+
+    fn op_eq(this, other: Box<T>) bool:
+        return false
+
+    fn op_not(this) bool:
+        return false
+
+    fn op_index(this, index: i32) i64:
+        return this.values[index]
+
+    fn op_index_set(this, index: i32, value: i32) void:
+        this.values[index] = value
+
+fn main() i32:
+    left = Box<i32> { data: 1, values: [17] }
+    right = Box<i32> { data: 1, values: [17] }
+    if left == right:
+        return 1
+    right[0] = 42
+    if right[0] != 42:
+        return 2
+    if !left:
+        return 3
+    return 0

@@ -1,118 +1,52 @@
-# String Interpolation
+# Interpolación de strings
 
-**Status:** Implemented
-**Related:** [expressions.md](expressions.md), [literals.md](../lexical/literals.md)
+**Estado:** el parser, typechecker y lowering implementan interpolación
+`{...}`. El E2E
+[`tests/syntax/39_string_interpolation.by`](../../../tests/syntax/39_string_interpolation.by)
+verifica identificadores `str`, enteros, `bool`, `f32`, `f64` y un `char`
+Unicode, suma, llamada a función, salida exacta y llaves literales/escapadas.
+[`tests/syntax/40_string_interpolation_order.by`](../../../tests/syntax/40_string_interpolation_order.by)
+y `scripts/test-by.sh` verifican que dos expresiones con efectos ocurran una
+vez y en orden (`A`, luego `B`). Los tipos que no se convierten son rechazados
+por el typechecker; no asumir que cualquier expresión o tipo Byle funciona
+dentro de llaves.
 
----
+## Forma reconocida
 
-## 1. Sintaxis
-
-Byle soporta interpolación de strings con la sintaxis `{expresión}` dentro
-de strings delimitados por comillas dobles:
-
-```byle
-name = "Juan"
-age = 30
-greeting = "Hola, {name}, tienes {age} años"
-# → "Hola, Juan, tienes 30 años"
-```
-
-### 1.1 Expresiones arbitrarias
-
-Se puede interpolar cualquier expresión Byle:
-
-```byle
-"El total es {price * 1.21}"
-"Usuario: {user.name} (ID: {user.id})"
-"Resultado: {if ok: "OK" else: "ERROR"}"
-"Promedio: {numbers.sum() / numbers.len()}"
-```
-
-### 1.2 Anidamiento
-
-```byle
-"Prefijo {fn(nested())} sufijo"
-```
-
----
-
-## 2. Escaping
-
-| Secuencia | Resultado |
-|-----------|-----------|
-| `\{` | `{` literal |
-| `\}` | `}` literal |
-| `\\` | `\` literal |
-
-```byle
-"Llaves: \{esto no se interpola\}"
-# → "Llaves: {esto no se interpola}"
-```
-
----
-
-## 3. Conversión a str
-
-Las expresiones interpoladas se convierten automáticamente a `str` llamando
-al método `.to_str()` del tipo:
-
-```byle
-count = 42
-"Valor: {count}"     # llama count.to_str() automáticamente
-```
-
-Si el tipo no tiene `.to_str()`, es **error de compilación**.
-
----
-
-## 4. Ejemplos
-
-```byle
-# Variables simples
+```by
 name = "Ana"
-"Hola, {name}"
-
-# Llamadas a métodos
-"El usuario es {user.get_full_name()}"
-
-# Aritmética
-"Total: {subtotal + tax}"
-
-# Condicional inline
-"Estado: {if active: "Activo" else: "Inactivo"}"
-
-# Con literales
-"Path: /users/{id}/edit"
-
-# Múltiples líneas
-message = """
-    Usuario: {user.name}
-    Email: {user.email}
-    Rol: {user.role}
-"""
+message = "Hola, {name}!"
 ```
 
----
+El parser extrae el contenido entre llaves y lo procesa como expresión. Las
+llamadas y expresiones aritméticas simples están cubiertas por E2E. Se admiten
+llaves escapadas `\\{` y `\\}` para producir delimitadores literales. Una
+llave de cierre sin pareja es texto literal; una apertura de interpolación sin
+cierre produce error de parseo. Se convierten a texto `str`, tipos enteros,
+`f32`/`f64`, `bool` (`true`/`false`) y `char` (Unicode escalar en UTF-8). Los
+demás tipos deben convertirse explícitamente con `.to_str()` cuando esté
+disponible. La expresión se analiza por separado; esto no demuestra que
+interpolaciones anidadas, bloques, cierres o todas las expresiones multilínea
+estén soportadas.
 
-## 5. Rendimiento
+Los strings multilínea y la interpolación son características distintas. No
+se garantiza interpolación dentro de cada variante de literal hasta que haya
+pruebas específicas.
 
-La interpolación se compila a concatenación de strings en tiempo de
-compilación:
+## Semántica pendiente de fijar
 
-```byle
-"Hola, {name}, tienes {age} años"
-```
+El lowering mantiene las partes `str`, usa conversiones específicas para
+enteros, flotantes, booleanos y caracteres, y crea una string temporal por
+conversión. El typechecker rechaza colecciones, structs, opciones y otros
+tipos sin conversión implícita. Las expresiones se evalúan una vez, de
+izquierda a derecha, en el subconjunto probado por el caso E2E. Los casos con
+control de flujo, salida temprana o closures todavía necesitan cobertura.
 
-→ Se compila a:
+## Cobertura necesaria
 
-```byle
-"Hola, " + name.to_str() + ", tienes " + age.to_str() + " años"
-```
+Faltan pruebas de acceso a campos, `.to_str()` explícito para tipos complejos,
+expresiones con efectos que incluyan control de flujo/closures, strings
+multilínea y errores de parseo adicionales. La matriz no debe considerar
+completa la interpolación hasta cerrar esos casos.
 
----
-
-## 6. Referencias
-
-- [expressions.md](expressions.md) — Expresiones
-- [literals.md](../lexical/literals.md) — Literales de string
-- [operators.md](../lexical/operators.md) — Operador `+` para strings
+Consulta [expresiones](expressions.md) y [literales](../lexical/literals.md).

@@ -1,0 +1,7 @@
+fn inspect_and_update(shared: &i32, mutable: ^&i32):
+    print(shared.get())
+    mutable.set(2)
+
+fn main():
+    value: ^i32 = 0
+    inspect_and_update(&value, ^&value)

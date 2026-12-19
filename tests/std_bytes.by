@@ -1,9 +1,11 @@
-use std.bytes.{new, bytes_free, byte_at, set_byte, to_hex, to_base64, from_hex, from_base64, to_be_i32, to_le_i32, to_be_i64, to_le_i64, from_be_i32, from_le_i32, from_be_i64, from_le_i64, from_be_i32_at, from_be_i64_at, Buffer}
+use std.bytes.{new, bytes_free, byte_at, set_byte, byte_at_checked, set_byte_checked, to_hex, to_base64, from_hex_with_size, from_base64_with_size, to_be_i32, to_le_i32, to_be_i64, to_le_i64, from_be_i32, from_le_i32, from_be_i64, from_le_i64, from_be_i32_at, from_be_i64_at, read_be_i32_checked, read_be_i64_checked, read_le_i32_checked, read_le_i64_checked, Buffer}
 
 fn main():
     test_basic()
     test_set_get()
     test_hex_roundtrip()
+    test_hex_separators()
+    test_invalid_decoding()
     test_base64_roundtrip()
     test_endian()
     test_endian_at()
@@ -26,6 +28,13 @@ fn test_set_get():
     if byte_at(b, 0) != 65: println(&"FAIL: byte_at(0)")
     if byte_at(b, 1) != 66: println(&"FAIL: byte_at(1)")
     if byte_at(b, 2) != 67: println(&"FAIL: byte_at(2)")
+    if byte_at_checked(b, 3, 2) != 67: println(&"FAIL: byte_at_checked(last)")
+    if byte_at_checked(b, 3, -1) != -1: println(&"FAIL: byte_at_checked(negative)")
+    if byte_at_checked(b, 3, 3) != -1: println(&"FAIL: byte_at_checked(end)")
+    if byte_at_checked(b, 0, 0) != -1: println(&"FAIL: byte_at_checked(empty)")
+    if set_byte_checked(b, 3, 2, 90) != 0: println(&"FAIL: set_byte_checked(last)")
+    if set_byte_checked(b, 3, 3, 91) != -1: println(&"FAIL: set_byte_checked(end)")
+    if byte_at_checked(b, 3, 2) != 90: println(&"FAIL: checked write changed wrong byte")
     bytes_free(b, 3)
     println(&"set_get: ok")
 
@@ -38,15 +47,17 @@ fn test_hex_roundtrip():
     if h != "0a1bff":
         println(&"FAIL: to_hex got '" + h + "'")
         return
-    rb := from_hex(h)
+    size: ^i32 = 0
+    rb := from_hex_with_size(h, &size)
     if rb == 0:
         println(&"FAIL: from_hex returned null")
         return
+    if size != 3: println(&"FAIL: from_hex returned wrong size")
     if byte_at(rb, 0) != 0x0a: println(&"FAIL: from_hex[0]")
     if byte_at(rb, 1) != 0x1b: println(&"FAIL: from_hex[1]")
     if byte_at(rb, 2) != 0xff: println(&"FAIL: from_hex[2]")
     bytes_free(b, 3)
-    bytes_free(rb, 3)
+    bytes_free(rb, size)
     println(&"hex roundtrip: ok (" + h + ")")
 
 fn test_base64_roundtrip():
@@ -59,16 +70,18 @@ fn test_base64_roundtrip():
     if s == "":
         println(&"FAIL: to_base64 empty")
         return
-    rb := from_base64(s)
+    size: ^i32 = 0
+    rb := from_base64_with_size(s, &size)
     if rb == 0:
         println(&"FAIL: from_base64 returned null")
         return
+    if size != 4: println(&"FAIL: from_base64 returned wrong size")
     if byte_at(rb, 0) != 1: println(&"FAIL: from_base64[0]")
     if byte_at(rb, 1) != 2: println(&"FAIL: from_base64[1]")
     if byte_at(rb, 2) != 3: println(&"FAIL: from_base64[2]")
     if byte_at(rb, 3) != 4: println(&"FAIL: from_base64[3]")
     bytes_free(b, 4)
-    bytes_free(rb, 4)
+    bytes_free(rb, size)
     println(&"base64 roundtrip: ok (" + s + ")")
 
 fn test_endian():
@@ -129,9 +142,60 @@ fn test_endian_at():
     if a64 != 0x0102030405060708: println(&"FAIL: from_be_i64_at got " + a64.to_str())
     a64b := from_be_i64_at(b, 1)
     if a64b != 0x0203040506070800:
-        if a64b != 0x0203040506070800: println(&"FAIL: from_be_i64_at[1] got " + a64b.to_str())
+        println(&"FAIL: from_be_i64_at[1] got " + a64b.to_str())
+    checked32: ^i32 = 0
+    if read_be_i32_checked(b, 8, 4, &checked32) != 0 or checked32 != 0x05060708:
+        println(&"FAIL: read_be_i32_checked valid range")
+    if read_be_i32_checked(b, 8, 5, &checked32) != -1 or checked32 != 0x05060708:
+        println(&"FAIL: read_be_i32_checked out of bounds")
+    checked64: ^i64 = 0
+    if read_be_i64_checked(b, 8, 0, &checked64) != 0 or checked64 != 0x0102030405060708:
+        println(&"FAIL: read_be_i64_checked valid range")
+    if read_be_i64_checked(b, 8, 1, &checked64) != -1 or checked64 != 0x0102030405060708:
+        println(&"FAIL: read_be_i64_checked out of bounds")
+    if read_le_i32_checked(b, 8, 4, &checked32) != 0 or checked32 != 0x08070605:
+        println(&"FAIL: read_le_i32_checked valid range")
+    if read_le_i32_checked(b, 8, 5, &checked32) != -1 or checked32 != 0x08070605:
+        println(&"FAIL: read_le_i32_checked out of bounds")
+    if read_le_i64_checked(b, 8, 0, &checked64) != 0 or checked64 != 0x0807060504030201:
+        println(&"FAIL: read_le_i64_checked valid range")
+    if read_le_i64_checked(b, 8, 1, &checked64) != -1 or checked64 != 0x0807060504030201:
+        println(&"FAIL: read_le_i64_checked out of bounds")
     bytes_free(b, 8)
     println(&"endian_at: ok")
+
+fn test_invalid_decoding():
+    size: ^i32 = -1
+    if from_hex_with_size("", &size) != 0 or size != 0:
+        println(&"FAIL: empty hex decoding did not return null and size zero")
+    size = -1
+    if from_base64_with_size("", &size) != 0 or size != 0:
+        println(&"FAIL: empty base64 decoding did not return null and size zero")
+    size = -1
+    invalid_hex := from_hex_with_size("g00", &size)
+    if invalid_hex != 0:
+        println(&"FAIL: from_hex accepted non-hex characters")
+        bytes_free(invalid_hex, size)
+    size = -1
+    if from_hex_with_size("abc", &size) != 0 or size != 0:
+        println(&"FAIL: from_hex accepted an odd number of digits")
+    size = -1
+    if from_base64_with_size("%%%", &size) != 0 or size != 0:
+        println(&"FAIL: from_base64 accepted invalid input")
+    if new(0) != 0 or new(-1) != 0:
+        println(&"FAIL: bytes new accepted a non-positive size")
+    println(&"invalid decoding: ok")
+
+fn test_hex_separators():
+    size: ^i32 = 0
+    decoded := from_hex_with_size("0A-1b \nff", &size)
+    if decoded == 0:
+        println(&"FAIL: from_hex rejected supported separators")
+        return
+    if byte_at(decoded, 0) != 0x0a or byte_at(decoded, 1) != 0x1b or byte_at(decoded, 2) != 0xff:
+        println(&"FAIL: from_hex separator decoding contents")
+    if size != 3: println(&"FAIL: from_hex separator decoding size")
+    bytes_free(decoded, size)
 
 fn test_buffer():
     buf := Buffer.new(16)

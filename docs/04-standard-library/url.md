@@ -1,104 +1,45 @@
-# url — URL parsing and manipulation
+# `std.url`
 
-> Parse, build, and manipulate URLs.
-> Import: `use std.url`
-
-## Parse a URL
+`std.url` provides URL parsing, construction, component access and percent
+encoding on top of Rust's `url` crate. Import the `Url` class explicitly:
 
 ```by
-use std.url
+use std.url.{Url}
 
-u: url = url.parse("https://user:pass@api.example.com:8080/path/to/page?q=hello&limit=10#section")!
-
-println(u.scheme())    # "https"
-println(u.host())      # "api.example.com"
-println(u.port())      # 8080
-println(u.path())      # "/path/to/page"
-println(u.query())     # "q=hello&limit=10"
-println(u.fragment())  # "section"
-println(u.userinfo())  # "user:pass"
+fn main():
+    address := Url.parse("https://user:pass@example.com:8443/a?q=hello%20world#top")
+    if not address.is_valid():
+        return
+    println(address.host())
+    println(address.query_get("q"))
+    address.free()
 ```
 
-## Query parameters
+`Url.parse` returns a `Url` value whose `is_valid()` is false if parsing fails.
+`Url.new()` creates the default URL `https://localhost/`; it does not create an
+empty URL. `Url.from_parts(...)` applies each component setter and returns an
+invalid value if any component is rejected. Always check `is_valid()` before
+using the value.
 
-```by
-u: url = url.parse("/search?q=byle&page=1&limit=20")!
+## API
 
-q: str = u.query_get("q")        # "byle"
-page: str = u.query_get("page")  # "1"
-none: str = u.query_get("sort")  # "" (not found)
+| Method | Behavior |
+|---|---|
+| `Url.parse(text)` | Parse an absolute URL; invalid input produces an invalid handle. |
+| `Url.new()` | Create `https://localhost/`. |
+| `Url.from_parts(scheme, host, port, path, query)` | Construct from components; invalid components produce an invalid handle. |
+| `Url.encode(text)` / `Url.decode(text)` | Percent encode/decode. Encoding escapes every non-alphanumeric byte, including punctuation; this is not URL-component-specific encoding. |
+| `.is_valid()` | Whether the handle can be used. |
+| `.to_str()` | Canonical full URL; empty string for an invalid handle. |
+| `.scheme()`, `.host()`, `.path()`, `.query()`, `.fragment()`, `.userinfo()` | Return the component; empty string when absent or invalid. `query()` is the raw encoded query. |
+| `.port()` | Explicit port, or `-1` when absent/invalid. |
+| `.query_get(key)` | First matching decoded query value, or empty string when absent/invalid. |
+| `.set_scheme/host/port/path/query(...)` | Return `true` on success and `false` on invalid handle/component. A failed setter leaves that component unchanged. |
+| `.free()` | Release the handle. Repeated calls are safe; after freeing, `is_valid()` is false and getters return their invalid-handle fallback. |
 
-all: {str: str} = u.query_all()
-# {"q": "byle", "page": "1", "limit": "20"}
-```
+Strings returned from getters are Byle runtime-owned. The opaque URL handle is
+caller-owned and should be freed when no longer needed; the type system does
+not yet encode that ownership. The empty-string result from `query_get` cannot
+distinguish a missing key from a key whose value is empty.
 
-## Build a URL
-
-```by
-u: url = url.new()
-u.set_scheme("https")
-u.set_host("api.example.com")
-u.set_port(443)
-u.set_path("/users")
-u.set_query("page=1")
-result: str = u.to_str()
-# "https://api.example.com:443/users?page=1"
-```
-
-## URL from parts
-
-```by
-u: url = url.from_parts(
-    "https",
-    "api.example.com",
-    443,
-    "/users",
-    "page=1"
-)
-println(u.to_str())
-```
-
-## Encode/decode
-
-```by
-encoded: str = url.encode("hello world")   # "hello%20world"
-decoded: str = url.decode("hello%20world") # "hello world"
-```
-
-## url
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `parse(s)` | `fn(s: &str) url!` | Parse URL string |
-| `new()` | `fn() url` | Create empty URL |
-| `from_parts(scheme, host, port, path, query)` | `fn(...) url` | Build URL from parts |
-| `.scheme()` | `fn() str` | URL scheme |
-| `.host()` | `fn() str` | Hostname |
-| `.port()` | `fn() i32` | Port number (0 if not set) |
-| `.path()` | `fn() str` | Path component |
-| `.query()` | `fn() str` | Raw query string |
-| `.fragment()` | `fn() str` | Fragment identifier |
-| `.userinfo()` | `fn() str` | Userinfo (user:pass) |
-| `.query_get(key)` | `fn(key: &str) str` | Get query parameter |
-| `.query_all()` | `fn() {str: str}` | All query parameters |
-| `.set_scheme(s)` | `fn(s: &str)` | Set scheme |
-| `.set_host(s)` | `fn(s: &str)` | Set hostname |
-| `.set_port(p)` | `fn(p: i32)` | Set port |
-| `.set_path(s)` | `fn(s: &str)` | Set path |
-| `.set_query(s)` | `fn(s: &str)` | Set query string |
-| `.to_str()` | `fn() str` | Full URL string |
-| `encode(s)` | `fn(s: &str) str` | Percent-encode |
-| `decode(s)` | `fn(s: &str) str` | Percent-decode |
-
-## Example
-
-```by
-use std.url
-
-u: url = url.parse("https://api.github.com/repos/user/repo")!
-api: str = u.scheme() + "://" + u.host()
-path: str = u.path()
-
-println("api: " + api)
-println("endpoint: " + path)
-```
+The functional E2E coverage is [`tests/std_url.by`](../../tests/std_url.by).

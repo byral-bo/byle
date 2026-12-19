@@ -1,0 +1,4 @@
+type Maybe<T> = T?
+
+fn main():
+    value: Maybe<i32, str> = none

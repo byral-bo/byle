@@ -1,0 +1,6 @@
+fn main() i32:
+    number: ^i32 = 0
+    word: ^str = ""
+    number, word = (7, "seven")
+    print(number.to_str() + word)
+    return 0

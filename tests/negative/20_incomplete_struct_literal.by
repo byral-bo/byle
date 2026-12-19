@@ -1,0 +1,6 @@
+struct Record:
+    name: str
+    count: i32
+
+fn main():
+    record = Record { name: "missing count" }

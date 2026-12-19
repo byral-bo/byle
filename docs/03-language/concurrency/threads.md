@@ -1,55 +1,26 @@
 # Threads
 
-> Threads del sistema operativo for paralelismo real.
-> Byle expone threads del SO using `spawn_thread` / `join_thread`.
-
-## Uso basico
-
-```by
-fn worker(n: i64) i64:
- n * 2
-
-fn main() i32:
- h: i64 = spawn_thread(worker as ptr, 21)
- r: i64 = join_thread(h)
- println(r.to_str()) # 42
- 0
-```
-
-## Multiples threads
+The standard wrapper currently exposes `Thread.spawn`, `Thread.join` and
+`Thread.parallel_for`; see the [standard-library contract](../../04-standard-library/thread.md)
+for the exact callback ABI and handle ownership rules.
 
 ```by
-fn compute(n: i64) i64:
- result: ^i64 = 0
- i: ^i64 = 0
- while i < n:
- result = result + i
- i = i + 1
- result
+use std.thread.{Thread}
+
+fn double(value: i64) i64:
+    return value * 2
 
 fn main() i32:
- h1: i64 = spawn_thread(compute as ptr, 1000000)
- h2: i64 = spawn_thread(compute as ptr, 2000000)
-
- r1: i64 = join_thread(h1)
- r2: i64 = join_thread(h2)
-
- println("total: " + (r1 + r2).to_str())
- 0
+    task = Thread.spawn(double as ptr, 21)
+    if task == 0:
+        return 1
+    if Thread.join(task) != 42:
+        return 2
+    return 0
 ```
 
-## Features
-
-| Aspecto | Description |
-|---------|-------------|
-| Creation | `spawn_thread(fn_ptr, arg)` |
-| Join | `join_thread(handle)` blocks hasta que termine |
-| Argumento | Un solo `i64` by thread |
-| Retorno | `i64` from cada thread |
-| Stack | Stack dedicado by thread (1 MB by defecto) |
-
-## See also
-
-- `async-await.md` — Async about thread pool (more ligero)
-- `synchronization.md` — Mutex, barriers
-- `atomics.md` — Operacionis atomicas
+Callbacks must accept and return one `i64` and be cast to `ptr`. `join` blocks
+and consumes a nonzero handle exactly once. The runtime does not yet provide
+scoped threads, cancellation, thread IDs, or panic propagation. `parallel_for`
+blocks until the callback has run once for each index in `[start, end)`; it
+ignores callback return values.

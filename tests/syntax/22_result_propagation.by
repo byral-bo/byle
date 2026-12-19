@@ -1,0 +1,72 @@
+fn divide(a: i32, b: i32) i32!:
+    if b == 0:
+        return error("division by zero")
+    return ok(a / b)
+
+fn twice_divide(a: i32, b: i32) i32!:
+    value = divide(a, b)!
+    return ok(value * 2)
+
+fn plus_one_from_division(a: i32, b: i32) i32!:
+    value = twice_divide(a, b)!
+    return ok(value + 1)
+
+fn relay_division(a: i32, b: i32) i32!:
+    match divide(a, b):
+        ok(value):
+            return ok(value)
+        error(message):
+            return error(message)
+
+fn successful_string() str!:
+    return ok("Byle")
+
+fn successful_list() [i32]!:
+    return ok([4, 5, 6])
+
+fn relay_successful_list() [i32]!:
+    values = successful_list()!
+    return ok(values)
+
+fn main():
+    match relay_successful_list():
+        ok(values):
+            if values.len() != 3:
+                print("FAIL: returned Result list payload was released early")
+        error(_):
+            print("FAIL: successful Result list propagation became an error")
+
+    match successful_list():
+        ok(values):
+            if values.len() != 3:
+                print("FAIL: successful list Result payload lost its type")
+        error(_):
+            print("FAIL: successful list Result became an error")
+
+    match successful_string():
+        ok(value):
+            if value.len() != 4:
+                print("FAIL: successful string Result payload changed")
+        error(_):
+            print("FAIL: successful string Result became an error")
+
+    match plus_one_from_division(8, 2):
+        ok(value):
+            if value != 9:
+                print("FAIL: three-level successful Result propagation was wrong")
+        error(_):
+            print("FAIL: successful three-level Result chain propagated an error")
+
+    match plus_one_from_division(8, 0):
+        ok(_):
+            print("FAIL: error result became a success")
+        error(message):
+            if message != "division by zero":
+                print("FAIL: three-level propagation changed the error payload")
+
+    match relay_division(8, 0):
+        ok(_):
+            print("FAIL: matched error did not propagate through relay")
+        error(message):
+            if message != "division by zero":
+                print("FAIL: relay changed the owned error payload")

@@ -1,0 +1,5 @@
+use tests.fixtures.visibility
+
+fn main():
+    base = PublicBase()
+    base.protected_answer()

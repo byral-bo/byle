@@ -100,6 +100,7 @@ fn types_match_ignore_span(a: &AstType, b: &AstType) -> bool {
 
 pub struct ContractChecker {
     contracts: HashMap<String, ContractDecl>,
+    classes: HashMap<String, ClassDecl>,
 }
 
 impl Default for ContractChecker {
@@ -112,6 +113,7 @@ impl ContractChecker {
     pub fn new() -> Self {
         Self {
             contracts: HashMap::new(),
+            classes: HashMap::new(),
         }
     }
 
@@ -120,9 +122,26 @@ impl ContractChecker {
             .insert(contract.name.clone(), contract.clone());
     }
 
+    pub fn register_class(&mut self, class: &ClassDecl) {
+        self.classes.insert(class.name.clone(), class.clone());
+    }
+
     pub fn check_all_classes(&self, classes: &[&ClassDecl], reporter: &mut DiagnosticReporter) {
         for class in classes {
             for contract_name in &class.contracts {
+                if self.classes.contains_key(contract_name) {
+                    reporter.report(
+                        Diagnostic::error(
+                            ErrorCode::E0001,
+                            format!(
+                                "class base '{}' is invalid here; only one parent class is allowed, before any contracts",
+                                contract_name
+                            ),
+                        )
+                        .with_span(class.span),
+                    );
+                    continue;
+                }
                 if let Some(contract) = self.contracts.get(contract_name) {
                     self.validate_class_contract(class, contract, reporter);
                 } else {
@@ -145,12 +164,24 @@ impl ContractChecker {
         reporter: &mut DiagnosticReporter,
     ) {
         for req_method in &contract.methods {
-            let found = class.members.iter().any(|member| {
-                if let ClassMember::Method(m) = member {
-                    if m.name != req_method.name {
-                        return false;
-                    }
-                    // Skip auto-injected `this`/`self` param for instance methods
+            let implementation = self.find_method_in_hierarchy(class, &req_method.name);
+            if implementation.is_some_and(|method| method.visibility != Visibility::Public) {
+                reporter.report(
+                    Diagnostic::error(
+                        ErrorCode::E0022,
+                        format!(
+                            "class '{}' provides contract method '{}' with non-public visibility",
+                            class.name, req_method.name
+                        ),
+                    )
+                    .with_span(class.span),
+                );
+                continue;
+            }
+            let found = self
+                .find_method_in_hierarchy(class, &req_method.name)
+                .is_some_and(|m| {
+                    // Skip auto-injected `this`/`self` param for instance methods.
                     let class_params = if !m.is_static
                         && m.params
                             .first()
@@ -160,17 +191,19 @@ impl ContractChecker {
                     } else {
                         &m.params[..]
                     };
-                    if class_params.len() != req_method.params.len() {
-                        return false;
-                    }
-                    class_params
-                        .iter()
-                        .zip(&req_method.params)
-                        .all(|(a, b)| types_match_ignore_span(&a.type_, &b.type_))
-                } else {
-                    false
-                }
-            });
+                    class_params.len() == req_method.params.len()
+                        && class_params
+                            .iter()
+                            .zip(&req_method.params)
+                            .all(|(a, b)| types_match_ignore_span(&a.type_, &b.type_))
+                        && match (&m.return_type, &req_method.return_type) {
+                            (Some(actual), Some(expected)) => {
+                                types_match_ignore_span(actual, expected)
+                            }
+                            (None, None) => true,
+                            _ => false,
+                        }
+                });
             if !found {
                 reporter.report(
                     Diagnostic::error(
@@ -184,5 +217,35 @@ impl ContractChecker {
                 );
             }
         }
+    }
+
+    fn find_method_in_hierarchy<'a>(
+        &'a self,
+        class: &'a ClassDecl,
+        method_name: &str,
+    ) -> Option<&'a FunctionDecl> {
+        let mut current = Some(class);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(decl) = current {
+            if !seen.insert(decl.name.as_str()) {
+                break;
+            }
+            if let Some(method) = decl.members.iter().find_map(|member| {
+                if let ClassMember::Method(method) = member
+                    && method.name == method_name
+                {
+                    Some(method)
+                } else {
+                    None
+                }
+            }) {
+                return Some(method);
+            }
+            current = decl
+                .parent
+                .as_deref()
+                .and_then(|parent| self.classes.get(parent));
+        }
+        None
     }
 }

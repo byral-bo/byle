@@ -1,3 +1,5 @@
+#![deny(clippy::not_unsafe_ptr_arg_deref)]
+
 fn write_stdout(buf: &[u8]) {
     use std::io::Write;
     let mut stdout = std::io::stdout();
@@ -5,28 +7,10 @@ fn write_stdout(buf: &[u8]) {
     let _ = stdout.flush();
 }
 
-#[allow(dead_code)]
-fn write_int(val: i64) {
-    let mut buf = [0u8; 20];
-    let mut n = if val < 0 { -val } else { val };
-    let mut i = buf.len();
-    loop {
-        i -= 1;
-        buf[i] = (n % 10) as u8 + b'0';
-        n /= 10;
-        if n == 0 {
-            break;
-        }
-    }
-    if val < 0 {
-        i -= 1;
-        buf[i] = b'-';
-    }
-    write_stdout(&buf[i..]);
-}
-
 #[unsafe(no_mangle)]
-pub extern "C" fn by_print(ptr: *const u8, len: i32) {
+/// # Safety
+/// For positive `len`, `ptr` must point to at least `len` readable bytes.
+pub unsafe extern "C" fn by_print(ptr: *const u8, len: i32) {
     if ptr.is_null() || len <= 0 {
         return;
     }
@@ -37,8 +21,12 @@ pub extern "C" fn by_print(ptr: *const u8, len: i32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_println(ptr: *const u8, len: i32) {
-    by_print(ptr, len);
+/// # Safety
+/// For positive `len`, `ptr` must point to at least `len` readable bytes.
+pub unsafe extern "C" fn by_println(ptr: *const u8, len: i32) {
+    // SAFETY: the caller upholds the same pointer/length contract for this
+    // forwarding call.
+    unsafe { by_print(ptr, len) };
     write_stdout(b"\n");
 }
 
@@ -46,14 +34,19 @@ pub extern "C" fn by_println(ptr: *const u8, len: i32) {
 /// Caller must free with by_free.
 #[unsafe(no_mangle)]
 pub extern "C" fn by_input() -> *mut u8 {
-    by_input_with_prompt(std::ptr::null(), 0)
+    // SAFETY: null with a zero length is explicitly supported by the callee.
+    unsafe { by_input_with_prompt(std::ptr::null(), 0) }
 }
 
 /// Read a line from stdin with an optional prompt.
 /// If prompt is non-null and prompt_len > 0, the prompt is printed first.
 /// Returns heap-allocated null-terminated string (caller must by_free).
+///
+/// # Safety
+/// When `prompt_len` is positive and `prompt` is non-null, `prompt` must be
+/// readable for `prompt_len` bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_input_with_prompt(prompt: *const u8, prompt_len: i32) -> *mut u8 {
+pub unsafe extern "C" fn by_input_with_prompt(prompt: *const u8, prompt_len: i32) -> *mut u8 {
     if !prompt.is_null() && prompt_len > 0 {
         let slice = unsafe { std::slice::from_raw_parts(prompt, prompt_len as usize) };
         write_stdout(slice);
@@ -164,7 +157,9 @@ fn mode_from_string(mode: *const u8) -> i32 {
 
 /// Open a file. Returns fd (>=0) or -1 on error.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_open(path: *const u8, mode: *const u8) -> i32 {
+/// # Safety
+/// `path` and `mode` must point to readable NUL-terminated strings.
+pub unsafe extern "C" fn by_open(path: *const u8, mode: *const u8) -> i32 {
     if path.is_null() {
         return -1;
     }
@@ -178,16 +173,19 @@ pub extern "C" fn by_open(path: *const u8, mode: *const u8) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn by_read_str(fd: i32, count: i32) -> *mut u8 {
     if count <= 0 {
-        return std::ptr::null_mut();
+        return empty_read_result();
     }
-    let ptr = crate::by_alloc(count as i64);
+    let Some(allocation_size) = (count as i64).checked_add(1) else {
+        return std::ptr::null_mut();
+    };
+    let ptr = crate::by_alloc(allocation_size);
     if ptr.is_null() {
         return std::ptr::null_mut();
     }
     let n = platform::read_fd(fd, ptr, count as i64);
     if n < 0 {
-        crate::by_free(ptr);
-        return std::ptr::null_mut();
+        crate::memory::free_owned(ptr);
+        return empty_read_result();
     }
     unsafe {
         *ptr.add(n as usize) = 0;
@@ -195,10 +193,22 @@ pub extern "C" fn by_read_str(fd: i32, count: i32) -> *mut u8 {
     ptr
 }
 
+fn empty_read_result() -> *mut u8 {
+    let ptr = crate::by_alloc(1);
+    if !ptr.is_null() {
+        unsafe { *ptr = 0 };
+    }
+    ptr
+}
+
 /// Write a null-terminated string to a file descriptor.
 /// Uses C strlen to determine length. Returns bytes written or -1 on error.
+///
+/// # Safety
+/// For non-null `buf`, it must point to a readable allocation containing a
+/// NUL terminator.
 #[unsafe(no_mangle)]
-pub extern "C" fn by_write_str(fd: i32, buf: *const u8) -> i32 {
+pub unsafe extern "C" fn by_write_str(fd: i32, buf: *const u8) -> i32 {
     if buf.is_null() {
         return -1;
     }

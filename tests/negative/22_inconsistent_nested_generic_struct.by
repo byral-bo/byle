@@ -1,0 +1,6 @@
+struct Buckets<T>:
+    first: [T]
+    second: [T]
+
+fn main():
+    buckets = Buckets { first: ["a"], second: [1] }

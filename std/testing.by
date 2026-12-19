@@ -1,8 +1,8 @@
 @link "c"
-extern fn by_assert(i32)
-extern fn by_assert_eq(i64, i64)
-extern fn by_assert_ne(i64, i64)
-extern fn by_assert_str_eq(ptr, ptr)
+extern fn by_assert(arg0: i32)
+extern fn by_assert_eq(arg0: i64, arg1: i64)
+extern fn by_assert_ne(arg0: i64, arg1: i64)
+extern fn by_assert_str_eq(arg0: ptr, arg1: ptr)
 
 final class Assert:
     static fn true(cond: bool):

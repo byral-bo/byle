@@ -1,18 +1,18 @@
 @link "c"
-extern fn by_csv_parse(ptr, ptr) ptr
-extern fn by_csv_free(ptr)
-extern fn by_csv_row_count(ptr) i32
-extern fn by_csv_col_count(ptr) i32
-extern fn by_csv_get(ptr, i32, i32) ptr
-extern fn by_csv_get_col(ptr, ptr, i32) ptr
-extern fn by_csv_to_str(ptr) ptr
-extern fn by_fs_exists(ptr) i32
-extern fn by_fs_read_to_string(ptr) ptr
-extern fn by_fs_write_string(ptr, ptr) i32
+extern fn by_csv_parse(arg0: ptr, arg1: ptr) ptr
+extern fn by_csv_free(arg0: ptr)
+extern fn by_csv_row_count(arg0: ptr) i32
+extern fn by_csv_col_count(arg0: ptr) i32
+extern fn by_csv_get(arg0: ptr, arg1: i32, arg2: i32) ptr
+extern fn by_csv_get_col(arg0: ptr, arg1: ptr, arg2: i32) ptr
+extern fn by_csv_to_str(arg0: ptr) ptr
+extern fn by_fs_exists(arg0: ptr) i32
+extern fn by_fs_read_to_string(arg0: ptr) ptr
+extern fn by_fs_write_string(arg0: ptr, arg1: ptr) i32
 
 final class Csv:
     static fn parse(data: &str) i64:
-        by_csv_parse(data as ptr, &",") as i64
+        by_csv_parse(data as ptr, &"," as ptr) as i64
 
     static fn parse_delim(data: &str, delim: &str) i64:
         by_csv_parse(data as ptr, delim as ptr) as i64
@@ -21,7 +21,7 @@ final class Csv:
         if by_fs_exists(path as ptr) == 0: return 0
         raw := by_fs_read_to_string(path as ptr) as i64
         if raw == 0: return 0
-        by_csv_parse(raw as ptr, &",") as i64
+        by_csv_parse(raw as ptr, &"," as ptr) as i64
 
     static fn free(h: i64):
         by_csv_free(h as ptr)
@@ -47,6 +47,6 @@ final class Csv:
         if raw == 0: return ""
         (raw as ptr) as str
 
-    static fn to_file(path: &str, h: i64):
+    static fn to_file(path: &str, h: i64) bool:
         data := Csv.to_str(h)
-        by_fs_write_string(path as ptr, data as ptr)
+        by_fs_write_string(path as ptr, data as ptr) == 0
