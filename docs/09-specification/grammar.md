@@ -34,7 +34,7 @@ class_decl       = [ "final" | "abstract" ] "class" identifier [ type_params ]
 inheritance      = "::" identifier { "," identifier } ;
 struct_decl      = "struct" identifier [ type_params ] ":" block ;
 enum_decl        = "enum" identifier [ type_params ] ":" block ;
-contract_decl    = "contract" identifier [ type_params ] ":" block ;
+contract_decl    = "contract" identifier ":" block ;
 type_alias       = "type" identifier [ type_params ] "=" type ;
 ```
 
@@ -54,6 +54,7 @@ Se permite como máximo una clase padre y debe aparecer antes de los contracts.
 Cada base es actualmente un nombre simple; no se aceptan argumentos genéricos
 en la lista de bases. La lista no puede quedar vacía después de `::`, repetir
 nombres ni terminar en coma.
+Las declaraciones de contracts no admiten parámetros genéricos actualmente.
 
 ## Tipos
 

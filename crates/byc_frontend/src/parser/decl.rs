@@ -1026,6 +1026,9 @@ impl Parser {
         let start = self.pos;
         self.advance(); // contract
         let name = self.eat_identifier();
+        if self.at(TokenKind::Less) {
+            return Err("generic contracts are not supported yet".to_string());
+        }
         self.expect(TokenKind::Colon)?;
         if self.at(TokenKind::Newline) {
             self.advance();

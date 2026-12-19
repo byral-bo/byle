@@ -228,6 +228,12 @@ contract Drawable:
     }
 
     #[test]
+    fn generic_contract_declarations_are_rejected_explicitly() {
+        let error = parse("contract Convert<T>:\n    fn convert(value: T) T\n").unwrap_err();
+        assert!(error.contains("generic contracts are not supported yet"));
+    }
+
+    #[test]
     fn test_type_alias() {
         let p = parse("type Age = i32\n").unwrap();
         assert_eq!(p.declarations.len(), 1);

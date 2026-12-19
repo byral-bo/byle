@@ -10,7 +10,8 @@
 - Primera plataforma objetivo: macOS ARM64. Linux y Windows se validarán en una
   etapa posterior antes de ofrecer bundles para esos targets.
 - El preview documentará límites conocidos. No se declarará estabilidad 1.0.
-- Último commit subido durante esta revisión: `298f6cb`.
+- La evidencia de cada checkpoint se registra abajo; consulta `git log` para
+  los commits ya publicados en `main`.
 
 ## Puerta de salida
 
@@ -21,7 +22,8 @@
 - [x] Rechazar bases repetidas, coma final, dos clases padre, clase después de
   un contract y nombres de base inválidos.
 - [x] Documentar y probar el límite actual: no se admiten argumentos genéricos
-  en clases padre ni contracts base (`Parent<T>`, `Contract<T>`).
+  en clases padre ni contracts base (`Parent<T>`, `Contract<T>`); tampoco se
+  admiten declaraciones `contract Name<T>`.
 - [ ] Implementar bases genéricas para el preview: AST debe conservar el tipo
   base y sus argumentos; contracts deben declarar parámetros de tipo; el
   análisis debe sustituir tipos, validar aridad/constraints y comprobar
@@ -85,4 +87,4 @@ reenviada, contratos, imports y diagnósticos negativos.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
-| 2026-12-18 | `298f6cb` | macOS ARM64 | Parcial: E2E, frontend, semántica y links pasan; puerta completa pendiente | `scripts/test-by.sh ./target/release/by` (300/300); `cargo test -p byc_frontend -p byc_semantic --locked` (169/169); `cargo clippy -p byc_frontend --locked -- -D warnings`; `python3 scripts/check-markdown-links.py` |
+| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 | Parcial: E2E, frontend, semántica, Clippy del frontend y links pasan; puerta completa pendiente | `scripts/test-by.sh ./target/release/by` (301/301); `cargo test -p byc_frontend -p byc_semantic --locked` (170/170); `cargo clippy -p byc_frontend --locked -- -D warnings`; `python3 scripts/check-markdown-links.py` |

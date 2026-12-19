@@ -425,7 +425,8 @@ rechazan. `::` no puede quedar vacío: debe llevar al menos una clase o
 contract, y la lista no admite nombres repetidos ni coma final. Las bases
 actualmente se escriben con nombres simples; los
 argumentos genéricos en bases de clase o contract todavía no están
-implementados y se rechazan explícitamente. Los métodos
+implementados y se rechazan explícitamente. Las declaraciones `contract`
+tampoco admiten parámetros genéricos actualmente. Los métodos
 requeridos por un contract deben ser públicos; los nombres de base no
 resueltos o que no designen clase/contract se rechazan. Una implementación
 `_method` o `__method` se rechaza con `BYLE-E0022`. La conformidad se comprueba estáticamente, y los
