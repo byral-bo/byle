@@ -65,15 +65,21 @@ run_expected_output() {
     local expected="$2"
     shift 2
     local output
-    if output=$("$@" 2>&1) && [[ "$output" == "$expected" ]]; then
+    local stderr_file
+    stderr_file="$(mktemp)" || return 1
+    if output=$("$@" 2>"$stderr_file") && [[ "$output" == "$expected" ]]; then
         PASS=$((PASS + 1))
         echo "  PASS  $name (salida exacta verificada)"
     else
         FAIL=$((FAIL + 1))
         FAILED_TESTS+=("$name (salida inesperada)")
         echo "  FAIL  $name (salida inesperada)"
+        if [ -s "$stderr_file" ]; then
+            sed 's/^/        | /' "$stderr_file" | tail -15
+        fi
         echo "$output" | sed 's/^/        | /' | tail -15
     fi
+    rm -f "$stderr_file"
 }
 
 run_repeated() {

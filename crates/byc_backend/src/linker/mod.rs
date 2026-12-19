@@ -34,6 +34,14 @@ impl Linker {
         self.target_triple.as_deref() == Some("freestanding")
     }
 
+    fn needs_unix_math_library(&self) -> bool {
+        let wasm = self.is_target("wasm32") || self.is_target("wasm64");
+        let windows = self.is_target("windows")
+            || self.is_target("win32")
+            || (self.target_triple.is_none() && cfg!(target_os = "windows"));
+        !wasm && !windows
+    }
+
     fn linker_cmd(&self) -> Command {
         let host_os = std::env::consts::OS;
 
@@ -336,7 +344,10 @@ impl Linker {
             cmd.arg("-liphlpapi");
         }
 
-        if release && !self.is_target("wasm32") {
+        // Runtime archives can contain math references even when a particular
+        // Byle program does not call the math module. Unix linkers require the
+        // math library for both debug and release executables.
+        if self.needs_unix_math_library() {
             cmd.arg("-lm");
         }
 
@@ -633,6 +644,17 @@ mod tests {
                 .validate_cross_linker()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn native_unix_runtime_links_math_library_in_debug_and_release() {
+        let linux = Linker::new_with_target("x86_64-unknown-linux-gnu");
+        let wasm = Linker::new_with_target("wasm32-unknown-unknown");
+        let windows = Linker::new_with_target("x86_64-pc-windows-msvc");
+
+        assert!(linux.needs_unix_math_library());
+        assert!(!wasm.needs_unix_math_library());
+        assert!(!windows.needs_unix_math_library());
     }
 
     #[test]
