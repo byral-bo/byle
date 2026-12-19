@@ -710,7 +710,7 @@ mod tests {
         // SAFETY: the pointer addresses four static readable bytes; the
         // invalid descriptor is rejected by the OS without accessing memory.
         assert_eq!(
-            unsafe { by_tcp_write(-1, c"data".as_ptr() as *const u8, 4) },
+            unsafe { by_tcp_write(-1, c"data".as_ptr().cast::<u8>(), 4) },
             -1
         );
         assert_eq!(by_tcp_close(-1), -1);
@@ -753,6 +753,6 @@ mod tests {
         assert!(!valid_ws_payload(std::ptr::null(), -1));
         assert!(!valid_ws_payload(std::ptr::null(), 1));
         assert!(valid_ws_payload(std::ptr::null(), 0));
-        assert!(valid_ws_payload(c"x".as_ptr() as *const u8, 1));
+        assert!(valid_ws_payload(c"x".as_ptr().cast::<u8>(), 1));
     }
 }

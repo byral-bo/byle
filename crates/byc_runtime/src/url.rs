@@ -301,7 +301,11 @@ mod tests {
 
     #[test]
     fn url_handles_reject_invalid_ports_and_repeated_free_safely() {
-        let handle = by_url_parse(c"https://example.com:8443/path?key=value".as_ptr() as *const u8);
+        let handle = by_url_parse(
+            c"https://example.com:8443/path?key=value"
+                .as_ptr()
+                .cast::<u8>(),
+        );
         assert_ne!(handle, 0);
         assert_eq!(by_url_is_valid(handle), 1);
         assert_eq!(by_url_get_port(handle), 8443);
@@ -315,7 +319,7 @@ mod tests {
         assert_eq!(by_url_is_valid(handle), 0);
         assert!(by_url_to_str(handle).is_null());
         assert_eq!(
-            by_url_set_path(handle, c"/unused".as_ptr() as *const u8),
+            by_url_set_path(handle, c"/unused".as_ptr().cast::<u8>()),
             -1
         );
     }
@@ -323,7 +327,7 @@ mod tests {
     #[test]
     fn invalid_url_inputs_produce_invalid_handles() {
         assert_eq!(by_url_parse(std::ptr::null()), 0);
-        let handle = by_url_parse(c"relative/path".as_ptr() as *const u8);
+        let handle = by_url_parse(c"relative/path".as_ptr().cast::<u8>());
         assert_eq!(handle, 0);
         assert_eq!(by_url_is_valid(handle), 0);
         by_url_free(handle);

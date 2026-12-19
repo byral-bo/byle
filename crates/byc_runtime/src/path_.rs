@@ -146,7 +146,7 @@ mod tests {
         unsafe {
             let base = by_path_new(input.as_ptr().cast());
             assert_ne!(base, 0);
-            let joined = by_path_join(base, c"child.by".as_ptr() as *const u8);
+            let joined = by_path_join(base, c"child.by".as_ptr().cast::<u8>());
             assert_ne!(joined, 0);
 
             let name = by_path_basename(joined);
