@@ -70,17 +70,19 @@ Esto dispara `.github/workflows/release.yml` que:
 
 ---
 
-## Opción B: Local + CI (híbrida)
+## Opción B: Build local + release CI
 
-Compilar localmente solo macOS ARM64 y dejar que CI genere el resto:
+Crear y probar el bundle ARM64 localmente antes de subir el tag. Para `v0.9.3`,
+CI vuelve a construir y validar únicamente macOS ARM64; no hay otros bundles
+que CI deba generar para este preview.
 
 ```bash
-# 1. Compilar local (macOS ARM64)
+# 1. Compilar el bundle local (macOS ARM64)
 brew install llvm@18
 export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
-./scripts/build-release.sh
+BY_TARGETS=aarch64-apple-darwin ./scripts/build-release.sh
 
-# 2. Push tag → CI genera el resto
+# 2. Push tag → CI prepara el draft del preview ARM64
 git tag -a v0.9.3 -m "Byle v0.9.3 Preview"
 git push origin v0.9.3
 ```

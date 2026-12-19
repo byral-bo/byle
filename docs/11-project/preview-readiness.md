@@ -101,10 +101,16 @@
   instalación y notas de versión describan exactamente el subconjunto probado.
 - [x] Preparar borrador de notas de preview con sintaxis soportada, gaps importantes,
   targets probados, instalación, comandos `new/add/check/test/build/run` y
-  cómo reportar bugs: [`preview-notes.md`](preview-notes.md). Falta cerrar
-  la versión y convertirlo en notas de un release concreto.
-- [ ] Verificar el flujo de release draft, checksums e instalación antes de
-  publicar un tag; no publicar mientras falle una puerta anterior.
+  cómo reportar bugs: [`preview-notes.md`](preview-notes.md). La versión
+  candidata ya está elegida; falta revisión editorial final para convertir el
+  borrador en notas del release.
+- [x] Construir el bundle ARM64 candidato `v0.9.3`, verificar su checksum,
+  extraerlo y probar `--version`, `--help`, `examples/hello.by`, firma ad-hoc,
+  rutas relocatables de dylib y el fixture std desde el layout instalado.
+  SHA-256: `21d5dd41969c2e2662d0d54cb2798dd74545efa00e2432446a94ca902740be99`.
+- [ ] Ejecutar el workflow real de GitHub y comprobar la descarga/instalación
+  del artefacto publicado. El workflow publica automáticamente si pasan los
+  checks; por eso requiere autorización explícita para subir el tag.
 - [x] Seleccionar `v0.9.3`, siguiente patch posterior al mayor tag local
   `v0.9.2`; el workspace e instrucciones de instalación/releases están
   alineados. No crear/publicar el tag hasta cerrar las demás puertas.
@@ -132,6 +138,7 @@ prefijo aislado pasaron; falta probar la descarga desde un release publicado.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | bundle local del árbol posterior a `632120f` | macOS ARM64 | PASS: bundle `v0.9.3` de 42 MB; checksum verificado; archivo extraído; Mach-O ARM64; `--version`, `--help`, `examples/hello.by` y `tests/fixtures/installed_std.by` pasaron. El layout instalado fue probado con `bin/`, `lib/`, `std/`, rutas `@executable_path/../lib/` y firmas ad-hoc verificadas. No es una descarga de GitHub ni ejecución del workflow remoto. SHA-256 `21d5dd41969c2e2662d0d54cb2798dd74545efa00e2432446a94ca902740be99`. | `BY_TARGETS=aarch64-apple-darwin ./scripts/build-release.sh`; checksum, extracción y smoke del bundle |
 | 2026-12-19 | árbol local basado en `53db5c9`, candidato `0.9.3` | macOS ARM64 + WASM | PASS en el estado actual: workspace tests, Clippy estricto, RustSec sin findings (165 dependencias), build release ARM64, E2E 311/311, cleanup instrumentado y WASM smoke. Runtime 69/69; instalador 3/3; release draft 5/5; formato, scripts y enlaces de 255 documentos. Se corrigieron `Mutex.store` (ahora escribe bajo el lock) y `Channel.send` (rechaza envíos después del cierre) y se añadieron llamadas E2E a APIs stdlib antes sin invocación directa. Candidato `0.9.3` confirmado como libre en el listado remoto actual de tags; no se creó tag ni release. Avisos conocidos: Homebrew `libunwind` y objetos del allocator etiquetados macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `python3 scripts/test_installer.py`; `python3 scripts/test_release_draft.py`; `cargo fmt --all -- --check`; `python3 scripts/check-markdown-links.py` |
 | 2026-12-19 | árbol local después de `07aa21e` | documentación | PASS: borrador de notas de preview preparado con límites del lenguaje, cobertura std, macOS ARM64, instalación, comandos CLI y reporte de bugs. README, instalación, índice del proyecto y matriz reflejan el alcance; enlaces válidos en 255 documentos. Pendiente versión final, revisión documental completa y publicación. | `python3 scripts/check-markdown-links.py`; `git diff --check`; `python3 scripts/test_release_draft.py` |
 | 2026-12-19 | `07aa21e` | macOS ARM64 + release workflow | PASS: tags `v0.*` seleccionan solo macOS ARM64; la ruta multiplaforma queda disponible para tags posteriores. 5 pruebas de draft/release, YAML de workflow, enlaces (254 archivos), formato, gate integral: workspace, Clippy estricto, auditoría (165 dependencias), E2E 311/311, cleanup instrumentado, build ARM64 y WASM smoke. Avisos conocidos: linker Homebrew `libunwind` y objetos del allocator macOS 27.3 enlazados para target 27.0. | `python3 scripts/test_release_draft.py`; `ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml")'`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |
