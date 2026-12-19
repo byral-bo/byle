@@ -1033,15 +1033,31 @@ mod checker_tests {
     }
 
     #[test]
-    fn generic_methods_fail_in_semantic_analysis_until_monomorphized() {
-        let diagnostics = check(
-            "class Cell<T: Copy>:\n    value: T\n\n    fn identity<U: Copy>(value: U) U:\n        return value\n\nfn main():\n    cell: Cell<i32> = Cell{value: 7}\n    result = cell.identity([9])\n",
+    fn generic_methods_on_non_generic_classes_are_type_checked() {
+        let valid = check(
+            "class Utility:\n    fn identity<U: Copy>(value: U) U:\n        return value\n\nfn needs_i32(value: i32):\n    return\n\nfn main():\n    needs_i32(Utility.identity(42))\n",
+        );
+        assert!(valid.is_empty(), "{valid:?}");
+
+        let invalid_constraint = check(
+            "class Utility:\n    fn identity<U: Copy>(value: U) U:\n        return value\n\nfn main():\n    Utility.identity(\"owned\")\n",
         );
         assert!(
-            diagnostics.iter().any(|diagnostic| {
-                diagnostic.message == "generic method 'identity' is not supported yet"
+            invalid_constraint
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("requires Copy")),
+            "{invalid_constraint:?}"
+        );
+
+        let class_and_method_generics = check(
+            "class Cell<T>:\n    value: T\n\n    fn identity<U: Copy>(value: U) U:\n        return value\n",
+        );
+        assert!(
+            class_and_method_generics.iter().any(|diagnostic| {
+                diagnostic.message
+                    == "generic method 'identity' on generic class 'Cell' is not supported yet"
             }),
-            "{diagnostics:?}"
+            "{class_and_method_generics:?}"
         );
     }
 }

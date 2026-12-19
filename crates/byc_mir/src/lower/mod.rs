@@ -711,6 +711,9 @@ impl Lowerer {
                     for member in &c.members {
                         if let ClassMember::Method(m) = member {
                             let mangled = format!("{}::{}", c.name, m.name);
+                            if !m.type_params.is_empty() {
+                                generic_fn_templates.insert(mangled.clone(), m.clone());
+                            }
                             methods.insert(m.name.clone(), mangled.clone());
                             let mut method_decl = m.clone();
                             method_decl.name = mangled.clone();
@@ -770,6 +773,7 @@ impl Lowerer {
                 }
                 for member in &class.members {
                     if let ClassMember::Method(method) = member
+                        && method.type_params.is_empty()
                         && method.body.is_some()
                         && let Some(func) = self.lower_method(method, &class.name)
                     {
@@ -795,6 +799,7 @@ impl Lowerer {
                     }
                     for member in &c.members {
                         if let ClassMember::Method(m) = member
+                            && m.type_params.is_empty()
                             && let Some(func) = self.lower_method(m, &c.name)
                         {
                             module.functions.push(func);

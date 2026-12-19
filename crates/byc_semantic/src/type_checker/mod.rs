@@ -1083,11 +1083,14 @@ impl TypeChecker {
         );
         for member in &c.members {
             if let ClassMember::Method(f) = member {
-                if !f.type_params.is_empty() {
+                if !f.type_params.is_empty() && !c.type_params.is_empty() {
                     self.reporter.report(
                         Diagnostic::error(
                             ErrorCode::E0001,
-                            format!("generic method '{}' is not supported yet", f.name),
+                            format!(
+                                "generic method '{}' on generic class '{}' is not supported yet",
+                                f.name, c.name
+                            ),
                         )
                         .with_span(f.span),
                     );
@@ -3479,6 +3482,7 @@ impl TypeChecker {
                         .with_span(*span),
                     );
                 }
+                let mut method_return_override = None;
                 if let Expr::PropertyAccess {
                     object,
                     property,
@@ -3759,14 +3763,23 @@ impl TypeChecker {
                         }
                     }
                     for parameter in &method.type_params {
-                        if !matches!(
-                            &parameter.constraint,
-                            Some(AstType::User { name, .. }) if name == "Copy"
-                        ) {
-                            continue;
-                        }
                         match type_bindings.get(&parameter.name) {
-                            Some(actual) if !Self::is_copy_value_type(actual) => {
+                            None => self.reporter.report(
+                                Diagnostic::error(
+                                    ErrorCode::E0001,
+                                    format!(
+                                        "cannot infer generic parameter '{}' required by method '{}'",
+                                        parameter.name, property
+                                    ),
+                                )
+                                .with_span(*span),
+                            ),
+                            Some(actual)
+                                if matches!(
+                                    &parameter.constraint,
+                                    Some(AstType::User { name, .. }) if name == "Copy"
+                                ) && !Self::is_copy_value_type(actual) =>
+                            {
                                 self.reporter.report(
                                     Diagnostic::error(
                                         ErrorCode::E0001,
@@ -3778,16 +3791,6 @@ impl TypeChecker {
                                     .with_span(*span),
                                 );
                             }
-                            None => self.reporter.report(
-                                Diagnostic::error(
-                                    ErrorCode::E0001,
-                                    format!(
-                                        "cannot infer generic parameter '{}' required by method '{}'",
-                                        parameter.name, property
-                                    ),
-                                )
-                                .with_span(*span),
-                            ),
                             _ => {}
                         }
                     }
@@ -3820,6 +3823,13 @@ impl TypeChecker {
                             );
                         }
                     }
+                    method_return_override = method.return_type.as_ref().map(|return_type| {
+                        self.resolve_ast_type_inner(
+                            return_type,
+                            &mut std::collections::HashSet::new(),
+                            &type_bindings,
+                        )
+                    });
                 }
                 match fn_type {
                     Type::Function(ft) => {
@@ -4246,13 +4256,16 @@ impl TypeChecker {
                                     }
                                     Type::Generic("Result".to_string(), vec![Type::Void, Type::Str])
                                 }
-                                _ => *ft.return_,
+                                _ => method_return_override.clone().unwrap_or(*ft.return_),
                             }
                         } else {
-                            *ft.return_
+                            method_return_override.clone().unwrap_or(*ft.return_)
                         }
                     }
                     Type::Named(ref class_name) => {
+                        if let Some(return_type) = method_return_override.clone() {
+                            return return_type;
+                        }
                         // Constructor call: Class(args) returns Class type only when target is Identifier for the Class
                         let is_class_ident = matches!(target.as_ref(), Expr::Identifier { name, .. } if name == class_name);
                         if is_class_ident

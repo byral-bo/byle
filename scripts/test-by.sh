@@ -299,6 +299,10 @@ for f in tests/negative/*.by; do
         run_expected_fail_with_output "$f" "generic contract base 'Convert' is not supported yet" "$BY" check "$f"
     elif [ "$f" = "tests/negative/138_generic_contract_declaration.by" ]; then
         run_expected_fail_with_output "$f" "generic contract 'Convert' is not supported yet" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/139_generic_method_type_parameter_not_inferred.by" ]; then
+        run_expected_fail_with_output "$f" "cannot infer generic parameter 'T' required by method 'consume'" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/140_generic_method_copy_constraint.by" ]; then
+        run_expected_fail_with_output "$f" "generic parameter 'T' of method 'identity' requires Copy, found 'str'" "$BY" check "$f"
     elif [ "$f" = "tests/negative/32_unclosed_string_interpolation.by" ]; then
         run_expected_fail_with_output "$f" "unterminated string interpolation" "$BY" check "$f"
     elif [ "$f" = "tests/negative/33_unsupported_string_interpolation_type.by" ]; then

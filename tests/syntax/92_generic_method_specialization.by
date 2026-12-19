@@ -1,0 +1,18 @@
+class Utility:
+    marker: i32
+
+    fn identity<U: Copy>(value: U) U:
+        return value
+
+    fn first<U: Copy>(values: [U]) U:
+        return values[0]
+
+fn main():
+    utility = Utility{marker: 0}
+    assert_eq(utility.identity(42), 42)
+
+    wide: i64 = 9000000000
+    assert_eq(utility.identity(wide), wide)
+
+    numbers: [i32] = [7, 11]
+    assert_eq(utility.first(numbers), 7)

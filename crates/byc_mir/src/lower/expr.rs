@@ -2539,7 +2539,9 @@ impl super::Lowerer {
                                     vec![MirValue::Local(obj_local)]
                                 }
                             };
-                            let method_decl = self.function_decls.borrow().get(&mangled).cloned();
+                            let mut method_decl =
+                                self.function_decls.borrow().get(&mangled).cloned();
+                            let mut call_name = mangled.clone();
                             for arg in arguments {
                                 // Struct-typed or Move-typed identifiers: pass original local
                                 if let Expr::Identifier { name, .. } = arg
@@ -2552,6 +2554,112 @@ impl super::Lowerer {
                                 }
                                 ctx = self.lower_expr(ctx, arg);
                                 call_args.push(MirValue::Local(ctx.next_local - 1));
+                            }
+                            if let Some(template) = method_decl
+                                .clone()
+                                .filter(|method| !method.type_params.is_empty())
+                            {
+                                let receiver_offset = usize::from(!is_static);
+                                let mut inference_template = template.clone();
+                                if receiver_offset == 1
+                                    && inference_template.params.first().is_some_and(|parameter| {
+                                        parameter.name == "this" || parameter.name == "self"
+                                    })
+                                {
+                                    inference_template.params.remove(0);
+                                }
+                                let argument_types: Vec<_> = call_args
+                                    .iter()
+                                    .skip(receiver_offset)
+                                    .filter_map(|argument| match argument {
+                                        MirValue::Local(local) => {
+                                            ctx.local_types.get(local).cloned()
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect();
+                                let type_subst = infer_function_type_params(
+                                    &inference_template,
+                                    &argument_types,
+                                );
+                                let Some(type_args) = template
+                                    .type_params
+                                    .iter()
+                                    .map(|parameter| type_subst.get(&parameter.name).cloned())
+                                    .collect::<Option<Vec<_>>>()
+                                else {
+                                    // Semantic analysis reports uninferred method parameters;
+                                    // do not emit a call to an unspecialized generic symbol.
+                                    return ctx;
+                                };
+                                call_name = make_concrete_name(&mangled, &type_args);
+                                if !self.fn_returns.borrow().contains_key(&call_name) {
+                                    let mut specialized =
+                                        clone_and_specialize_function(&template, &type_subst);
+                                    specialized.type_params.clear();
+                                    let base_method_name = mangled
+                                        .split_once("::")
+                                        .map(|(_, name)| name)
+                                        .unwrap_or(property);
+                                    let specialized_method_name = call_name
+                                        .split_once("::")
+                                        .map(|(_, name)| name)
+                                        .unwrap_or(base_method_name);
+                                    specialized.name = specialized_method_name.to_string();
+
+                                    {
+                                        let templates = self.generic_struct_templates.borrow();
+                                        let mut definitions = self.struct_defs.borrow_mut();
+                                        for parameter in &specialized.params {
+                                            pre_register_generic_type(
+                                                &parameter.type_,
+                                                &type_subst,
+                                                &templates,
+                                                &mut definitions,
+                                            );
+                                        }
+                                        if let Some(return_type) = &specialized.return_type {
+                                            pre_register_generic_type(
+                                                return_type,
+                                                &type_subst,
+                                                &templates,
+                                                &mut definitions,
+                                            );
+                                        }
+                                    }
+                                    let definitions = self.struct_defs.borrow();
+                                    let return_type = specialized
+                                        .return_type
+                                        .as_ref()
+                                        .map(|return_type| {
+                                            ast_type_to_mir_with_subst(
+                                                return_type,
+                                                Some(&definitions),
+                                                &type_subst,
+                                            )
+                                        })
+                                        .unwrap_or(MirType::Void);
+                                    drop(definitions);
+                                    self.fn_returns
+                                        .borrow_mut()
+                                        .insert(call_name.clone(), return_type);
+                                    let declaring_class = mangled
+                                        .split_once("::")
+                                        .map(|(class_name, _)| class_name)
+                                        .unwrap_or(class_name);
+                                    if let Some(function) =
+                                        self.lower_method(&specialized, declaring_class)
+                                    {
+                                        self.specialized_mir_functions.borrow_mut().push(function);
+                                    }
+                                    method_decl = Some(specialized);
+                                } else {
+                                    method_decl =
+                                        Some(clone_and_specialize_function(&template, &type_subst));
+                                }
+                                if let Some(specialized) = &mut method_decl {
+                                    specialized.type_params.clear();
+                                }
                             }
                             if let Some(method_decl) = method_decl {
                                 let receiver_offset = usize::from(!is_static);
@@ -2615,7 +2723,7 @@ impl super::Lowerer {
                             let call_type = self
                                 .fn_returns
                                 .borrow()
-                                .get(&mangled)
+                                .get(&call_name)
                                 .cloned()
                                 .unwrap_or(MirType::Void);
                             let dest = ctx.alloc_local("_mcall", call_type.clone());
@@ -2624,7 +2732,7 @@ impl super::Lowerer {
                             }
                             ctx.current_block.insts.push(MirInst::Call {
                                 dest: Some(dest),
-                                name: mangled.clone(),
+                                name: call_name,
                                 args: call_args,
                             });
                             return ctx;

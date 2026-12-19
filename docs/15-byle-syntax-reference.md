@@ -58,19 +58,38 @@ extern fn read_byte(address: ptr, index: i32) i32
 
 Las llamadas a funciones, valores función, métodos de clase y contratos comprueban
 los argumentos frente a los tipos declarados. Las funciones genéricas directas y
-los métodos de clases genéricas infieren los parámetros de tipo a partir de los
-argumentos y del tipo del receptor; el retorno de un método también sustituye los
-parámetros de la clase usando el tipo concreto del receptor. Los métodos que
-declaran parámetros genéricos propios (`fn method<U>(...)`) aún no se pueden
-monomorfizar; el compilador los rechaza con un diagnóstico antes del backend,
-protegido por `tests/negative/110_generic_method_not_supported.by`. La
+los métodos de clases genéricas infieren los parámetros de clase a partir del
+tipo del receptor; el retorno también sustituye esos parámetros usando el tipo
+concreto del receptor. Una clase no genérica puede declarar métodos genéricos
+propios; los parámetros se infieren de los argumentos y se monomorfizan por
+llamada:
+
+```by
+class Utility:
+    marker: i32
+
+    fn identity<U: Copy>(value: U) U:
+        return value
+
+fn main():
+    utility = Utility{marker: 0}
+    result: i32 = utility.identity(42)
+```
+
+`tests/syntax/92_generic_method_specialization.by` ejecuta especializaciones
+`i32`, `i64` y un parámetro `[i32]`. La aridad de argumentos, inferencia y
+constraint `Copy` se verifican; los negativos 139 y 140 cubren parámetros no
+inferibles y una violación de `Copy`. Combinar parámetros genéricos propios del
+método con una clase genérica aún no se admite; el negativo
+`tests/negative/110_generic_method_not_supported.by` protege ese límite. La
 restricción `T: Copy` tiene soporte en los casos documentados para funciones,
-clases y constructores genéricos; otros tipos de restricciones siguen pendientes. El E2E
-`tests/syntax/83_generic_class_method_types.by` ejecuta `Cell<i32>.get()` y
-`.set()`, y `tests/negative/109_generic_class_method_return_type.by` verifica que
-el retorno `str` de `Cell<str>.get()` no se acepte como `i32`. Las restricciones de los genéricos, las
-funciones genéricas indirectas y la inferencia de tipo genérico de un literal de
-clase desde el destino anotado siguen incompletas; consulta la matriz de
+métodos, clases y constructores genéricos; otros tipos de restricciones siguen
+pendientes. El E2E `tests/syntax/83_generic_class_method_types.by` ejecuta
+`Cell<i32>.get()` y `.set()`, y
+`tests/negative/109_generic_class_method_return_type.by` verifica que el
+retorno `str` de `Cell<str>.get()` no se acepte como `i32`. Las funciones
+genéricas indirectas y la inferencia de tipo genérico de un literal de clase
+desde el destino anotado siguen incompletas; consulta la matriz de
 [`tests/SYNTAX_CHECKLIST.md`](../tests/SYNTAX_CHECKLIST.md).
 
 ## 2. Variables, mutabilidad y constantes

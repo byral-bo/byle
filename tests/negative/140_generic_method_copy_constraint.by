@@ -1,0 +1,10 @@
+class Utility:
+    marker: i32
+
+    fn identity<T: Copy>(value: T) T:
+        return value
+
+fn main():
+    utility = Utility{marker: 0}
+    text: str = "owned"
+    utility.identity(text)

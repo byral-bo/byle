@@ -676,6 +676,11 @@ impl super::Lowerer {
         }
         // For each method, monomorphize and register
         for method in &class_methods {
+            // Method-level type parameters are specialized at the call site;
+            // this pass specializes only the enclosing class's parameters.
+            if !method.type_params.is_empty() {
+                continue;
+            }
             let template_name = format!("{}::{}", base_name, method.name);
             let template = match generic_templates.get(&template_name) {
                 Some(t) => t,

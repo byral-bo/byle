@@ -1,0 +1,9 @@
+class Utility:
+    marker: i32
+
+    fn consume<T>(value: i32):
+        return
+
+fn main():
+    utility = Utility{marker: 0}
+    utility.consume(1)

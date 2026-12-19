@@ -31,6 +31,14 @@
   compatibilidad de overrides/contracts genéricos.
 - [ ] Especializar en MIR/codegen campos, métodos y constructores heredados,
   layout y limpieza de valores propietarios.
+- [x] Métodos con parámetros genéricos propios en clases no genéricas: inferencia
+  desde argumentos, verificación de `Copy`, especialización MIR/codegen y
+  diagnósticos cuando un parámetro no se puede inferir. Evidencia:
+  `tests/syntax/92_generic_method_specialization.by` y negativos 139/140.
+- [ ] Métodos genéricos declarados dentro de clases genéricas siguen rechazados
+  (fixture 110); combinar ambos niveles requiere inferencia y especialización
+  simultánea. Mantener este límite visible hasta resolverlo o excluirlo del
+  alcance del preview.
 - [ ] Seguir el diseño propuesto en
   [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md); cualquier ajuste
   a la sintaxis normativa se revisa contra el diseño de `::` ya aceptado.
@@ -97,4 +105,5 @@ la instalación en un entorno macOS limpio sigue pendiente.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | cambios locales, pendiente de commit | macOS ARM64 | PASS: semantic 72, MIR 32, E2E 304/304 y Clippy estricto. Fixture 92 ejecuta especializaciones `i32`, `i64` y `[i32]`; negativos 139/140 verifican inferencia y `Copy`. | `cargo test -p byc_semantic -p byc_mir --locked`; `cargo clippy --workspace --locked -- -D warnings`; `./scripts/test-by.sh ./target/release/by` |
 | 2026-12-18 | árbol de trabajo revisado | macOS ARM64 + WASM smoke | Gate completo: PASS. 301 E2E, cleanup instrumentado, build ARM64, workspace, Clippy estricto, auditoría de 165 dependencias y WASM smoke pasaron. Dos bundles aislados coincidieron (`ca1d9d8bb741549fa6627deeb7124ab477053ec72f0d88db43103d73f01eddd6`); el bundle extraído pasó versión, hello, dispatch de contrato y std/math. Falta validar instalación en un entorno macOS limpio. | `WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `cargo audit` (165 dependencias, sin findings; acceso de red requerido); `BY_TARGETS=aarch64-apple-darwin ./scripts/build-release.sh` dos veces. Avisos: Homebrew `libunwind`; allocator enlazó objetos etiquetados macOS 27.3 con target 27.0. `MACOSX_DEPLOYMENT_TARGET=27.0` no se pudo probar porque `xcrun` no encuentra el SDK `MacOSX.sdk`; el host indica macOS 27.0.1. |
