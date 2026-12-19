@@ -6,6 +6,18 @@ enum WasmPayload:
     Text(str)
     Count(i32)
 
+struct WasmMetadata<T>:
+    id: i32
+
+struct WasmGenericBox<T>:
+    value: T
+
+struct WasmGenericHolder<T>:
+    value: T
+
+class WasmToken<T>:
+    id: i32
+
 struct WasmInner:
     value: str
 
@@ -149,6 +161,16 @@ fn main() i32:
     generic_cell: WasmGenericCell<i32> = WasmGenericCell{value: 7}
     if generic_cell.choose(1) != 7:
         return -52
+    explicit_metadata: WasmMetadata<str> = WasmMetadata<str>{id: 31}
+    if explicit_metadata.id != 31:
+        return -54
+    explicit_token: WasmToken<str> = WasmToken<str>{id: 37}
+    if explicit_token.id != 37:
+        return -55
+    wasm_box: WasmGenericBox<i32> = WasmGenericBox<i32>{value: 41}
+    wasm_holder: WasmGenericHolder<WasmGenericBox<i32>> = WasmGenericHolder<WasmGenericBox<i32>>{value: wasm_box}
+    if wasm_holder.value.value != 41:
+        return -56
 
     class_envelope = make_wasm_class_envelope()
     match class_envelope.event:

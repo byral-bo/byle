@@ -1,0 +1,23 @@
+struct Metadata<T>:
+    id: i32
+
+struct GenericBox<T>:
+    value: T
+
+struct GenericHolder<T>:
+    value: T
+
+class Token<T>:
+    id: i32
+
+fn main():
+    metadata: Metadata<str> = Metadata<str>{id: 7}
+    token: Token<str> = Token<str>{id: 9}
+    boxed: GenericBox<i32> = GenericBox<i32>{value: 13}
+    holder: GenericHolder<GenericBox<i32>> = GenericHolder<GenericBox<i32>>{value: boxed}
+    if metadata.id != 7:
+        return -1
+    if token.id != 9:
+        return -2
+    if holder.value.value != 13:
+        return -3

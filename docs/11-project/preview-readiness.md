@@ -39,6 +39,9 @@
   parámetros de clase y método: fixture 93 prueba un retorno que depende de
   `T`; negativos 141/142 prueban inferencia y `Copy`. Fixture 93 y los casos
   equivalentes se ejecutan en macOS ARM64 y WASM.
+- [x] Literales de struct/class genéricos respetan argumentos explícitos aunque
+  el parámetro no aparezca en campos; fixture 94 es positivo y negativos 144/145
+  cubren conflicto de campo y aridad; negativo 146 cubre la restricción `Copy`.
 - [ ] Seguir el diseño propuesto en
   [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md); cualquier ajuste
   a la sintaxis normativa se revisa contra el diseño de `::` ya aceptado.
@@ -72,6 +75,13 @@
   local `eb7591a`; verificar checksum, firma ad-hoc, rutas de dylib y ejecutar
   `--version`, `examples/hello.by`, fixture 93 y `tests/std_math.by`. El artefacto
   local pasó; falta repetir desde un release publicado en GitHub cuando exista.
+- [x] El cambio de literales genéricos explícitos pasó el gate integral en
+  macOS ARM64 + WASM: workspace, Clippy estricto, auditoría (165 dependencias),
+  cleanup instrumentado, E2E 311/311, build ARM64 y WASM smoke. La suite E2E se
+  repitió tras ampliar el fixture 94 con tipos genéricos anidados y volvió a
+  pasar 311/311; el smoke WASM también pasó con esos casos. Avisos conocidos:
+  linker Homebrew `libunwind` y objetos del allocator etiquetados macOS 27.3
+  para un target 27.0.
 
 ### Documentación y distribución
 
@@ -107,6 +117,7 @@ prefijo aislado pasaron; falta probar la descarga desde un release publicado.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | árbol local después de `49f5ca4` | macOS ARM64 + WASM | PASS: gate integral 311/311 E2E, workspace, Clippy estricto, RustSec sin findings (165 dependencias), cleanup instrumentado, build ARM64 y WASM smoke. Después, fixture 94 se amplió con genéricos anidados; E2E 311/311 y WASM smoke se repitieron y pasaron. Literales explícitos cubren struct, class y argumentos genéricos anidados; negativos 144–146 verifican conflicto, aridad y `Copy`. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `./scripts/test-by.sh ./target/release/by`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh` |
 | 2026-12-19 | bundle local de `eb7591a` | macOS ARM64 | PASS: instalador POSIX desde un bundle real de 42 MB, con `HOME`/prefijo aislados y transporte local sustituido; SHA-256 `dad5a07d16bb6f23178ee3c2a069dd5582e73f980a1d2cd710fb6e0a166644ec`. Binario confirmado Mach-O ARM64 y `codesign --verify --strict` pasó. `--version`, hello, fixture 93 y std/math pasaron desde el prefijo instalado. No es verificación de descarga/release publicado. | `BY_TARGETS=aarch64-apple-darwin BY_DIST_DIR=/private/tmp/byle-arm64-install-test ./scripts/build-release.sh`; `scripts/install.sh` con `BY_PREFIX` y transporte local; smoke del binario instalado |
 | 2026-12-19 | árbol de trabajo después de `bd76051` | macOS ARM64 + WASM | PASS: E2E 307/307 y WASM smoke; fixture 92 y WASM prueban dos parámetros de método inferidos de forma independiente; fixture 143 verifica conflicto. El workspace, Clippy y gate integral pasaron en el commit anterior, que no tenía estos cambios de pruebas. | `./scripts/test-by.sh ./target/release/by`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh` |
 | 2026-12-19 | `440bdda` | macOS ARM64 + WASM | Gate integral PASS: workspace tests, Clippy estricto, RustSec sin findings (165 dependencias), E2E 306/306, cleanup instrumentado, build ARM64 y WASM smoke. Fixture 93 y negativos 141/142 cubren genéricos combinados. Avisos: Homebrew `libunwind`; allocator con objetos macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |

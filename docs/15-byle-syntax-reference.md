@@ -92,8 +92,13 @@ pendientes. El E2E `tests/syntax/83_generic_class_method_types.by` ejecuta
 `Cell<i32>.get()` y `.set()`, y
 `tests/negative/109_generic_class_method_return_type.by` verifica que el
 retorno `str` de `Cell<str>.get()` no se acepte como `i32`. Las funciones
-genéricas indirectas y la inferencia de tipo genérico de un literal de clase
-desde el destino anotado siguen incompletas; consulta la matriz de
+genéricas indirectas y la inferencia contextual desde el tipo de destino siguen
+incompletas. Si un parámetro no aparece en ningún campo del literal, especifica
+los argumentos directamente, por ejemplo `Token<str>{id: 9}`. El fixture
+`tests/syntax/94_explicit_generic_literals.by` ejecuta literales explícitos de
+struct y class; los negativos 144/145 verifican conflicto de campo y aridad.
+El negativo 146 protege la constraint `Copy` en argumentos explícitos.
+Consulta la matriz de
 [`tests/SYNTAX_CHECKLIST.md`](../tests/SYNTAX_CHECKLIST.md).
 
 ## 2. Variables, mutabilidad y constantes

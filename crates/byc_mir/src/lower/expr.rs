@@ -7761,7 +7761,7 @@ impl super::Lowerer {
             }
             Expr::StructLiteral {
                 struct_name,
-                type_args: _,
+                type_args: explicit_type_args,
                 fields,
                 ..
             } => {
@@ -7786,6 +7786,14 @@ impl super::Lowerer {
                     // Infer type params from concrete field value types
                     let mut type_subst: std::collections::HashMap<String, MirType> =
                         std::collections::HashMap::new();
+                    for (parameter, argument) in tpl.type_params.iter().zip(explicit_type_args) {
+                        let concrete_type = ast_type_to_mir_with_subst(
+                            argument,
+                            Some(&ctx.struct_defs),
+                            &type_subst,
+                        );
+                        type_subst.insert(parameter.name.clone(), concrete_type);
+                    }
                     for ((field_name, _), val_id) in fields.iter().zip(&field_val_ids) {
                         if let Some(tf) = tpl.fields.iter().find(|f| f.name == *field_name)
                             && let Some(concrete_type) = ctx.local_types.get(val_id)
@@ -7800,12 +7808,17 @@ impl super::Lowerer {
                         }
                     }
                     // Build ordered type args matching template's type_params order
-                    let type_args: Vec<MirType> = tpl
+                    let Some(concrete_type_args) = tpl
                         .type_params
                         .iter()
-                        .map(|tp| type_subst.get(&tp.name).cloned().unwrap_or(MirType::I32))
-                        .collect();
-                    let concrete_name = make_concrete_name(struct_name, &type_args);
+                        .map(|tp| type_subst.get(&tp.name).cloned())
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        // Semantic analysis diagnoses uninferred parameters;
+                        // never silently specialize them as i32.
+                        return ctx;
+                    };
+                    let concrete_name = make_concrete_name(struct_name, &concrete_type_args);
                     // Create concrete field types with substitution and register in struct_defs
                     let struct_defs = ctx.struct_defs.clone(); // Use struct_defs from ctx for field resolution
                     let concrete_fields: Vec<(String, MirType)> = tpl

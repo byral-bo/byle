@@ -1,0 +1,5 @@
+class Box<T: Copy>:
+    id: i32
+
+fn main():
+    box = Box<str>{id: 7}

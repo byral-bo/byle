@@ -4720,9 +4720,9 @@ impl TypeChecker {
             }
             Expr::StructLiteral {
                 struct_name,
+                type_args,
                 fields,
                 span,
-                ..
             } => {
                 let mut inferred_class_type = None;
                 if let Some(symbol) = self.symbols.lookup(struct_name).cloned()
@@ -4736,6 +4736,26 @@ impl TypeChecker {
                         .map(|parameter| parameter.name.as_str())
                         .collect();
                     let mut generic_bindings: HashMap<String, Type> = HashMap::new();
+                    if !type_args.is_empty() {
+                        if type_args.len() != structure.type_params.len() {
+                            self.reporter.report(
+                                Diagnostic::error(
+                                    ErrorCode::E0001,
+                                    format!(
+                                        "struct literal '{}' expects {} type argument(s), got {}",
+                                        struct_name,
+                                        structure.type_params.len(),
+                                        type_args.len()
+                                    ),
+                                )
+                                .with_span(*span),
+                            );
+                        }
+                        for (parameter, argument) in structure.type_params.iter().zip(type_args) {
+                            generic_bindings
+                                .insert(parameter.name.clone(), self.resolve_ast_type(argument));
+                        }
+                    }
                     let mut inconsistent_parameters = std::collections::HashSet::new();
                     for (field_name, value) in fields {
                         let actual_type = self.infer_expr(value);
@@ -4818,6 +4838,29 @@ impl TypeChecker {
                             .with_span(*span),
                         );
                     }
+                    for parameter in &structure.type_params {
+                        if matches!(
+                            &parameter.constraint,
+                            Some(AstType::User { name, .. }) if name == "Copy"
+                        ) && generic_bindings
+                            .get(&parameter.name)
+                            .is_some_and(|actual| !Self::is_copy_value_type(actual))
+                        {
+                            let actual = generic_bindings
+                                .get(&parameter.name)
+                                .expect("checked above");
+                            self.reporter.report(
+                                Diagnostic::error(
+                                    ErrorCode::E0001,
+                                    format!(
+                                        "generic parameter '{}' requires Copy, found '{}'",
+                                        parameter.name, actual
+                                    ),
+                                )
+                                .with_span(*span),
+                            );
+                        }
+                    }
                     if unresolved_parameters.is_empty() {
                         for field in &structure.fields {
                             let Some(actual_type) = actual_field_types.get(&field.name) else {
@@ -4846,6 +4889,16 @@ impl TypeChecker {
                                     .with_span(*span),
                                 );
                             }
+                        }
+                        if !structure.type_params.is_empty() {
+                            inferred_class_type = Some(Type::Generic(
+                                struct_name.clone(),
+                                structure
+                                    .type_params
+                                    .iter()
+                                    .map(|parameter| generic_bindings[&parameter.name].clone())
+                                    .collect(),
+                            ));
                         }
                     }
                 } else if let Some(symbol) = self.symbols.lookup(struct_name).cloned()
@@ -4898,6 +4951,26 @@ impl TypeChecker {
                         .map(|parameter| parameter.name.as_str())
                         .collect();
                     let mut generic_bindings = HashMap::new();
+                    if !type_args.is_empty() {
+                        if type_args.len() != class.type_params.len() {
+                            self.reporter.report(
+                                Diagnostic::error(
+                                    ErrorCode::E0001,
+                                    format!(
+                                        "class literal '{}' expects {} type argument(s), got {}",
+                                        struct_name,
+                                        class.type_params.len(),
+                                        type_args.len()
+                                    ),
+                                )
+                                .with_span(*span),
+                            );
+                        }
+                        for (parameter, argument) in class.type_params.iter().zip(type_args) {
+                            generic_bindings
+                                .insert(parameter.name.clone(), self.resolve_ast_type(argument));
+                        }
+                    }
                     let mut inconsistent_parameters = std::collections::HashSet::new();
                     for (field_name, value) in fields {
                         let actual = self.infer_expr(value);

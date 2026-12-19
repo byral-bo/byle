@@ -309,6 +309,12 @@ for f in tests/negative/*.by; do
         run_expected_fail_with_output "$f" "generic parameter 'U' of method 'identity' requires Copy, found 'str'" "$BY" check "$f"
     elif [ "$f" = "tests/negative/143_generic_method_conflicting_inference.by" ]; then
         run_expected_fail_with_output "$f" "generic parameter 'T' of method 'same' has conflicting argument types 'i32' and 'bool'" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/144_explicit_generic_literal_field_mismatch.by" ]; then
+        run_expected_fail_with_output "$f" "generic field type 'T' is inferred inconsistently as 'i32' and 'str'" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/145_explicit_generic_literal_wrong_arity.by" ]; then
+        run_expected_fail_with_output "$f" "struct literal 'Pair' expects 2 type argument(s), got 1" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/146_explicit_generic_literal_copy_constraint.by" ]; then
+        run_expected_fail_with_output "$f" "generic parameter 'T' requires Copy, found 'str'" "$BY" check "$f"
     elif [ "$f" = "tests/negative/32_unclosed_string_interpolation.by" ]; then
         run_expected_fail_with_output "$f" "unterminated string interpolation" "$BY" check "$f"
     elif [ "$f" = "tests/negative/33_unsupported_string_interpolation_type.by" ]; then

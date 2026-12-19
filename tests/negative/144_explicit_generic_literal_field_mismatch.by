@@ -1,0 +1,5 @@
+struct Box<T>:
+    value: T
+
+fn main():
+    box = Box<i32>{value: "wrong"}
