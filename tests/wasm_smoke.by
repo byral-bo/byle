@@ -110,6 +110,9 @@ fn make_wasm_class_envelope() WasmClassEnvelope:
     event = WasmClassEvent.Item(payload)
     return WasmClassEnvelope { event: event }
 
+fn borrowed_wasm_list_value(values: &[i32]) i32:
+    return values[0]
+
 fn increment_wasm_i64(value: ^&i64):
     value = value.get() + 7
 
@@ -147,6 +150,10 @@ fn set_wasm_char(value: ^&char):
     value.set('🦊')
 
 fn main() i32:
+    borrowed_values: [i32] = [42]
+    if borrowed_wasm_list_value(&borrowed_values) != 42:
+        return -57
+
     generic_utility = WasmGenericUtility { marker: 0 }
     if generic_utility.identity(37) != 37:
         return -49

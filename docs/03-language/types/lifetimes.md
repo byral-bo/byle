@@ -68,10 +68,13 @@ préstamos del almacenamiento interior incluso si el receptor es propietario.
 Fixture 41 rechaza retornar un `str`
 indexado u obtenido mediante `get`, mientras
 `tests/syntax/43_copy_element_from_borrowed_collection.by` verifica que un
-elemento `i32` puede copiarse tanto por índice como por `get`. Otros métodos,
-aliases de módulo y wrappers de FFI aún no tienen un contrato general de
-propagación de préstamos; los tipos genéricos deben declarar `T: Copy` para
-retornar un elemento sin ownership.
+elemento `i32` puede copiarse por índice desde una lista prestada y mediante
+`get` desde un diccionario prestado; el E2E comprueba ambos valores (`4242`).
+El smoke WASM también comprueba lectura indexada de una lista prestada; no
+cubre diccionarios, cuyos helpers no están disponibles en ese runtime.
+Otros métodos, aliases de módulo y wrappers de FFI aún no tienen un contrato
+general de propagación de préstamos; los tipos genéricos deben declarar
+`T: Copy` para retornar un elemento sin ownership.
 
 El análisis rechaza en la misma llamada dos parámetros `^&T` que apuntan al
 mismo local, y también una combinación `&T` + `^&T` sobre ese local. Lo

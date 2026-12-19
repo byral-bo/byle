@@ -180,7 +180,7 @@ for f in tests/syntax/*.by; do
     elif [ "$f" = "tests/syntax/10_generics.by" ]; then
         run_expected_output "$f" "424354546" "$BY" run "$f"
     elif [ "$f" = "tests/syntax/43_copy_element_from_borrowed_collection.by" ]; then
-        run_expected_output "$f" "420" "$BY" run "$f"
+        run_expected_output "$f" "4242" "$BY" run "$f"
     elif [ "$f" = "tests/syntax/46_owned_field_replacement.by" ]; then
         run_expected_output "$f" "after2" "$BY" run "$f"
     elif [ "$f" = "tests/syntax/47_owned_list_element_replacement.by" ]; then

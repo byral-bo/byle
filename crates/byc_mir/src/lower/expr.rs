@@ -5482,6 +5482,41 @@ impl super::Lowerer {
                                 args.push(MirValue::Local(ptr));
                                 continue;
                             }
+                            // A shared borrow of a heap handle has an indirect
+                            // ABI in the callee. Pass the handle's storage so
+                            // its read helper recovers the handle without
+                            // treating the collection allocation as a slot.
+                            if matches!(&param.type_, AstType::Borrow { .. })
+                                && let Expr::BorrowRef { expression, .. } = arg
+                                && let Expr::Identifier { name, .. } = expression.as_ref()
+                                && let Some(&local) = ctx.locals.get(name)
+                                && ctx.local_types.get(&local).is_some_and(|ty| {
+                                    matches!(
+                                        ty,
+                                        MirType::List(_)
+                                            | MirType::Dict(_, _)
+                                            | MirType::Set(_)
+                                            | MirType::Queue(_)
+                                            | MirType::Stack(_)
+                                            | MirType::Deque(_)
+                                            | MirType::LinkedList(_)
+                                            | MirType::Chan(_)
+                                            | MirType::Bytes
+                                            | MirType::Box(_)
+                                    )
+                                })
+                            {
+                                let ptr = ctx.alloc_local(
+                                    "_shared_heap_borrow_ptr",
+                                    MirType::Ptr(Box::new(MirType::I8)),
+                                );
+                                ctx.current_block.insts.push(MirInst::AddressOf {
+                                    dest: ptr,
+                                    local_id: local,
+                                });
+                                args.push(MirValue::Local(ptr));
+                                continue;
+                            }
                             // Struct-typed identifiers: pass original local by reference
                             if let Expr::Identifier { name, .. } = arg
                                 && let Some(&local) = ctx.locals.get(name)

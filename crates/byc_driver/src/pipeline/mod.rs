@@ -1653,10 +1653,17 @@ mod tests {
     }
 
     fn compiles_clean(source: &str) -> bool {
-        match compile(source) {
-            Ok(output) => output.move_errors.is_empty(),
-            Err(_) => false,
-        }
+        let source = source.to_owned();
+        std::thread::Builder::new()
+            .name("pipeline-compile-test".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || match compile(&source) {
+                Ok(output) => output.move_errors.is_empty(),
+                Err(_) => false,
+            })
+            .expect("spawn compiler test thread")
+            .join()
+            .expect("compiler test thread must not panic")
     }
 
     #[test]
@@ -1868,23 +1875,11 @@ fn f():\n    msg = \"hello\"\n    read(msg)\n    read(msg)\n"
 
     #[test]
     fn test_borrow_by_default_list() {
-        // This pipeline case uses more than the small default test-thread
-        // stack on Linux ARM64. Give the compiler test a normal CLI-sized
-        // stack so the assertion exercises ownership analysis, not the test
-        // harness thread limit.
-        std::thread::Builder::new()
-            .name("borrow-by-default-list-test".into())
-            .stack_size(16 * 1024 * 1024)
-            .spawn(|| {
-                assert!(compiles_clean(
-                    "\
+        assert!(compiles_clean(
+            "\
 fn process(v: list<i32>):\n    print(str(len(v)))\n
 fn f():\n    vals = [1, 2, 3]\n    process(vals)\n    process(vals)\n"
-                ));
-            })
-            .expect("spawn compiler test thread")
-            .join()
-            .expect("compiler pipeline test must not panic");
+        ));
     }
 
     #[test]

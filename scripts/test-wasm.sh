@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-if ! rustup target list --installed | rg -qx 'wasm32-unknown-unknown'; then
+if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
     echo "Missing Rust target wasm32-unknown-unknown; install it with: rustup target add wasm32-unknown-unknown" >&2
     exit 1
 fi
