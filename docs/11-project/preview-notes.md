@@ -8,9 +8,10 @@
 
 Esta preview busca que desarrolladores prueben Byle en macOS ARM64 y reporten
 problemas antes de definir estabilidad 1.0. El gate local macOS ARM64 pasó
-workspace tests, Clippy estricto, auditoría RustSec, limpieza instrumentada,
-311/311 casos E2E, build del bundle ARM64 y WASM smoke. Eso verifica esta
-revisión y este host; no certifica ausencia de bugs ni todas las APIs.
+workspace tests, Clippy estricto, auditoría RustSec (165 dependencias),
+limpieza instrumentada, 313/313 casos E2E, build ARM64 y WASM smoke; además,
+Rust 1.88 pasó el check de todos los targets/features. Eso verifica el commit
+`8102221` en este host; no certifica ausencia de bugs ni todas las APIs.
 
 La primera línea `0.x` distribuirá únicamente macOS ARM64. Linux y Windows
 esperan validación nativa antes de ofrecer bundles. El bundle macOS usa firma
@@ -38,7 +39,13 @@ qué casos concretos están verificados.
 - Bases genéricas de clase/contract y declaraciones de contracts genéricos se
   rechazan. Los genéricos de funciones, métodos de clase y literales explícitos
   cubiertos por sus fixtures son capacidades distintas; no implican soporte de
-  herencia genérica.
+  herencia genérica. El parser conserva la sintaxis y el formatter la imprime,
+  pero el análisis semántico la rechaza; el RFC-0006 registra el trabajo que
+  falta. La sintaxis `Parent<T>` no funcionaba antes de esta migración: el AST
+  previo solo guardaba nombres simples.
+- `std.bytes.from_hex` y `from_base64` conservan un API legacy que devuelve un
+  puntero sin informar su tamaño; no permite una liberación correcta. Usa las
+  variantes `*_with_size` y `bytes_free(ptr, size)`.
 - No hay upcast implícito de subclase a clase padre. Los valores contract se
   admiten como vistas prestadas dentro del subconjunto probado, con límites de
   almacenamiento, retorno, async y escape.

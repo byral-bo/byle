@@ -1,0 +1,15 @@
+struct OwnedItem:
+    name: str
+
+fn main():
+    item = some(OwnedItem { name: "match".clone() })
+    match item:
+        some(value):
+            print(value.name)
+        none:
+            print("missing")
+    match item:
+        some(_):
+            print("unexpectedly available")
+        none:
+            print("missing")
