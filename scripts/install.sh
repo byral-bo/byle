@@ -8,7 +8,7 @@ usage() {
     echo "Usage: curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/install.sh | sh"
     echo ""
     echo "Environment:"
-    echo "  BY_VERSION=v0.8.9     Version (default: latest release)"
+    echo "  BY_VERSION=v0.9.3     Version (default: latest release)"
     echo "  BY_PREFIX=/custom     Install dir (default: ~/.by or /usr/local)"
     echo ""
     echo "  install.sh uninstall   Remove Byle"

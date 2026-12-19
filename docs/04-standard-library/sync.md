@@ -24,15 +24,20 @@ AtomicI64.free(counter)
 
 ## Límites
 
-- `Mutex.lock` devuelve un valor/handle pero el wrapper no ofrece una API
-  explícita de unlock/guard; verificar si la operación bloquea y cómo se
-  libera antes de usarla para proteger datos.
+- `Mutex.lock` obtiene el lock, copia el valor y lo libera al retornar;
+  `Mutex.store` actualiza el valor bajo el mismo lock. No hay guard que permita
+  proteger una secuencia compuesta de operaciones, así que no sirve como lock
+  general de datos compartidos.
 - Channels transportan `i64`, no valores Byle tipados de forma genérica.
-- Definir resultado de `send` fallido, recepción tras close, capacidad cero,
-  bloqueo, wakeups y cleanup.
+- `Channel.send` devuelve `false` si el channel está cerrado; `close` rechaza
+  envíos posteriores incluso si hay espacio, y la recepción de un channel
+  cerrado/vacío devuelve `0`, indistinguible de un `0` enviado. Capacidad cero
+  se normaliza a uno; envío lleno y recepción vacía pueden bloquear.
 - Atomic ordering no se configura desde este wrapper.
 - No asumir `Drop` automática; liberar cada handle una vez.
 
-`tests/std_sync.by` es una prueba de integración parcial. Antes de declarar
-concurrencia estable, agregar escenarios multiproceso/hilo repetibles,
-deadlock, close, panic, lifecycle y estrés.
+`tests/std_sync.by` cubre stores de Mutex/atomics, canal normal y rechazo de
+envío tras cierre; pruebas runtime verifican también capacidad inválida. Esto
+no cubre todavía escenarios concurrentes repetibles, deadlocks, panic o
+lifecycle bajo estrés; la API no debe considerarse una abstracción completa
+de concurrencia.

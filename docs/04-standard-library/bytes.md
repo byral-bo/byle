@@ -70,10 +70,17 @@ independiente que el caller debe liberar con su tamaño.
 
 [`tests/std_bytes.by`](../../tests/std_bytes.by) cubre round-trips, accesos
 acotados e índices límite, conversiones endian, buffer, errores de decoding,
-entradas vacías y tamaños de asignación no positivos; pruebas Rust comprueban
+entradas vacías y tamaños de asignación no positivos; ejercita todas las
+escrituras públicas de `Buffer`, `clear`, reutilización y liberación. Las
+pruebas Rust comprueban
 separadores, errores y que no se creen layouts de tamaño cero. `byte_at`/
 `set_byte`, las conversiones directas y las lecturas `_at` siguen siendo APIs
 crudas; usa las variantes `_checked` para acceso por índice y lecturas endian
 por offset cuando se conoce el tamaño. Los punteros aún requieren ownership y
 tamaño exactos; hace falta un tipo/handle que gestione ambos para considerar
 este módulo plenamente seguro.
+
+Los decoders legacy `from_hex` y `from_base64` descartan el tamaño necesario
+para liberar su resultado; evita usarlos y prefiere las variantes
+`*_with_size`. No se ejercitan en E2E por no tener una liberación segura del
+buffer devuelto.

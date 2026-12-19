@@ -39,7 +39,7 @@ class ReleaseDraftTests(unittest.TestCase):
         state: str,
         *,
         create_fails: bool = False,
-        release_tag: str = "v0.8.9-test",
+        release_tag: str = "v0.9.3-test",
     ):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -89,7 +89,7 @@ class ReleaseDraftTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output, "preview_only=true\nrelease_state=draft\n")
         self.assertEqual(calls[1][:2], ["release", "create"])
-        self.assertIn("v0.8.9-test", calls[1])
+        self.assertIn("v0.9.3-test", calls[1])
         self.assertIn("--verify-tag", calls[1])
         self.assertIn("--draft", calls[1])
 

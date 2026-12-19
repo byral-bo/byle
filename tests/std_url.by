@@ -1,6 +1,11 @@
 use std.url.{Url}
 
 fn main() i32:
+    created := Url.new()
+    if not created.is_valid() or created.host() != "localhost":
+        return 25
+    created.free()
+
     parsed := Url.parse("https://user:pass@example.com:8443/a/b?q=hello%20world&x=1#frag")
     if not parsed.is_valid():
         return 1
@@ -12,9 +17,13 @@ fn main() i32:
         return 2
     if parsed.query_get("q") != "hello world" or parsed.query_get("missing") != "":
         return 3
+    if parsed.query() != "q=hello%20world&x=1":
+        return 23
     if parsed.fragment() != "frag" or parsed.userinfo() != "user:pass":
         return 4
 
+    if not parsed.set_host("changed.example") or parsed.host() != "changed.example":
+        return 24
     if not parsed.set_path("/changed") or not parsed.set_query("mode=fast"):
         return 5
     if parsed.path() != "/changed" or parsed.query_get("mode") != "fast":

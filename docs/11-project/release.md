@@ -51,18 +51,18 @@ el equipo Apple; no se debe guardar en el repositorio.
 Solo hacer push del tag:
 
 ```bash
-git tag -a v0.8.9 -m "v0.8.9"
-git push origin v0.8.9
+git tag -a v0.9.3 -m "Byle v0.9.3 Preview"
+git push origin v0.9.3
 ```
 
 Esto dispara `.github/workflows/release.yml` que:
 1. Crea o reanuda un release **draft** en GitHub
-2. Compila `by` + `byc_runtime` para los cuatro targets publicados (en paralelo)
+2. Para `v0.9.3`, compila `by` + `byc_runtime` solo para macOS ARM64
 3. Genera los bundles + checksums y verifica cada checksum
 4. Extrae cada bundle para probar el compilador,
    `examples/hello.by` y la resolución de `std/` en su layout instalado
-5. Sube los assets al draft; el release solo se publica cuando los cuatro
-   builds y sus smoke tests pasan. Si un job falla, queda como draft y un
+5. Sube el asset al draft; el preview solo se publica cuando el build macOS
+   ARM64 y su smoke test pasan. Si un job falla, queda como draft y un
    reintento del workflow puede reanudarlo sin exponer una release parcial.
    Si el tag ya corresponde a una release publicada, el workflow la deja intacta.
 
@@ -81,8 +81,8 @@ export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 ./scripts/build-release.sh
 
 # 2. Push tag → CI genera el resto
-git tag -a v0.8.9 -m "v0.8.9"
-git push origin v0.8.9
+git tag -a v0.9.3 -m "Byle v0.9.3 Preview"
+git push origin v0.9.3
 ```
 
 ---

@@ -1,7 +1,7 @@
 # Byle 0.x Preview — notas de versión (borrador)
 
-> Estado: borrador interno. La versión exacta y la publicación quedan
-> pendientes. No usar estas notas para etiquetar un release hasta cerrar
+> Estado: borrador interno para `v0.9.3`. La publicación queda pendiente.
+> No usar estas notas para etiquetar un release hasta cerrar
 > [`preview-readiness.md`](preview-readiness.md).
 
 ## Objetivo y plataforma

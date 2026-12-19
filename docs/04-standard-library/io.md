@@ -28,5 +28,6 @@ fn main() i32:
 The Windows descriptor implementation is currently a placeholder and returns
 errors; this module is not yet cross-platform functional. The E2E test
 [`tests/std_io.by`](../../tests/std_io.by) runs on Unix-like hosts and exercises
-write/read at the exact requested byte count, close, invalid descriptors and
-cleanup. The runtime allocates one extra byte for the string terminator.
+redirected stdin, stdout wrappers, write/read at the exact requested byte
+count, close, invalid descriptors and cleanup. The runtime allocates one extra
+byte for the string terminator.

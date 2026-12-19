@@ -10,7 +10,12 @@ pub extern "C" fn by_mutex_new(val: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_mutex_lock(ptr: i64) -> i64 {
+/// Read the mutex value while holding its lock.
+///
+/// # Safety
+/// `ptr` must be zero or a live handle returned by `by_mutex_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_mutex_lock(ptr: i64) -> i64 {
     if ptr == 0 {
         return 0;
     }
@@ -22,23 +27,32 @@ pub extern "C" fn by_mutex_lock(ptr: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_mutex_store(ptr: i64, val: i64) {
+/// Replace the mutex value while holding its lock.
+///
+/// # Safety
+/// `ptr` must be zero or a live handle returned by `by_mutex_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_mutex_store(ptr: i64, val: i64) {
     if ptr == 0 {
         return;
     }
-    // We need mutable access for store. We'll use a different approach.
-    // Actually let's just unlock and re-lock with the pattern the docs suggest.
-    // For now, this is a simple store via unsafe.
-    unsafe {
-        let m_mut = &mut *(ptr as *mut Mutex<i64>);
-        if let Ok(v) = m_mut.get_mut() {
-            *v = val
-        }
+    // SAFETY: the handle is created by `by_mutex_new` and remains live for
+    // this call. Access through `Mutex::lock` serializes readers and writers;
+    // constructing `&mut Mutex` from the shared opaque handle would violate
+    // Rust aliasing rules and would not acquire the lock.
+    let mutex = unsafe { &*(ptr as *const Mutex<i64>) };
+    if let Ok(mut guard) = mutex.lock() {
+        *guard = val;
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_mutex_free(ptr: i64) {
+/// Release a mutex handle.
+///
+/// # Safety
+/// `ptr` must be zero or a live handle returned by `by_mutex_new`. No other
+/// operation may be using the handle, and it must be freed at most once.
+pub unsafe extern "C" fn by_mutex_free(ptr: i64) {
     if ptr != 0 {
         unsafe {
             drop(Box::from_raw(ptr as *mut Mutex<i64>));
@@ -121,6 +135,21 @@ pub extern "C" fn by_atomic_bool_free(ptr: i64) {
     if ptr != 0 {
         unsafe {
             drop(Box::from_raw(ptr as *mut AtomicBool));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{by_mutex_free, by_mutex_lock, by_mutex_new, by_mutex_store};
+
+    #[test]
+    fn mutex_store_updates_value_through_the_lock() {
+        let mutex = by_mutex_new(5);
+        unsafe {
+            by_mutex_store(mutex, 8);
+            assert_eq!(by_mutex_lock(mutex), 8);
+            by_mutex_free(mutex);
         }
     }
 }

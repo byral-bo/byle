@@ -128,7 +128,7 @@ mediante `/etc/paths.d` o el archivo de shell disponible. No pregunta antes de
 reemplazar una instalación existente.
 
 ```sh
-BY_VERSION=v0.8.9 BY_PREFIX="$HOME/.by" \
+BY_VERSION=v0.9.3 BY_PREFIX="$HOME/.by" \
   sh scripts/install.sh
 ```
 
@@ -137,7 +137,7 @@ implementado.
 
 | Variable | Efecto |
 |----------|--------|
-| `BY_VERSION=v0.8.9` | Instala una versión específica (incluido el prefijo `v`). |
+| `BY_VERSION=v0.9.3` | Instala una versión específica (incluido el prefijo `v`). |
 | `BY_PREFIX=/custom/path` | Instala en el prefijo personalizado. |
 
 ## 5. Instalador Windows: `scripts/install.ps1`

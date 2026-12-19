@@ -35,6 +35,6 @@ but the API cannot report which port was assigned. Treat the current module as
 an experimental server primitive, not a complete networking library.
 
 [`tests/std_net.by`](../../tests/std_net.by) covers invalid descriptors and
-argument boundaries. A local ephemeral bind/close was also exercised on macOS;
+argument boundaries, including rejection of close on an invalid descriptor. A local ephemeral bind/close was also exercised on macOS;
 the repository sandbox denies local socket creation, so that assertion is
 conditionally skipped there.

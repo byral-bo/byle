@@ -79,7 +79,7 @@ cargo build --release --bin by
 ## Verify Installation
 
 ```bash
-by --version    # Should show v0.8.9
+by --version    # Should show v0.9.3
 by check --help # Should show help
 by run examples/hello.by  # Should print "Hello, World!"
 ```

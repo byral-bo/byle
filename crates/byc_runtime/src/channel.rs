@@ -50,6 +50,9 @@ impl<T> Channel<T> {
             .inner
             .lock()
             .map_err(|_| KlError::new("channel lock poisoned"))?;
+        if inner.closed {
+            return Err(KlError::new("channel closed"));
+        }
         while inner.buffer.len() >= inner.capacity {
             if inner.closed {
                 return Err(KlError::new("channel closed"));
@@ -169,7 +172,12 @@ pub extern "C" fn by_channel_new(capacity: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_channel_send(chan_ptr: i64, val: i64) -> i64 {
+/// Send a value to a channel, blocking while its buffer is full.
+///
+/// # Safety
+/// `chan_ptr` must be a live handle returned by `by_channel_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_channel_send(chan_ptr: i64, val: i64) -> i64 {
     let chan = unsafe { &*(chan_ptr as *const Channel<i64>) };
     match chan.send(val) {
         Ok(_) => 0,
@@ -178,25 +186,45 @@ pub extern "C" fn by_channel_send(chan_ptr: i64, val: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_channel_recv(chan_ptr: i64) -> i64 {
+/// Receive a value from a channel, blocking while it is empty and open.
+///
+/// # Safety
+/// `chan_ptr` must be a live handle returned by `by_channel_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_channel_recv(chan_ptr: i64) -> i64 {
     let chan = unsafe { &*(chan_ptr as *const Channel<i64>) };
     chan.recv().unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_channel_close(chan_ptr: i64) {
+/// Close a channel and wake blocked senders and receivers.
+///
+/// # Safety
+/// `chan_ptr` must be a live handle returned by `by_channel_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_channel_close(chan_ptr: i64) {
     let chan = unsafe { &*(chan_ptr as *const Channel<i64>) };
     chan.close();
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_channel_len(chan_ptr: i64) -> i64 {
+/// Return the number of buffered values.
+///
+/// # Safety
+/// `chan_ptr` must be a live handle returned by `by_channel_new`; it must not
+/// be freed until this call returns.
+pub unsafe extern "C" fn by_channel_len(chan_ptr: i64) -> i64 {
     let chan = unsafe { &*(chan_ptr as *const Channel<i64>) };
     chan.len() as i64
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn by_channel_free(chan_ptr: i64) {
+/// Release a channel handle.
+///
+/// # Safety
+/// `chan_ptr` must be zero or a live handle returned by `by_channel_new`. No
+/// other operation may be using the handle, and it must be freed at most once.
+pub unsafe extern "C" fn by_channel_free(chan_ptr: i64) {
     if chan_ptr != 0 {
         unsafe {
             drop(Box::from_raw(chan_ptr as *mut Channel<i64>));
@@ -206,14 +234,26 @@ pub extern "C" fn by_channel_free(chan_ptr: i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_channel_free, by_channel_new, by_channel_send};
+    use super::{by_channel_close, by_channel_free, by_channel_new, by_channel_send};
 
     #[test]
     fn ffi_channel_normalizes_invalid_capacity() {
         for capacity in [0, -1] {
             let channel = by_channel_new(capacity);
             assert_ne!(channel, 0);
-            assert_eq!(by_channel_send(channel, 42), 0);
+            unsafe {
+                assert_eq!(by_channel_send(channel, 42), 0);
+                by_channel_free(channel);
+            }
+        }
+    }
+
+    #[test]
+    fn ffi_channel_rejects_send_after_close_even_with_free_capacity() {
+        let channel = by_channel_new(2);
+        unsafe {
+            by_channel_close(channel);
+            assert_eq!(by_channel_send(channel, 42), -1);
             by_channel_free(channel);
         }
     }

@@ -4,7 +4,7 @@
 #   iwr -Uri "https://raw.githubusercontent.com/byral-bo/byle/main/scripts/install.ps1" | iex
 #
 # Environment variables:
-#   $env:BY_VERSION = "v0.8.9"     Version to install (default: latest)
+#   $env:BY_VERSION = "v0.9.3"     Version to install (default: latest)
 #   $env:BY_PREFIX = "C:\by"       Install directory (default: ~\.by)
 
 param(

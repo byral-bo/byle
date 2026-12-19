@@ -2,6 +2,10 @@ use std.io.{Io}
 use std.fs.{Fs}
 
 fn main() i32:
+    Io.print("")
+    Io.println("")
+    if Io.input() != "byle-preview-input":
+        return 10
     path = "target/byle-std-io-e2e.txt"
     fd = Io.open(path, "w")
     if fd < 0:

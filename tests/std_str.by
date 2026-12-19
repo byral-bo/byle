@@ -23,6 +23,18 @@ fn main() i32:
         return 10
     if Str.is_alpha(Str.char_at("Byle", 1)) == false:
         return 11
+    if Str.is_digit(55) == false or Str.is_digit(65):
+        return 13
+    if Str.is_alnum(55) == false or Str.is_alnum(32):
+        return 14
+    if Str.is_whitespace(32) == false or Str.is_whitespace(65):
+        return 15
+    if Str.is_upper(66) == false or Str.is_upper(98):
+        return 16
+    if Str.is_lower(98) == false or Str.is_lower(66):
+        return 17
+    if Str.ord(65) != 65:
+        return 18
     if Str.char_at("Byle", 20) != 0:
         return 12
     return 0

@@ -38,7 +38,7 @@ class InstallerTests(unittest.TestCase):
         (package / "std").mkdir(parents=True)
         (package / "lib").mkdir()
         (package / "by").write_text(
-            "#!/bin/sh\nprintf 'by v0.8.9\\n'\n", encoding="utf-8"
+            "#!/bin/sh\nprintf 'by v0.9.3\\n'\n", encoding="utf-8"
         )
         (package / "by").chmod(0o755)
         (package / "std" / "json.by").write_text(
@@ -127,7 +127,7 @@ printf '%s %s\\n' "${0##*/}" "$*" >> "$BY_TEST_MAC_COMMAND_LOG"
                 "TMPDIR": str(self.tmp),
                 "SHELL": "/bin/zsh",
                 "BY_PREFIX": str(self.prefix),
-                "BY_VERSION": "v0.8.9",
+                "BY_VERSION": "v0.9.3",
                 "BY_TEST_BUNDLE": str(self.bundle),
                 "BY_TEST_CHECKSUM": str(self.checksum),
                 "BY_TEST_RM_LOG": str(self.rm_log),
@@ -154,7 +154,7 @@ printf '%s %s\\n' "${0##*/}" "$*" >> "$BY_TEST_MAC_COMMAND_LOG"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.prefix / "bin" / "by").is_file())
         self.assertTrue((self.prefix / "std" / "json.by").is_file())
-        self.assertIn("Byle v0.8.9 installed successfully", result.stdout)
+        self.assertIn("Byle v0.9.3 installed successfully", result.stdout)
         self.assertNotIn("/usr/local/lib/by/libbyc_runtime.a", self.rm_log.read_text())
 
     def test_macos_arm64_installs_and_applies_ad_hoc_signatures(self) -> None:

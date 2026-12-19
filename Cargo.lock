@@ -64,7 +64,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "byc_backend"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
  "byc_mir",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "byc_cli"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
  "byc_driver",
@@ -87,14 +87,14 @@ dependencies = [
 
 [[package]]
 name = "byc_core"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "semver",
 ]
 
 [[package]]
 name = "byc_driver"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_backend",
  "byc_core",
@@ -109,35 +109,35 @@ dependencies = [
 
 [[package]]
 name = "byc_frontend"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
 ]
 
 [[package]]
 name = "byc_hir"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
 ]
 
 [[package]]
 name = "byc_mir"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
 ]
 
 [[package]]
 name = "byc_platform"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "byc_runtime"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "base64",
  "byc_platform",
@@ -155,14 +155,14 @@ dependencies = [
 
 [[package]]
 name = "byc_runtime_wasm"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "dlmalloc",
 ]
 
 [[package]]
 name = "byc_semantic"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
  "byc_frontend",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "byc_tools"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
  "byc_frontend",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "byc_ui"
-version = "0.8.9"
+version = "0.9.3"
 dependencies = [
  "byc_core",
 ]

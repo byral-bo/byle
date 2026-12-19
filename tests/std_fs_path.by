@@ -44,6 +44,8 @@ fn main() i32:
         return 5
     if Fs.list("target/.byle_std_fs_path_e2e") != 2:
         return 5
+    if Fs.list_dir("target/.byle_std_fs_path_e2e") != 2:
+        return 18
     if not Fs.rename("target/.byle_std_fs_path_e2e/copied.txt", "target/.byle_std_fs_path_e2e/renamed.txt") or not Fs.exists("target/.byle_std_fs_path_e2e/renamed.txt"):
         return 6
     if not Fs.remove("target/.byle_std_fs_path_e2e/first.txt") or not Fs.remove("target/.byle_std_fs_path_e2e/renamed.txt"):

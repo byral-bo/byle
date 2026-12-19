@@ -269,6 +269,8 @@ for f in tests/std_*.by; do
     [ -e "$f" ] || continue
     if [ "$f" = "tests/std_cli.by" ]; then
         run_one "$f" "$BY" run "$f" --port 9000 -v in.txt
+    elif [ "$f" = "tests/std_io.by" ]; then
+        run_one "$f" bash -c 'printf "byle-preview-input\\n" | "$1" run "$2"' _ "$BY" "$f"
     else
         run_one "$f" "$BY" run "$f"
     fi

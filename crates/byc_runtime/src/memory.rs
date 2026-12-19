@@ -214,6 +214,8 @@ pub unsafe extern "C" fn by_enum_drop_payload(
                 crate::linked_list::by_linked_list_free(payload.cast());
             }
             9 => {
+                // SAFETY: this active enum payload owns a channel handle, and
+                // drop glue invokes this destructor exactly for that payload.
                 crate::channel::by_channel_free(payload as usize as i64);
             }
             kind if kind > 100 => {

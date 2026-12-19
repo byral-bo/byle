@@ -2,20 +2,30 @@ use std.sync.{Mutex, AtomicI64, AtomicBool, Channel}
 
 fn main():
     m := Mutex.create(5)
+    Mutex.store(m, 8)
     val := Mutex.lock(m)
-    if val != 5:
+    if val != 8:
         println(&"FAIL: mutex val " + val.to_str())
     Mutex.free(m)
 
     a := AtomicI64.create(10)
+    AtomicI64.store(a, 12)
+    if AtomicI64.load(a) != 12:
+        println(&"FAIL: atomic store")
     AtomicI64.add(a, 5)
-    if AtomicI64.load(a) != 15:
+    if AtomicI64.load(a) != 17:
         println(&"FAIL: atomic load")
     AtomicI64.free(a)
 
     b := AtomicBool.create(true)
     if AtomicBool.load(b) == false:
         println(&"FAIL: atomic bool")
+    AtomicBool.store(b, false)
+    if AtomicBool.load(b):
+        println(&"FAIL: atomic bool store false")
+    AtomicBool.store(b, true)
+    if AtomicBool.load(b) == false:
+        println(&"FAIL: atomic bool store true")
     AtomicBool.free(b)
 
     ch := Channel.create(2)
@@ -26,6 +36,9 @@ fn main():
     got := Channel.recv(ch)
     if got != 42:
         println(&"FAIL: channel recv")
+    Channel.close(ch)
+    if Channel.send(ch, 7):
+        println(&"FAIL: channel send after close")
     Channel.free(ch)
 
     println(&"sync: ok")

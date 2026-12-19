@@ -82,6 +82,13 @@
   pasar 311/311; el smoke WASM también pasó con esos casos. Avisos conocidos:
   linker Homebrew `libunwind` y objetos del allocator etiquetados macOS 27.3
   para un target 27.0.
+- [x] Auditoría puntual de métodos stdlib que no se invocaban desde sus tests:
+  se añadieron casos para `Buffer`, predicados de `Str`, stores de `Mutex` y
+  atomics, cierre de channel, getters/setters URL, `Fs.list_dir`, `Io.input`/
+  stdout y `Tcp.close` inválido. Se corrigieron dos bugs runtime: `Mutex.store`
+  ahora escribe bajo el lock, y `Channel.send` rechaza canales cerrados aunque
+  quede capacidad. Evidencia: suite runtime 69/69 y gate integral E2E 311/311,
+  Clippy, workspace, auditoría, cleanup y WASM smoke.
 
 ### Documentación y distribución
 
@@ -98,7 +105,9 @@
   la versión y convertirlo en notas de un release concreto.
 - [ ] Verificar el flujo de release draft, checksums e instalación antes de
   publicar un tag; no publicar mientras falle una puerta anterior.
-- [ ] Fijar el número de versión `0.x.x` y el alcance de distribución ARM64.
+- [x] Seleccionar `v0.9.3`, siguiente patch posterior al mayor tag local
+  `v0.9.2`; el workspace e instrucciones de instalación/releases están
+  alineados. No crear/publicar el tag hasta cerrar las demás puertas.
 
 ## Decisión pendiente: bases genéricas
 
@@ -123,6 +132,7 @@ prefijo aislado pasaron; falta probar la descarga desde un release publicado.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | árbol local basado en `53db5c9`, candidato `0.9.3` | macOS ARM64 + WASM | PASS en el estado actual: workspace tests, Clippy estricto, RustSec sin findings (165 dependencias), build release ARM64, E2E 311/311, cleanup instrumentado y WASM smoke. Runtime 69/69; instalador 3/3; release draft 5/5; formato, scripts y enlaces de 255 documentos. Se corrigieron `Mutex.store` (ahora escribe bajo el lock) y `Channel.send` (rechaza envíos después del cierre) y se añadieron llamadas E2E a APIs stdlib antes sin invocación directa. Candidato `0.9.3` confirmado como libre en el listado remoto actual de tags; no se creó tag ni release. Avisos conocidos: Homebrew `libunwind` y objetos del allocator etiquetados macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `python3 scripts/test_installer.py`; `python3 scripts/test_release_draft.py`; `cargo fmt --all -- --check`; `python3 scripts/check-markdown-links.py` |
 | 2026-12-19 | árbol local después de `07aa21e` | documentación | PASS: borrador de notas de preview preparado con límites del lenguaje, cobertura std, macOS ARM64, instalación, comandos CLI y reporte de bugs. README, instalación, índice del proyecto y matriz reflejan el alcance; enlaces válidos en 255 documentos. Pendiente versión final, revisión documental completa y publicación. | `python3 scripts/check-markdown-links.py`; `git diff --check`; `python3 scripts/test_release_draft.py` |
 | 2026-12-19 | `07aa21e` | macOS ARM64 + release workflow | PASS: tags `v0.*` seleccionan solo macOS ARM64; la ruta multiplaforma queda disponible para tags posteriores. 5 pruebas de draft/release, YAML de workflow, enlaces (254 archivos), formato, gate integral: workspace, Clippy estricto, auditoría (165 dependencias), E2E 311/311, cleanup instrumentado, build ARM64 y WASM smoke. Avisos conocidos: linker Homebrew `libunwind` y objetos del allocator macOS 27.3 enlazados para target 27.0. | `python3 scripts/test_release_draft.py`; `ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml")'`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |
 | 2026-12-19 | árbol local después de `49f5ca4` | macOS ARM64 + WASM | PASS: gate integral 311/311 E2E, workspace, Clippy estricto, RustSec sin findings (165 dependencias), cleanup instrumentado, build ARM64 y WASM smoke. Después, fixture 94 se amplió con genéricos anidados; E2E 311/311 y WASM smoke se repitieron y pasaron. Literales explícitos cubren struct, class y argumentos genéricos anidados; negativos 144–146 verifican conflicto, aridad y `Copy`. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `./scripts/test-by.sh ./target/release/by`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh` |

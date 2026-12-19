@@ -42,4 +42,6 @@ caller-owned and should be freed when no longer needed; the type system does
 not yet encode that ownership. The empty-string result from `query_get` cannot
 distinguish a missing key from a key whose value is empty.
 
-The functional E2E coverage is [`tests/std_url.by`](../../tests/std_url.by).
+The functional E2E coverage is [`tests/std_url.by`](../../tests/std_url.by);
+it exercises default construction, parsing, component getters/setters,
+query access, encoding/decoding, invalid inputs and idempotent release.
