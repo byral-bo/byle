@@ -68,8 +68,10 @@
 - [x] Dos bundles ARM64 construidos en directorios aislados coinciden por
   SHA-256; el bundle extraído ejecutó `--version`, `examples/hello.by`,
   `tests/syntax/90_inherited_contract_dispatch.by` y `tests/std_math.by`.
-- [ ] Hacer instalación y smoke test en una cuenta/ruta limpia de macOS ARM64;
-  registrar versión de macOS, Xcode/LLVM y advertencias del linker.
+- [x] Instalar en `HOME` y prefijo temporales de macOS ARM64 desde el bundle
+  local `eb7591a`; verificar checksum, firma ad-hoc, rutas de dylib y ejecutar
+  `--version`, `examples/hello.by`, fixture 93 y `tests/std_math.by`. El artefacto
+  local pasó; falta repetir desde un release publicado en GitHub cuando exista.
 
 ### Documentación y distribución
 
@@ -98,13 +100,14 @@ La suite completa que pasa en este host no cubre la semántica ni el codegen de
 bases genéricas: los fixtures correspondientes verifican que hoy se rechacen.
 Antes de aceptar esa sintaxis hay que sustituir argumentos y probar campos,
 métodos, overrides/contracts, constructores, layout y cleanup en herencia
-directa y multinivel. Los bundles reproducibles se comprobaron para este árbol;
-la instalación en un entorno macOS limpio sigue pendiente.
+directa y multinivel. Los bundles reproducibles y una instalación local en un
+prefijo aislado pasaron; falta probar la descarga desde un release publicado.
 
 ## Registro de ejecuciones
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | bundle local de `eb7591a` | macOS ARM64 | PASS: instalador POSIX desde un bundle real de 42 MB, con `HOME`/prefijo aislados y transporte local sustituido; SHA-256 `dad5a07d16bb6f23178ee3c2a069dd5582e73f980a1d2cd710fb6e0a166644ec`. Binario confirmado Mach-O ARM64 y `codesign --verify --strict` pasó. `--version`, hello, fixture 93 y std/math pasaron desde el prefijo instalado. No es verificación de descarga/release publicado. | `BY_TARGETS=aarch64-apple-darwin BY_DIST_DIR=/private/tmp/byle-arm64-install-test ./scripts/build-release.sh`; `scripts/install.sh` con `BY_PREFIX` y transporte local; smoke del binario instalado |
 | 2026-12-19 | árbol de trabajo después de `bd76051` | macOS ARM64 + WASM | PASS: E2E 307/307 y WASM smoke; fixture 92 y WASM prueban dos parámetros de método inferidos de forma independiente; fixture 143 verifica conflicto. El workspace, Clippy y gate integral pasaron en el commit anterior, que no tenía estos cambios de pruebas. | `./scripts/test-by.sh ./target/release/by`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh` |
 | 2026-12-19 | `440bdda` | macOS ARM64 + WASM | Gate integral PASS: workspace tests, Clippy estricto, RustSec sin findings (165 dependencias), E2E 306/306, cleanup instrumentado, build ARM64 y WASM smoke. Fixture 93 y negativos 141/142 cubren genéricos combinados. Avisos: Homebrew `libunwind`; allocator con objetos macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |
 | 2026-12-19 | cambios locales después de `5003c8b` | WASM (Node.js) | PASS: smoke completo; método genérico ejecutado con `i32`, `i64` y `[i32]`, `main` devolvió 20 y el trap de `unwrap(none)` siguió ocurriendo. Falta consolidar y subir la prueba/documentación. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh` |
