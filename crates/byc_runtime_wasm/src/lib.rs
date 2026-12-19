@@ -1067,7 +1067,7 @@ mod tests {
         ] {
             let text = by_i64_to_str(value);
             assert_eq!(
-                unsafe { CStr::from_ptr(text as usize as *const i8) }
+                unsafe { CStr::from_ptr(text as usize as *const std::ffi::c_char) }
                     .to_str()
                     .unwrap(),
                 expected
@@ -1186,7 +1186,7 @@ mod tests {
         let clone = unsafe { by_clone_str(source.as_ptr() as WasmAddress) };
         assert_ne!(clone, 0);
         assert_eq!(
-            unsafe { CStr::from_ptr(clone as usize as *const i8) }
+            unsafe { CStr::from_ptr(clone as usize as *const std::ffi::c_char) }
                 .to_str()
                 .unwrap(),
             "Byle WASM"

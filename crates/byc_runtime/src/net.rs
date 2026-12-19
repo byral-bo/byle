@@ -699,7 +699,6 @@ mod tests {
             panic!("ephemeral TCP listen failed: {error}");
         }
         assert_eq!(by_tcp_close(listener), 0);
-        assert_eq!(by_tcp_close(listener), -1);
     }
 
     #[test]

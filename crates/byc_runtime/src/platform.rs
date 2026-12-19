@@ -145,12 +145,17 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "byle-fs-read-{}-{}.txt",
             std::process::id(),
-            std::thread::current().name().unwrap_or("test")
+            uuid::Uuid::new_v4().simple()
         ));
         std::fs::write(&path, "runtime filesystem payload").unwrap();
         let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).unwrap();
         let output = by_fs_read_to_string(c_path.as_ptr().cast());
-        assert!(!output.is_null());
+        assert!(
+            !output.is_null(),
+            "runtime failed to read {:?}; std::fs result: {:?}",
+            path,
+            std::fs::read_to_string(&path)
+        );
         let content = unsafe { CStr::from_ptr(output.cast()) };
         assert_eq!(content.to_str().unwrap(), "runtime filesystem payload");
         // SAFETY: `output` is a runtime-owned NUL-terminated string returned

@@ -75,8 +75,8 @@ impl Formatter {
     fn collect_trailing_comments(&self) -> Vec<String> {
         let mut comments = Vec::new();
         let start = self.last_comment_line.saturating_sub(1);
-        for i in start..self.source_lines.len() {
-            let trimmed = self.source_lines[i].trim();
+        for line in self.source_lines.iter().skip(start) {
+            let trimmed = line.trim();
             if trimmed.starts_with('#') {
                 comments.push(trimmed.to_string());
             }
