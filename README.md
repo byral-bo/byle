@@ -3,7 +3,7 @@
 # Byle
 
 > **Preview:** Byle is under active development. Some language features,
-> standard-library modules, package workflows, and non-macOS targets remain
+> standard-library modules and package workflows remain
 > experimental or incompletely tested. The feature summaries below are not a
 > compatibility or safety guarantee; consult the language reference and test
 > status before using Byle for production workloads.

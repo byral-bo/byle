@@ -1,0 +1,97 @@
+# Byle 0.x Preview — notas de versión (borrador)
+
+> Estado: borrador interno. La versión exacta y la publicación quedan
+> pendientes. No usar estas notas para etiquetar un release hasta cerrar
+> [`preview-readiness.md`](preview-readiness.md).
+
+## Objetivo y plataforma
+
+Esta preview busca que desarrolladores prueben Byle en macOS ARM64 y reporten
+problemas antes de definir estabilidad 1.0. El gate local macOS ARM64 pasó
+workspace tests, Clippy estricto, auditoría RustSec, limpieza instrumentada,
+311/311 casos E2E, build del bundle ARM64 y WASM smoke. Eso verifica esta
+revisión y este host; no certifica ausencia de bugs ni todas las APIs.
+
+La primera línea `0.x` distribuirá únicamente macOS ARM64. Linux y Windows
+esperan validación nativa antes de ofrecer bundles. El bundle macOS usa firma
+ad-hoc y no tiene notarización Apple; véase la [guía de release](release.md).
+
+## Qué se puede probar
+
+- Compilar y ejecutar archivos `.by` como código nativo.
+- Crear proyectos con `by new`, configurar `by.toml` y usar `by check`,
+  `by test`, `by build` y `by run`.
+- Usar tipos primitivos, funciones, structs, enums, clases, herencia y
+  conformidad a contracts con `::`, genéricos en las formas verificadas,
+  colecciones, `Option`/`Result`, importación de módulos y operaciones de
+  ownership cubiertas por la matriz de sintaxis.
+- Importar módulos de `std/`. La suite prueba cada wrapper mediante programas
+  E2E, pero la profundidad de casos, errores, límites y cleanup varía; el
+  inventario no certifica todas las APIs como completas.
+
+Consulta la [referencia sintáctica](../15-byle-syntax-reference.md) y la
+[matriz con evidencia y límites](../../tests/SYNTAX_CHECKLIST.md) para conocer
+qué casos concretos están verificados.
+
+## Limitaciones conocidas
+
+- Bases genéricas de clase/contract y declaraciones de contracts genéricos se
+  rechazan. Los genéricos de funciones, métodos de clase y literales explícitos
+  cubiertos por sus fixtures son capacidades distintas; no implican soporte de
+  herencia genérica.
+- No hay upcast implícito de subclase a clase padre. Los valores contract se
+  admiten como vistas prestadas dentro del subconjunto probado, con límites de
+  almacenamiento, retorno, async y escape.
+- Los closures no capturan variables. Async admite cero o un parámetro explícito
+  en el subconjunto actual y requiere liberar manualmente handles retenidos.
+- El análisis de borrow/ownership es conservador y parcial; no equivale a una
+  garantía general de seguridad de memoria para todos los alias, escapes, FFI o
+  interacciones de control de flujo.
+- La cobertura WASM es un smoke subset, no paridad de API con macOS. Red,
+  filesystem, threads y muchas funciones de std no se verifican allí.
+- La cobertura de la biblioteca estándar y del gestor de paquetes es desigual.
+  Revisa sus límites documentados antes de depender de una API.
+
+Esta preview no promete estabilidad de sintaxis ni compatibilidad binaria. Los
+cambios pueden requerir migraciones mientras se recopila evidencia y
+retroalimentación.
+
+## Instalación y comandos
+
+Los bundles se publicarán en [GitHub Releases](https://github.com/byral-bo/byle/releases)
+cuando el flujo de release pase. Hasta entonces, compila desde fuente siguiendo
+[`BUILD.md`](../../BUILD.md). Para crear un programa:
+
+```sh
+by new myapp
+cd myapp
+by add http
+by check src/main.by
+by test
+by run
+by build --release
+```
+
+Para un archivo individual:
+
+```sh
+by check examples/hello.by
+by run examples/hello.by
+by build examples/hello.by
+```
+
+La sintaxis de argumentos y las rutas de entrada pueden variar según si se
+trabaja con un proyecto o con un archivo; `by help` muestra los comandos de la
+versión instalada.
+
+## Reportar problemas
+
+Abre un issue en [GitHub](https://github.com/byral-bo/byle/issues) con:
+
+- versión de `by` y salida de `by --version`;
+- versión de macOS y arquitectura (`uname -m`);
+- un ejemplo `.by` mínimo que reproduzca el problema;
+- comando ejecutado, salida completa y resultado esperado;
+- si afecta compilación nativa, ejecución, `std/`, instalación o WASM.
+
+No incluyas secretos ni datos privados en ejemplos o logs.

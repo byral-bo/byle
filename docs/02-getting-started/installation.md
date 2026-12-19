@@ -1,6 +1,6 @@
 # Installation
 
-> How to install Byle. The first 0.x preview is distributed for macOS ARM64;
+> How to install Byle. The first 0.x preview will target macOS ARM64;
 > other targets will be offered after validation.
 
 ## Requirements

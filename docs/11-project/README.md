@@ -12,6 +12,7 @@
 | `status.md` | Project status summary |
 | `release.md` | Release process |
 | `preview-readiness.md` | **Active** — Gates and evidence for the first 0.x.x preview |
+| `preview-notes.md` | Draft user-facing notes for the first 0.x preview; version/publication pending |
 | `ci-cd.md` | GitHub Actions workflows |
 | `benchmarks.md` | Benchmark methodology |
 | `test-checklist.md` | Pre-release test checklist |
