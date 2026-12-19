@@ -103,25 +103,34 @@ count: ^i32 = 0        # mutable
 count += 1
 ```
 
-### Fallible results with `!` — no more exceptions
+### Fallible results with `T!` and `!`
 
 ```byle
-fn parse(s: &str) i32!:
-    n = int(s)?
-    if n < 0: return error("negative")
-    n
+fn divide(a: i32, b: i32) i32!:
+    if b == 0:
+        return error("division by zero")
+    return ok(a / b)
 
-x: i32! = parse("42")
-y = x!                 # propagates the error automatically
+fn double_division(a: i32, b: i32) i32!:
+    value = divide(a, b)!
+    return ok(value * 2)
 ```
 
-### Possibilities with `?` — no more null checks
+### Optional values with `T?` and `none`
 
 ```byle
+struct User:
+    id: i32
+
 fn find_user(id: i32) User?:
-    ...
-user = find_user(1)?
-if user == nil: ...
+    if id < 0:
+        return none
+    return User{id: id}
+
+user = find_user(1)
+match user:
+    some(value): print(value.id.to_str())
+    none: print("missing")
 ```
 
 ### Orthogonal types
@@ -139,53 +148,19 @@ x: ^&[i32]!       # mutable borrow of a list, may error
 
 ```byle
 items = [1, 2, 3]                    # list [i32]
-nums = set{1, 2, 3}                  # set <i32>
-dict = {"name": "byle", "ver": 1}    # dict {str: i32}
-q = queue{1, 2, 3}                   # queue <i32>
-s = stack{"a", "b"}                  # stack <str>
+nums: ^set<i32> = set{1, 2, 3}
+dict = {"name": "byle", "version": "1"} # dict {str: str}
 ```
 
 ---
 
 ## Performance
 
-Byle compiles to native machine code and sits right next to C. Benchmarks on an **Apple M5**, release mode, median of 15 runs. Bar length = relative speed (longer = faster); full length = the fastest language in that test.
-
-```
-Fibonacci (500M iters)          (lower time = faster)
-C     |████████████████████████████|  118 ms
-C++   |███████████████████████████|  121 ms
-Rust  |███████████████████████████|  122 ms
-Byle  |██████████████████████████|  128 ms
-```
-
-```
-Prime Sieve (3M)                (lower time = faster)
-C     |███████████████████████████|  8.5 ms
-C++   |████████████████████████████|  8.3 ms
-Rust  |███████████████████████████|  8.6 ms
-Byle  |██████████████████████|     10.6 ms
-```
-
-```
-String Concat (500k)            (lower time = faster)
-C     |██████|                     8.2 ms
-C++   |███████|                    8.1 ms
-Rust  |████████████████████████████|  1.9 ms
-Byle  |█████|                      10.3 ms
-```
-
-```
-MatMul (100×100)                (lower time = faster)
-C     |████████████████████████████|  6.6 ms
-C++   |███████████████████████████|  6.8 ms
-Rust  |██████████████████████████|  7.2 ms
-Byle  |████████████████████████████|  6.7 ms
-```
-
-**Byle is on par with C** — within **1.0–1.3×** across every benchmark, and competitive with Rust on integer-heavy workloads.
-
-> Benchmark history: [`docs/11-project/benchmarks.md`](docs/11-project/benchmarks.md)
+Byle compiles programs to native machine code through LLVM. There is no
+reproducible benchmark suite for the current preview, so this page makes no
+comparative performance claim. The existing
+[benchmark notes](docs/11-project/benchmarks.md) describe historical `v0.6.0`
+measurements and are not evidence for `v0.9.3`.
 
 ---
 
@@ -248,7 +223,8 @@ by add <package>      # install a package
 
 ## Build from Source
 
-Requires **LLVM 18** and **Rust 1.81+**.
+Requires **LLVM 18** and **Rust 1.88+** to build the compiler from this locked
+workspace.
 
 ```bash
 # Linux (Debian/Ubuntu)

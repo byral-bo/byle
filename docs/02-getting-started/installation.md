@@ -42,7 +42,9 @@ When a platform bundle is published, its installer:
 
 ## Build from Source
 
-Only needed if you want to modify the compiler. Requires **LLVM 18** and **Rust 1.81+**.
+Only needed if you want to modify the compiler. Requires **LLVM 18** and
+**Rust 1.88+**, the minimum declared by the workspace and its locked
+dependencies.
 
 ### Install LLVM 18
 

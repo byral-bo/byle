@@ -1,5 +1,10 @@
 # Byle Benchmark Results
 
+> Archivo histórico de Byle `v0.6.0`, medido en Apple Silicon M3. No representa
+> el compilador `v0.9.3`; el repositorio no contiene actualmente los programas
+> y scripts necesarios para reproducir estas cifras. No usar estos resultados
+> como comparación vigente de rendimiento.
+
 Date: 2026-07-09
 Machine: Apple Silicon M3 (macOS 26.5, ARM64)
 

@@ -252,6 +252,10 @@ run_repeated \
     10 \
     "$BY" run tests/syntax/81_option_owned_aggregate_transfer.by
 run_repeated \
+    "README language examples repeatability" \
+    10 \
+    "$BY" run tests/syntax/95_readme_examples.by
+run_repeated \
     "Owned aggregate Option field cleanup repeatability" \
     10 \
     "$BY" run tests/syntax/82_option_aggregate_field.by

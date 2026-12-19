@@ -34,6 +34,17 @@ fn discard_nested_field():
         item: some(some(OwnedItem { name: "nested-field".clone() }))
     }
 
+fn make_match_option() OwnedItem?:
+    return OwnedItem { name: "returned-match".clone() }
+
+fn consume_returned_option_match() bool:
+    item = make_match_option()
+    match item:
+        some(value):
+            return value.name == "returned-match"
+        none:
+            return false
+
 fn has_balanced_allocations(before_allocations: i64, before_deallocations: i64) bool:
     allocated = by_allocator_allocation_count() - before_allocations
     deallocated = by_allocator_deallocation_count() - before_deallocations
@@ -74,5 +85,13 @@ fn main() i32:
     if not has_balanced_allocations(before_allocations, before_deallocations):
         print("FAIL: nested field Option cleanup is unbalanced\n")
         return 5
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not consume_returned_option_match():
+        print("FAIL: returned Option match changed or lost its payload\n")
+        return 6
+    if not has_balanced_allocations(before_allocations, before_deallocations):
+        print("FAIL: returned Option match cleanup is unbalanced\n")
+        return 7
     print("PASS: all instrumented Option cleanup counts balance\n")
     return 0

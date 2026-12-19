@@ -335,6 +335,48 @@ impl LowerCtx {
             self.finish_block(MirTerminator::Return(MirValue::Local(result_local)));
         } else if let MirType::Struct(name, _) = &self.return_type {
             if name.starts_with("Option__") {
+                let is_none_literal = matches!(
+                    &value,
+                    MirValue::Local(id)
+                        if self.current_block.insts.iter().any(|inst| matches!(
+                            inst,
+                            MirInst::Store {
+                                dest,
+                                value: MirValue::Constant(MirConstant::Void),
+                            } if dest == id
+                        ))
+                );
+                if is_none_literal {
+                    // `none` is lowered as void until its surrounding Option
+                    // type is known. In a return context, construct the actual
+                    // Option representation with the absent discriminant.
+                    let opt_struct = self.return_type.clone();
+                    let opt_local = self.alloc_local("_ret_none", opt_struct.clone());
+                    let disc_ptr = self.alloc_local("_none_disc_ptr", MirType::I32);
+                    self.current_block.insts.push(MirInst::FieldPtr {
+                        dest: disc_ptr,
+                        ptr: opt_local,
+                        field_index: 0,
+                        struct_type: Box::new(opt_struct.clone()),
+                    });
+                    self.current_block.insts.push(MirInst::Store {
+                        dest: disc_ptr,
+                        value: MirValue::Constant(MirConstant::I32(0)),
+                    });
+                    let payload_ptr = self.alloc_local("_none_payload_ptr", MirType::I64);
+                    self.current_block.insts.push(MirInst::FieldPtr {
+                        dest: payload_ptr,
+                        ptr: opt_local,
+                        field_index: 1,
+                        struct_type: Box::new(opt_struct),
+                    });
+                    self.current_block.insts.push(MirInst::Store {
+                        dest: payload_ptr,
+                        value: MirValue::Constant(MirConstant::I64(0)),
+                    });
+                    self.finish_block(MirTerminator::Return(MirValue::Local(opt_local)));
+                    return;
+                }
                 // Return value is already an Option — return as-is.
                 if let MirValue::Local(id) = &value
                     && let Some(MirType::Struct(n, _)) = self.local_types.get(id)

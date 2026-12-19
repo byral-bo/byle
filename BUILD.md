@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- **Rust** 1.81+ (`rustup install stable`)
+- **Rust** 1.88+ (`rustup install stable`); this is the workspace MSRV and is
+  required by the locked dependency set.
 - **LLVM 18** runtime libraries
 - **make**, **gcc**/**clang** (for linking)
 

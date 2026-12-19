@@ -679,13 +679,17 @@ impl BorrowAnalysis {
                                     context.local_types,
                                     context.enum_defs,
                                 )
-                                || is_aggregate_match_temp(
+                                || (is_aggregate_match_temp(
                                     *dest,
                                     context.local_names,
                                     context.local_types,
                                     context.aggregate_names,
                                     context.enum_defs,
-                                );
+                                ) && !is_option_match_temp(
+                                    *dest,
+                                    context.local_names,
+                                    context.local_types,
+                                ));
                         if !borrowed_match_result {
                             alive.remove(src);
                         }
@@ -1036,7 +1040,11 @@ impl BorrowAnalysis {
         for block in &func.basic_blocks {
             for inst in &block.insts {
                 if let MirInst::Load { dest, src } = inst
-                    && move_locals.contains(dest)
+                    && (move_locals.contains(dest)
+                        || (move_locals.contains(src)
+                            && local_types.get(dest).is_some_and(|ty| {
+                                matches!(ty, MirType::Struct(name, _) if name.starts_with("Option__"))
+                            })))
                 {
                     load_sources.insert(*src);
                     load_map.insert(*dest, *src);
@@ -1645,13 +1653,13 @@ impl BorrowAnalysis {
                                 local_types,
                                 context.enum_defs,
                             )
-                            || is_aggregate_match_temp(
+                            || (is_aggregate_match_temp(
                                 *dest,
                                 local_names,
                                 local_types,
                                 context.aggregate_names,
                                 context.enum_defs,
-                            );
+                            ) && !is_option_match_temp(*dest, local_names, local_types));
                     if !borrowed_match_result {
                         self.check_alive(
                             *src,
@@ -2205,6 +2213,17 @@ fn is_result_match_temp(
         && local_types
             .get(&local)
             .is_some_and(|ty| result_payload_type(ty).is_some())
+}
+
+fn is_option_match_temp(
+    local: usize,
+    local_names: &HashMap<usize, String>,
+    local_types: &HashMap<usize, MirType>,
+) -> bool {
+    local_names.get(&local).is_some_and(|name| name == "_mvtmp")
+        && local_types.get(&local).is_some_and(
+            |ty| matches!(ty, MirType::Struct(name, _) if name.starts_with("Option__")),
+        )
 }
 
 fn is_enum_match_temp(

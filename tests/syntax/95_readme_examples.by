@@ -1,0 +1,75 @@
+struct User:
+    id: i32
+
+fn find_user(id: i32) User?:
+    if id < 0:
+        return none
+    return User{id: id}
+
+fn find_id(id: i32) i32?:
+    if id < 0:
+        return none
+    return id
+
+fn divide(a: i32, b: i32) i32!:
+    if b == 0:
+        return error("division by zero")
+    return ok(a / b)
+
+fn double_division(a: i32, b: i32) i32!:
+    value = divide(a, b)!
+    return ok(value * 2)
+
+fn main() i32:
+    name = "Byle"
+    count: ^i32 = 0
+    count += 1
+    if name != "Byle" or count != 1:
+        print("FAIL: README variables")
+        return 1
+
+    match double_division(84, 2):
+        ok(value):
+            if value != 84:
+                print("FAIL: README fallible result")
+                return 2
+        error(message):
+            print(message)
+            return 3
+
+    user = find_user(1)
+    match user:
+        some(value):
+            if value.id != 1:
+                print("FAIL: README optional value")
+                return 4
+        none:
+            print("FAIL: README optional absence")
+            return 5
+    match find_user(-1):
+        some(_):
+            print("FAIL: README none return selected some")
+            return 9
+        none:
+            print("README none return: ok")
+    match find_id(-1):
+        some(_):
+            print("FAIL: scalar none return selected some")
+            return 10
+        none:
+            print("scalar none return: ok")
+
+    items = [1, 2, 3]
+    nums: ^set<i32> = set{1, 2, 3}
+    dict = {"name": "byle", "version": "1"}
+    if items.len() != 3:
+        print("FAIL: README list")
+        return 6
+    if nums.contains(2) == false:
+        print("FAIL: README set")
+        return 7
+    if dict["version"] != "1":
+        print("FAIL: README dictionary")
+        return 8
+    print("README examples: ok")
+    return 0
