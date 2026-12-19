@@ -7,8 +7,8 @@ struct ClassDeclParts {
     start_pos: usize,
     name: String,
     type_params: Vec<TypeParam>,
-    parent: Option<String>,
-    contracts: Vec<String>,
+    parent: Option<AstType>,
+    contracts: Vec<AstType>,
     members: Vec<ClassMember>,
     is_abstract: bool,
     is_final: bool,
@@ -571,8 +571,8 @@ impl Parser {
 
         // `class Name :: Parent, Contract1, Contract2:`
         // `::` is lexed as two consecutive Colons (not ConstDecl)
-        let mut parent: Option<String> = None;
-        let mut contracts: Vec<String> = Vec::new();
+        let mut parent: Option<AstType> = None;
+        let mut contracts: Vec<AstType> = Vec::new();
 
         if self.at(TokenKind::Colon) {
             let saved = self.pos;
@@ -580,32 +580,22 @@ impl Parser {
             if self.at(TokenKind::Colon) {
                 // second colon → :: syntax
                 self.advance();
-                if !self.at_identifier() {
-                    return Err("expected a class or contract name after '::'".to_string());
-                }
-                // Parse comma-separated simple names. Generic base arguments
-                // are rejected explicitly until the AST and lowering retain
-                // their substitutions across the inheritance chain.
-                let mut items: Vec<String> = Vec::new();
-                items.push(self.eat_identifier());
-                if self.at(TokenKind::Less) {
-                    return Err("generic class or contract bases are not supported yet".to_string());
-                }
+                let mut items: Vec<AstType> = Vec::new();
+                items.push(self.parse_base_type()?);
                 while self.at(TokenKind::Comma) {
                     self.advance();
                     if !self.at_identifier() {
                         return Err("expected a base name after ','".to_string());
                     }
-                    let item = self.eat_identifier();
-                    if items.contains(&item) {
-                        return Err(format!("duplicate base '{item}' in class declaration"));
+                    let item = self.parse_base_type()?;
+                    let item_name = item.nominal_base().map(|(name, _)| name).unwrap_or("");
+                    if items.iter().any(|base| {
+                        base.nominal_base()
+                            .is_some_and(|(name, _)| name == item_name)
+                    }) {
+                        return Err(format!("duplicate base '{item_name}' in class declaration"));
                     }
                     items.push(item);
-                    if self.at(TokenKind::Less) {
-                        return Err(
-                            "generic class or contract bases are not supported yet".to_string()
-                        );
-                    }
                 }
                 // First item = parent (if it exists), rest = contracts
                 if !items.is_empty() {
@@ -631,6 +621,17 @@ impl Parser {
             is_abstract,
             is_final,
         })
+    }
+
+    fn parse_base_type(&mut self) -> Result<AstType, String> {
+        if !self.at_identifier() {
+            return Err("expected a class or contract name after '::'".to_string());
+        }
+        let base = self.parse_type()?;
+        if base.nominal_base().is_none() {
+            return Err("expected a class or contract name in base list".to_string());
+        }
+        Ok(base)
     }
 
     fn make_class_decl(&self, parts: ClassDeclParts) -> Result<Decl, String> {
@@ -1026,9 +1027,11 @@ impl Parser {
         let start = self.pos;
         self.advance(); // contract
         let name = self.eat_identifier();
-        if self.at(TokenKind::Less) {
-            return Err("generic contracts are not supported yet".to_string());
-        }
+        let type_params = if self.at(TokenKind::Less) {
+            self.parse_type_params()?
+        } else {
+            vec![]
+        };
         self.expect(TokenKind::Colon)?;
         if self.at(TokenKind::Newline) {
             self.advance();
@@ -1076,6 +1079,7 @@ impl Parser {
         }
         Ok(ContractDecl {
             name,
+            type_params,
             methods,
             span: self.span_from(start),
         })

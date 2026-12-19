@@ -41,7 +41,9 @@ fn desugar_decl_with_contracts(
             let mut c2 = c.clone();
             // If the parent is actually a contract, move it to contracts
             if let Some(ref parent) = c2.parent
-                && contract_names.contains(parent.as_str())
+                && parent
+                    .nominal_base()
+                    .is_some_and(|(name, _)| contract_names.contains(name))
             {
                 c2.contracts.push(parent.clone());
                 c2.parent = None;
@@ -51,7 +53,9 @@ fn desugar_decl_with_contracts(
         Decl::AbstractClass(a) => {
             let mut a2 = a.clone();
             if let Some(ref parent) = a2.parent
-                && contract_names.contains(parent.as_str())
+                && parent
+                    .nominal_base()
+                    .is_some_and(|(name, _)| contract_names.contains(name))
             {
                 a2.contracts.push(parent.clone());
                 a2.parent = None;

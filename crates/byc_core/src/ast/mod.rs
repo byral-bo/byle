@@ -124,6 +124,17 @@ pub enum AstType {
     },
 }
 
+impl AstType {
+    /// Name of a nominal class/contract base and its explicit type arguments.
+    pub fn nominal_base(&self) -> Option<(&str, &[AstType])> {
+        match self {
+            Self::User { name, .. } => Some((name, &[])),
+            Self::Generic { name, args, .. } => Some((name, args)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParamMode {
     /// `s: T` — owned (move by default, except Copy types)
@@ -284,8 +295,8 @@ pub struct ClassDecl {
     pub name: String,
     pub is_final: bool,
     pub type_params: Vec<TypeParam>,
-    pub parent: Option<String>,
-    pub contracts: Vec<String>,
+    pub parent: Option<AstType>,
+    pub contracts: Vec<AstType>,
     pub members: Vec<ClassMember>,
     pub span: Span,
 }
@@ -294,8 +305,8 @@ pub struct ClassDecl {
 pub struct AbstractClassDecl {
     pub name: String,
     pub type_params: Vec<TypeParam>,
-    pub parent: Option<String>,
-    pub contracts: Vec<String>,
+    pub parent: Option<AstType>,
+    pub contracts: Vec<AstType>,
     pub members: Vec<ClassMember>,
     pub span: Span,
 }
@@ -327,6 +338,7 @@ pub struct Constructor {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContractDecl {
     pub name: String,
+    pub type_params: Vec<TypeParam>,
     pub methods: Vec<ContractMethod>,
     pub span: Span,
 }
@@ -768,12 +780,11 @@ pub fn normalize_contract_only_bases(declarations: &mut [Decl]) {
             Decl::AbstractClass(class) => (&mut class.parent, &mut class.contracts),
             _ => continue,
         };
-        let contract_base = parent
-            .as_ref()
-            .filter(|name| {
-                contract_names.contains(name.as_str()) && !class_names.contains(name.as_str())
+        let contract_base = parent.as_ref().and_then(|base| {
+            base.nominal_base().and_then(|(name, _)| {
+                (contract_names.contains(name) && !class_names.contains(name)).then(|| base.clone())
             })
-            .cloned();
+        });
         if let Some(contract) = contract_base {
             *parent = None;
             contracts.insert(0, contract);
@@ -1096,7 +1107,18 @@ impl DisplayDepth for Constructor {
 impl DisplayDepth for ContractDecl {
     fn fmt_depth(&self, f: &mut fmt::Formatter<'_>, d: usize) -> fmt::Result {
         write_indent(f, d)?;
-        writeln!(f, "Contract name=\"{}\"", self.name)?;
+        write!(f, "Contract name=\"{}\"", self.name)?;
+        if !self.type_params.is_empty() {
+            write!(f, "<")?;
+            for (index, parameter) in self.type_params.iter().enumerate() {
+                if index > 0 {
+                    write!(f, ", ")?;
+                }
+                write!(f, "{}", parameter.name)?;
+            }
+            write!(f, ">")?;
+        }
+        writeln!(f)?;
         for method in &self.methods {
             method.fmt_depth(f, d + 1)?;
         }

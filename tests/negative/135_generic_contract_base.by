@@ -1,9 +1,9 @@
 contract Convert<T>:
-    fn convert(value: T) T
+    fn convert(value: i32) i32
 
-class StringConverter :: Convert<str>:
-    fn convert(value: str) str:
+class StringConverter :: Convert<i32>:
+    fn convert(value: i32) i32:
         return value
 
 fn main():
-    pass
+    return

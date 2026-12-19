@@ -24,11 +24,16 @@
 - [x] Documentar y probar el límite actual: no se admiten argumentos genéricos
   en clases padre ni contracts base (`Parent<T>`, `Contract<T>`); tampoco se
   admiten declaraciones `contract Name<T>`.
-- [ ] Implementar bases genéricas para el preview: AST debe conservar el tipo
-  base y sus argumentos; contracts deben declarar parámetros de tipo; el
-  análisis debe sustituir tipos, validar aridad/constraints y comprobar
-  overrides; MIR/codegen deben especializar campos, métodos y constructores
-  heredados y su limpieza.
+- [x] Parser/AST preservan `Parent<T>`, `Contract<T>` y parámetros genéricos de
+  contracts; el formatter conserva su sintaxis. Todavía se rechazan en
+  semántica.
+- [ ] Resolver semánticamente aridad, constraints, sustitución de argumentos y
+  compatibilidad de overrides/contracts genéricos.
+- [ ] Especializar en MIR/codegen campos, métodos y constructores heredados,
+  layout y limpieza de valores propietarios.
+- [ ] Seguir el diseño propuesto en
+  [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md); cualquier ajuste
+  a la sintaxis normativa se revisa contra el diseño de `::` ya aceptado.
 - [ ] Probar bases genéricas reenviadas y concretas (`Parent<T>`, `Parent<i32>`),
   argumentos anidados, generic contracts, herencia multinivel, imports y
   diagnósticos de aridad/constraints/final/ciclos; agregar casos nativos y
@@ -87,4 +92,4 @@ reenviada, contratos, imports y diagnósticos negativos.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
-| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 | Parcial: E2E, frontend, semántica, Clippy del frontend y links pasan; puerta completa pendiente | `scripts/test-by.sh ./target/release/by` (301/301); `cargo test -p byc_frontend -p byc_semantic --locked` (170/170); `cargo clippy -p byc_frontend --locked -- -D warnings`; `python3 scripts/check-markdown-links.py` |
+| 2026-12-18 | árbol de trabajo revisado | macOS ARM64 | Parcial: compilación, workspace, Clippy, E2E y docs pasan; gate pre-release, allocator, reproducibilidad de bundles e instalación limpia pendientes | `cargo build --release --bin by --locked`; `cargo test --workspace --locked --quiet` (436 PASS); `cargo clippy --workspace --locked -- -D warnings`; `scripts/test-by.sh ./target/release/by` (301 PASS, 0 FAIL); `python3 scripts/check-markdown-links.py` (254 archivos); `cargo fmt --all -- --check`; `git diff --check`. Aviso conocido del linker Homebrew `libunwind`. |

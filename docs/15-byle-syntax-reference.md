@@ -422,11 +422,12 @@ hereda de `Parent` y conforma `Drawable`, mientras que
 contracts también pueden listarse solos como `class Shape :: Drawable, Clickable:`.
 El orden contract primero y clase después, y la lista de dos clases padre, se
 rechazan. `::` no puede quedar vacío: debe llevar al menos una clase o
-contract, y la lista no admite nombres repetidos ni coma final. Las bases
-actualmente se escriben con nombres simples; los
-argumentos genéricos en bases de clase o contract todavía no están
-implementados y se rechazan explícitamente. Las declaraciones `contract`
-tampoco admiten parámetros genéricos actualmente. Los métodos
+contract, y la lista no admite nombres repetidos ni coma final. El parser
+preserva argumentos genéricos en el AST, pero el análisis semántico todavía
+los rechaza en bases de clase o contract. Las declaraciones `contract<T>`
+también se parsean, pero se rechazan semánticamente hasta implementar
+sustitución genérica completa. La propuesta para completar esta capacidad está
+en el [RFC-0006](10-design/rfc/0006-generic-class-bases.md). Los métodos
 requeridos por un contract deben ser públicos; los nombres de base no
 resueltos o que no designen clase/contract se rechazan. Una implementación
 `_method` o `__method` se rechaza con `BYLE-E0022`. La conformidad se comprueba estáticamente, y los

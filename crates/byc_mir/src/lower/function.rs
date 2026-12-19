@@ -231,14 +231,15 @@ impl super::Lowerer {
         struct_defs: &std::collections::HashMap<String, Vec<(String, MirType)>>,
     ) -> Vec<(String, MirType)> {
         let mut fields = Vec::new();
-        if let Some(ref parent_name) = c.parent {
+        if let Some((parent_name, _parent_args)) = c.parent.as_ref().and_then(AstType::nominal_base)
+        {
             if let Some(parent_fields) = struct_defs.get(parent_name).filter(|f| !f.is_empty()) {
                 fields.extend(parent_fields.clone());
             } else {
                 for decl in &program.declarations {
                     let parent_class = match decl {
-                        Decl::Class(parent) if &parent.name == parent_name => Some(parent.clone()),
-                        Decl::AbstractClass(parent) if &parent.name == parent_name => {
+                        Decl::Class(parent) if parent.name == parent_name => Some(parent.clone()),
+                        Decl::AbstractClass(parent) if parent.name == parent_name => {
                             Some(super::abstract_class_as_class(parent))
                         }
                         _ => None,

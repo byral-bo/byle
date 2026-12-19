@@ -210,7 +210,8 @@ impl Lowerer {
             let Decl::Class(class) = declaration else {
                 continue;
             };
-            let Some(parent_name) = class.parent.as_deref() else {
+            let Some((parent_name, _)) = class.parent.as_ref().and_then(AstType::nominal_base)
+            else {
                 continue;
             };
             if class
@@ -433,8 +434,9 @@ impl Lowerer {
                 }
                 let mut defaults = class
                     .parent
-                    .as_deref()
-                    .and_then(|parent_name| {
+                    .as_ref()
+                    .and_then(AstType::nominal_base)
+                    .and_then(|(parent_name, _)| {
                         program.declarations.iter().find_map(|decl| match decl {
                             Decl::Class(parent) if parent.name == parent_name => {
                                 Some(collect_defaults(parent, program, visited))
@@ -603,7 +605,13 @@ impl Lowerer {
                     _ => None,
                 };
                 if let Some(c) = class {
-                    class_parent_map.insert(c.name.clone(), c.parent.clone());
+                    class_parent_map.insert(
+                        c.name.clone(),
+                        c.parent
+                            .as_ref()
+                            .and_then(AstType::nominal_base)
+                            .map(|(name, _)| name.to_string()),
+                    );
                     if !c.type_params.is_empty() {
                         // Generic class — store methods as templates for lazy monomorphization
                         let mut class_methods = Vec::new();

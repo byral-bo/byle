@@ -296,6 +296,18 @@ impl TypeChecker {
                     }
                 }
                 Decl::Contract(contract) => {
+                    if !contract.type_params.is_empty() {
+                        self.reporter.report(
+                            Diagnostic::error(
+                                ErrorCode::E0001,
+                                format!(
+                                    "generic contract '{}' is not supported yet",
+                                    contract.name
+                                ),
+                            )
+                            .with_span(contract.span),
+                        );
+                    }
                     for method in &contract.methods {
                         if let Some(return_type) = &method.return_type {
                             self.reject_borrowed_storage_type(
@@ -580,7 +592,7 @@ impl TypeChecker {
             }
         }
         // Walk inheritance chain
-        if let Some(parent_name) = &class_decl.parent
+        if let Some((parent_name, _)) = class_decl.parent.as_ref().and_then(AstType::nominal_base)
             && let Some(sym) = self.symbols.lookup(parent_name)
             && let SymKind::Class(parent_decl) = &sym.kind
         {
@@ -614,7 +626,7 @@ impl TypeChecker {
                 _ => {}
             }
         }
-        if let Some(parent_name) = &class_decl.parent {
+        if let Some((parent_name, _)) = class_decl.parent.as_ref().and_then(AstType::nominal_base) {
             let parent_decl = if let Some(sym) = self.symbols.lookup(parent_name) {
                 if let SymKind::Class(parent_decl) = &sym.kind {
                     Some(parent_decl.clone())
@@ -640,7 +652,7 @@ impl TypeChecker {
                 _ => None,
             })
             .or_else(|| {
-                let parent_name = class_decl.parent.as_ref()?;
+                let (parent_name, _) = class_decl.parent.as_ref()?.nominal_base()?;
                 let parent = self.symbols.lookup(parent_name).and_then(|symbol| {
                     if let SymKind::Class(class) = &symbol.kind {
                         Some(class.clone())
@@ -787,7 +799,11 @@ impl TypeChecker {
                     _ => {}
                 }
             }
-            current = class.parent;
+            current = class
+                .parent
+                .as_ref()
+                .and_then(AstType::nominal_base)
+                .map(|(name, _)| name.to_string());
         }
         None
     }
@@ -804,7 +820,11 @@ impl TypeChecker {
             }
             current = self.symbols.lookup(&name).and_then(|symbol| {
                 if let SymKind::Class(class) = &symbol.kind {
-                    class.parent.clone()
+                    class
+                        .parent
+                        .as_ref()
+                        .and_then(AstType::nominal_base)
+                        .map(|(name, _)| name.to_string())
                 } else {
                     None
                 }
@@ -820,11 +840,14 @@ impl TypeChecker {
         let SymKind::Class(class) = &symbol.kind else {
             return false;
         };
-        class.contracts.iter().any(|name| name == contract_name)
-            || class
-                .parent
-                .as_deref()
-                .is_some_and(|parent| self.class_implements_contract(parent, contract_name))
+        class.contracts.iter().any(|base| {
+            base.nominal_base()
+                .is_some_and(|(name, _)| name == contract_name)
+        }) || class
+            .parent
+            .as_ref()
+            .and_then(AstType::nominal_base)
+            .is_some_and(|(parent, _)| self.class_implements_contract(parent, contract_name))
     }
 
     fn check_member_visibility(&mut self, object_type: &Type, property: &str, span: Span) {
@@ -864,7 +887,11 @@ impl TypeChecker {
             .as_deref()
             .and_then(|name| self.symbols.lookup(name))
             .and_then(|symbol| match &symbol.kind {
-                SymKind::Class(class) => class.parent.as_deref(),
+                SymKind::Class(class) => class
+                    .parent
+                    .as_ref()
+                    .and_then(AstType::nominal_base)
+                    .map(|(name, _)| name),
                 _ => None,
             })
             .and_then(|name| self.symbols.lookup(name))
@@ -949,9 +976,23 @@ impl TypeChecker {
                 self.reject_borrowed_storage_type(type_, span, context);
             }
         }
-        if let Some(base_name) = &c.parent {
+        if let Some((base_name, base_args)) = c.parent.as_ref().and_then(AstType::nominal_base) {
             match self.symbols.lookup(base_name) {
-                Some(symbol) if matches!(&symbol.kind, SymKind::Class(_)) => {}
+                Some(symbol) if matches!(&symbol.kind, SymKind::Class(_)) => {
+                    let generic_parent = matches!(
+                        &symbol.kind,
+                        SymKind::Class(parent) if !parent.type_params.is_empty()
+                    );
+                    if generic_parent || !base_args.is_empty() {
+                        self.reporter.report(
+                            Diagnostic::error(
+                                ErrorCode::E0001,
+                                format!("generic class base '{base_name}' is not supported yet"),
+                            )
+                            .with_span(c.span),
+                        );
+                    }
+                }
                 Some(_) => self.reporter.report(
                     Diagnostic::error(
                         ErrorCode::E0001,
@@ -968,7 +1009,7 @@ impl TypeChecker {
                 ),
             }
         }
-        if let Some(parent_name) = &c.parent
+        if let Some((parent_name, _)) = c.parent.as_ref().and_then(AstType::nominal_base)
             && let Some(parent_symbol) = self.symbols.lookup(parent_name)
             && let SymKind::Class(parent_class) = &parent_symbol.kind
             && parent_class.is_final
@@ -981,8 +1022,8 @@ impl TypeChecker {
                 .with_span(c.span),
             );
         }
-        if let Some(parent_name) = &c.parent {
-            let mut ancestor = Some(parent_name.clone());
+        if let Some((parent_name, _)) = c.parent.as_ref().and_then(AstType::nominal_base) {
+            let mut ancestor = Some(parent_name.to_string());
             let mut seen = std::collections::HashSet::new();
             let mut checked_fields = std::collections::HashSet::new();
             while let Some(name) = ancestor {
@@ -1027,7 +1068,11 @@ impl TypeChecker {
                         }
                     }
                 }
-                ancestor = parent_class.parent.clone();
+                ancestor = parent_class
+                    .parent
+                    .as_ref()
+                    .and_then(AstType::nominal_base)
+                    .map(|(name, _)| name.to_string());
             }
         }
         let previous_class = self.current_class.replace(c.name.clone());
@@ -1082,7 +1127,9 @@ impl TypeChecker {
                     && ctor.span.start == c.span.start;
                 let parent_constructor = c
                     .parent
-                    .as_deref()
+                    .as_ref()
+                    .and_then(AstType::nominal_base)
+                    .map(|(name, _)| name)
                     .and_then(|name| self.symbols.lookup(name))
                     .and_then(|symbol| match &symbol.kind {
                         SymKind::Class(parent) => parent.members.iter().find_map(|member| {
@@ -1145,7 +1192,11 @@ impl TypeChecker {
                 // chaining syntax yet, so silently returning an uninitialized
                 // base subobject would be unsafe.
                 if !required_fields.is_empty() {
-                    let mut parent_name = c.parent.clone();
+                    let mut parent_name = c
+                        .parent
+                        .as_ref()
+                        .and_then(AstType::nominal_base)
+                        .map(|(name, _)| name.to_string());
                     let mut seen = std::collections::HashSet::new();
                     while let Some(name) = parent_name {
                         if !seen.insert(name.clone()) {
@@ -1174,7 +1225,11 @@ impl TypeChecker {
                                 }
                             }
                         }
-                        parent_name = parent_class.parent.clone();
+                        parent_name = parent_class
+                            .parent
+                            .as_ref()
+                            .and_then(AstType::nominal_base)
+                            .map(|(name, _)| name.to_string());
                     }
                 }
                 for field_name in required_fields {
@@ -1215,7 +1270,7 @@ impl TypeChecker {
         }
 
         // If this class has a parent, enforce that all abstract methods are implemented
-        if let Some(parent_name) = &c.parent
+        if let Some((parent_name, _)) = c.parent.as_ref().and_then(AstType::nominal_base)
             && let Some(parent_sym) = self.symbols.lookup(parent_name)
             && let SymKind::Class(parent_class) = &parent_sym.kind
         {
@@ -2874,8 +2929,9 @@ impl TypeChecker {
                         && let Some(symbol) = self.symbols.lookup(class_name)
                         && let SymKind::Class(class) = &symbol.kind
                         && let Some(parent) = &class.parent
+                        && let Some((parent_name, _)) = parent.nominal_base()
                     {
-                        return Type::Named(parent.clone());
+                        return Type::Named(parent_name.to_string());
                     }
                     self.reporter.report(
                         Diagnostic::error(ErrorCode::E0009, "'super' requires a parent class")
@@ -3435,7 +3491,11 @@ impl TypeChecker {
                         .as_ref()
                         .and_then(|name| self.symbols.lookup(name))
                         .and_then(|symbol| match &symbol.kind {
-                            SymKind::Class(class) => class.parent.clone(),
+                            SymKind::Class(class) => class
+                                .parent
+                                .as_ref()
+                                .and_then(AstType::nominal_base)
+                                .map(|(name, _)| name.to_string()),
                             _ => None,
                         });
                     let mut found = false;
@@ -3454,7 +3514,11 @@ impl TypeChecker {
                             found = true;
                             break;
                         }
-                        cursor = class.parent;
+                        cursor = class
+                            .parent
+                            .as_ref()
+                            .and_then(AstType::nominal_base)
+                            .map(|(name, _)| name.to_string());
                     }
                     if !found {
                         self.reporter.report(
@@ -4213,7 +4277,8 @@ impl TypeChecker {
                                 && ctor.params.is_empty()
                                 && arg_count > 0
                                 && c.parent.is_some()
-                                && let Some(parent_name) = &c.parent
+                                && let Some((parent_name, _)) =
+                                    c.parent.as_ref().and_then(AstType::nominal_base)
                                 && let Some(parent_sym) = self.symbols.lookup(parent_name)
                                 && let SymKind::Class(pc) = &parent_sym.kind
                                 && let Some(p_ctor) = pc.members.iter().find_map(|m| {
@@ -4796,7 +4861,9 @@ impl TypeChecker {
                         }
                         let mut fields = class
                             .parent
-                            .as_deref()
+                            .as_ref()
+                            .and_then(AstType::nominal_base)
+                            .map(|(name, _)| name)
                             .and_then(|parent| symbols.lookup(parent))
                             .and_then(|parent| match &parent.kind {
                                 SymKind::Class(parent) => {

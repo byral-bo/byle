@@ -293,6 +293,12 @@ for f in tests/negative/*.by; do
         run_expected_fail_with_output "$f" "$f:1:1" "$BY" check "$f"
     elif [ "$f" = "tests/negative/13_private_contract_implementation.by" ]; then
         run_expected_fail_with_output "$f" "BYLE-E0022" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/134_generic_class_base.by" ]; then
+        run_expected_fail_with_output "$f" "generic class base 'Parent' is not supported yet" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/135_generic_contract_base.by" ]; then
+        run_expected_fail_with_output "$f" "generic contract base 'Convert' is not supported yet" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/138_generic_contract_declaration.by" ]; then
+        run_expected_fail_with_output "$f" "generic contract 'Convert' is not supported yet" "$BY" check "$f"
     elif [ "$f" = "tests/negative/32_unclosed_string_interpolation.by" ]; then
         run_expected_fail_with_output "$f" "unterminated string interpolation" "$BY" check "$f"
     elif [ "$f" = "tests/negative/33_unsupported_string_interpolation_type.by" ]; then

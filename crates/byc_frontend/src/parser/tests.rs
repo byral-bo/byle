@@ -182,7 +182,10 @@ contract Drawable:
             panic!("expected class declaration");
         };
         assert_eq!(circle.parent, None);
-        assert_eq!(circle.contracts, ["Drawable"]);
+        assert_eq!(
+            circle.contracts[0].nominal_base().map(|(name, _)| name),
+            Some("Drawable")
+        );
     }
 
     #[test]
@@ -191,8 +194,22 @@ contract Drawable:
         let Decl::Class(circle) = &p.declarations[0] else {
             panic!("expected class declaration");
         };
-        assert_eq!(circle.parent.as_deref(), Some("Shape"));
-        assert_eq!(circle.contracts, ["Drawable", "Serializable"]);
+        assert_eq!(
+            circle
+                .parent
+                .as_ref()
+                .and_then(AstType::nominal_base)
+                .map(|(name, _)| name),
+            Some("Shape")
+        );
+        assert_eq!(
+            circle
+                .contracts
+                .iter()
+                .filter_map(|base| base.nominal_base().map(|(name, _)| name))
+                .collect::<Vec<_>>(),
+            ["Drawable", "Serializable"]
+        );
     }
 
     #[test]
@@ -206,10 +223,19 @@ contract Drawable:
     }
 
     #[test]
-    fn inheritance_bases_are_simple_names_without_type_arguments() {
-        let error =
-            parse("class Base<T>:\n    pass\n\nclass Child :: Base<i32>:\n    pass\n").unwrap_err();
-        assert!(error.contains("generic class or contract bases are not supported yet"));
+    fn inheritance_base_arguments_are_preserved_in_the_ast() {
+        let program =
+            parse("class Base<T>:\n    pass\n\nclass Child :: Base<Wrap<i32>>:\n    pass\n")
+                .unwrap();
+        let Decl::Class(child) = &program.declarations[1] else {
+            panic!("expected child class");
+        };
+        let Some(AstType::Generic { name, args, .. }) = child.parent.as_ref() else {
+            panic!("expected generic parent type");
+        };
+        assert_eq!(name, "Base");
+        assert_eq!(args.len(), 1);
+        assert!(matches!(&args[0], AstType::Generic { name, .. } if name == "Wrap"));
     }
 
     #[test]
@@ -228,9 +254,13 @@ contract Drawable:
     }
 
     #[test]
-    fn generic_contract_declarations_are_rejected_explicitly() {
-        let error = parse("contract Convert<T>:\n    fn convert(value: T) T\n").unwrap_err();
-        assert!(error.contains("generic contracts are not supported yet"));
+    fn generic_contract_declarations_preserve_type_parameters() {
+        let program = parse("contract Convert<T>:\n    fn convert(value: T) T\n").unwrap();
+        let Decl::Contract(contract) = &program.declarations[0] else {
+            panic!("expected contract declaration");
+        };
+        assert_eq!(contract.type_params.len(), 1);
+        assert_eq!(contract.type_params[0].name, "T");
     }
 
     #[test]

@@ -1052,10 +1052,11 @@ impl Pipeline {
                 .filter_map(|d| {
                     if let byc_core::ast::Decl::Class(c) = d {
                         c.parent.as_ref().and_then(|p| {
-                            if class_names.contains(p) {
+                            let (name, _) = p.nominal_base()?;
+                            if class_names.contains(name) {
                                 None
                             } else {
-                                Some(p.clone())
+                                Some(name.to_string())
                             }
                         })
                     } else {
@@ -1071,8 +1072,10 @@ impl Pipeline {
                         let missing: Vec<String> = c
                             .contracts
                             .iter()
-                            .filter(|ct| !contract_names.contains(ct.as_str()))
-                            .cloned()
+                            .filter_map(|base| {
+                                let (name, _) = base.nominal_base()?;
+                                (!contract_names.contains(name)).then(|| name.to_string())
+                            })
                             .collect();
                         if missing.is_empty() {
                             None

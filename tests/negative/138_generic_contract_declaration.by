@@ -1,9 +1,5 @@
 contract Convert<T>:
     fn convert(value: T) T
 
-class StringConverter :: Convert:
-    fn convert(value: str) str:
-        return value
-
 fn main():
-    pass
+    return

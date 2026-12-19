@@ -328,7 +328,14 @@ impl LanguageServer {
                     if c.contracts.is_empty() {
                         None
                     } else {
-                        Some(c.contracts.clone())
+                        Some(
+                            c.contracts
+                                .iter()
+                                .filter_map(|base| {
+                                    base.nominal_base().map(|(name, _)| name.to_string())
+                                })
+                                .collect::<Vec<_>>(),
+                        )
                     }
                 } else {
                     None

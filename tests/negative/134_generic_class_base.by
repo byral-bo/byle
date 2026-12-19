@@ -2,7 +2,7 @@ class Parent<T>:
     value: T
 
 class Child<T> :: Parent<T>:
-    pass
+    child_value: T
 
 fn main():
-    pass
+    return

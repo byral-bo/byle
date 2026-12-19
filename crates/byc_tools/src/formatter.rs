@@ -436,13 +436,20 @@ impl Formatter {
             write!(out, "class {}", c.name).unwrap();
         }
         self.write_type_params(out, &c.type_params);
-        let mut bases = Vec::new();
-        if let Some(parent) = &c.parent {
-            bases.push(parent.as_str());
-        }
-        bases.extend(c.contracts.iter().map(String::as_str));
-        if !bases.is_empty() {
-            write!(out, " :: {}", bases.join(", ")).unwrap();
+        if c.parent.is_some() || !c.contracts.is_empty() {
+            out.push_str(" :: ");
+            let mut first = true;
+            if let Some(parent) = &c.parent {
+                self.write_type(out, parent);
+                first = false;
+            }
+            for contract in &c.contracts {
+                if !first {
+                    out.push_str(", ");
+                }
+                self.write_type(out, contract);
+                first = false;
+            }
         }
         out.push_str(":\n");
         for member in &c.members {
@@ -519,7 +526,9 @@ impl Formatter {
 
     fn write_contract(&mut self, out: &mut String, c: &ContractDecl, depth: usize) {
         self.indent(out, depth);
-        writeln!(out, "contract {}:", c.name).unwrap();
+        write!(out, "contract {}", c.name).unwrap();
+        self.write_type_params(out, &c.type_params);
+        out.push_str(":\n");
         for method in &c.methods {
             self.indent(out, depth + 1);
             write!(out, "fn {}(", method.name).unwrap();
@@ -1195,5 +1204,19 @@ mod tests {
             "{formatted}"
         );
         assert!(!formatted.contains("implements"), "{formatted}");
+    }
+
+    #[test]
+    fn formatter_preserves_generic_bases_and_contract_parameters() {
+        let formatted = Formatter::new()
+            .format(
+                "contract Convert<T>:\n    fn convert(value: T) T\n\nclass Parent<T>:\n    pass\n\nclass Child<U> :: Parent<Wrap<U>>, Convert<U>:\n    pass\n",
+            )
+            .unwrap();
+        assert!(formatted.contains("contract Convert<T>:"), "{formatted}");
+        assert!(
+            formatted.contains("class Child<U> :: Parent<Wrap<U>>, Convert<U>:"),
+            "{formatted}"
+        );
     }
 }

@@ -1,0 +1,104 @@
+# RFC-0006: bases genéricas para clases y contracts
+
+**Estado:** implementación parcial en AST/parser/formatter; semántica, MIR y
+codegen siguen pendientes de validación end-to-end.
+**Fecha:** 2026-12-18
+
+Este RFC propone una extensión compatible con la sintaxis `::` ya definida en
+la referencia. No cambia la cardinalidad ni el orden de las bases. Mientras la
+implementación completa no pase las pruebas descritas aquí, el análisis
+semántico debe rechazar argumentos genéricos en bases y contracts genéricos,
+aunque el parser pueda preservarlos en el AST.
+
+## Contexto
+
+Byle ya declara clases genéricas y permite instanciarlas, pero las declaraciones
+de clase guardaban el padre como un nombre simple y `ContractDecl` no tenía
+parámetros de tipo. Por ello
+no se pueden expresar ni especializar la relación de herencia ni los tipos que
+un contract requiere.
+
+La sintaxis `Parent<T>` en una base no funcionaba en el commit anterior a la
+migración de esta revisión: el parser consumía identificadores simples y el AST
+no podía conservar los argumentos. Ahora el parser los preserva, pero el
+semántico aún los rechaza. La nueva capacidad debe atravesar AST/HIR,
+resolución semántica, MIR, codegen, layout y limpieza de valores propietarios.
+
+## Sintaxis propuesta
+
+```by
+class Parent<T>:
+    value: T
+
+class Child<T> :: Parent<T>:
+    pass
+
+class FixedChild :: Parent<i32>:
+    pass
+
+contract Encodable<T>:
+    fn encode(value: T) str
+
+class StringEncoder :: Encodable<str>:
+    fn encode(value: str) str:
+        return value
+```
+
+La lista conserva la regla existente: cero o una clase padre como primer
+elemento, seguida por contracts; si el primer elemento es un contract, todos
+son contracts. Los argumentos de tipo se aplican al nombre base y no cambian
+esta clasificación.
+
+## Reglas semánticas propuestas
+
+1. Cada base genérica debe aportar exactamente la aridad declarada. Una base
+   no genérica no acepta argumentos.
+2. Los argumentos pueden ser parámetros de la clase derivada, tipos concretos
+   o tipos genéricos anidados. No hay inferencia ni aplicación parcial en una
+   cláusula de bases.
+3. Se verifican constraints del padre/contract en el entorno de parámetros de
+   la clase derivada.
+4. Los tipos de campos, propiedades, constructores y métodos heredados se
+   sustituyen con los argumentos de la base antes de resolver usos y overrides.
+   Una firma override debe coincidir después de esa sustitución.
+5. Una implementación de contract genérico se valida contra sus firmas ya
+   especializadas. Un método que declara sus propios parámetros genéricos
+   sigue sujeto a la limitación independiente de monomorfización de métodos.
+6. Se conserva como máximo una clase padre. Ciclos de herencia, bases repetidas
+   o dos instanciaciones incompatibles del mismo contract se diagnostican.
+7. `super(...)`, constructores sintetizados, layouts y drop glue usan la misma
+   especialización que el resto de la clase. El ABI y las reglas de ownership
+   de contracts no cambian por esta propuesta.
+
+## Diagnósticos y compatibilidad
+
+Los errores de aridad, constraints incumplidas, override incompatible, ciclo,
+base final y contract no implementado deben apuntar a la cláusula `::` o a la
+firma correspondiente con códigos estables. Las bases sin argumentos que ya
+son válidas mantienen su comportamiento y orden.
+
+Los cambios de representación en AST y Semantic Symbol pueden afectar crates
+consumidores, formatter y expansión de imports. El formatter debe preservar
+los argumentos y el orden escrito/canónico. Los imports privados siguen
+rechazándose antes de especializar bases.
+
+## Plan de implementación y evidencia requerida
+
+- [x] AST tipado para cada base, parámetros genéricos en `ContractDecl`, parser
+  y formatter con round-trip. `byc_frontend` y `byc_tools` tienen regresiones
+  unitarias para preservar argumentos anidados y la sintaxis emitida.
+- [ ] Resolución de nombres/arity/constraints, ciclos, duplicate bases y
+  sustitución en miembros heredados, contratos y overrides.
+- [ ] MIR/codegen: campos heredados, llamadas `super`, constructores, layout,
+  métodos especializados y cleanup de campos propietarios.
+- [ ] E2E positivo: `Parent<T>`, `Parent<i32>`, tipos anidados, herencia
+  multinivel, contract genérico, múltiples contracts e imports.
+- [ ] Negativos para aridad, base nongeneric con args, constraints, override,
+  ciclos, final, duplicate instantiations e implementación incompleta.
+- [ ] Ejecutar los mismos casos en macOS ARM64 y WASM donde aplique; actualizar
+  la referencia sintáctica y `tests/SYNTAX_CHECKLIST.md` solo tras completar
+  implementación y evidencia.
+
+No se debe quitar el error de “genéricos no soportados” antes de completar las
+fases que usan esos argumentos. La propuesta no afirma que los genéricos de
+clase o contract estén ya implementados.

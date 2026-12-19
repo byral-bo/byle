@@ -31,10 +31,11 @@ type_param       = identifier [ ":" type ] ;
 
 class_decl       = [ "final" | "abstract" ] "class" identifier [ type_params ]
                    [ inheritance ] ":" block ;
-inheritance      = "::" identifier { "," identifier } ;
+inheritance      = "::" base_type { "," base_type } ;
+base_type        = identifier [ "<" type { "," type } ">" ] ;
 struct_decl      = "struct" identifier [ type_params ] ":" block ;
 enum_decl        = "enum" identifier [ type_params ] ":" block ;
-contract_decl    = "contract" identifier ":" block ;
+contract_decl    = "contract" identifier [ type_params ] ":" block ;
 type_alias       = "type" identifier [ type_params ] "=" type ;
 ```
 
@@ -51,10 +52,10 @@ esté implementado el ABI C.
 nombre es la clase padre: cuando es una clase, los nombres restantes son
 contracts; cuando es un contract, todos los nombres son contracts.
 Se permite como máximo una clase padre y debe aparecer antes de los contracts.
-Cada base es actualmente un nombre simple; no se aceptan argumentos genéricos
-en la lista de bases. La lista no puede quedar vacía después de `::`, repetir
-nombres ni terminar en coma.
-Las declaraciones de contracts no admiten parámetros genéricos actualmente.
+La gramática reconoce argumentos genéricos en bases y parámetros genéricos en
+declaraciones de contracts; el análisis semántico aún los rechaza hasta que la
+especialización esté implementada de extremo a extremo. La lista no puede
+quedar vacía después de `::`, repetir nombres ni terminar en coma.
 
 ## Tipos
 

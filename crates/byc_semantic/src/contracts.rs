@@ -128,7 +128,14 @@ impl ContractChecker {
 
     pub fn check_all_classes(&self, classes: &[&ClassDecl], reporter: &mut DiagnosticReporter) {
         for class in classes {
-            for contract_name in &class.contracts {
+            for contract_base in &class.contracts {
+                let Some((contract_name, contract_args)) = contract_base.nominal_base() else {
+                    reporter.report(
+                        Diagnostic::error(ErrorCode::E0001, "invalid contract base type")
+                            .with_span(class.span),
+                    );
+                    continue;
+                };
                 if self.classes.contains_key(contract_name) {
                     reporter.report(
                         Diagnostic::error(
@@ -143,6 +150,18 @@ impl ContractChecker {
                     continue;
                 }
                 if let Some(contract) = self.contracts.get(contract_name) {
+                    if !contract_args.is_empty() || !contract.type_params.is_empty() {
+                        reporter.report(
+                            Diagnostic::error(
+                                ErrorCode::E0001,
+                                format!(
+                                    "generic contract base '{contract_name}' is not supported yet"
+                                ),
+                            )
+                            .with_span(class.span),
+                        );
+                        continue;
+                    }
                     self.validate_class_contract(class, contract, reporter);
                 } else {
                     reporter.report(
@@ -243,8 +262,9 @@ impl ContractChecker {
             }
             current = decl
                 .parent
-                .as_deref()
-                .and_then(|parent| self.classes.get(parent));
+                .as_ref()
+                .and_then(AstType::nominal_base)
+                .and_then(|(parent, _)| self.classes.get(parent));
         }
         None
     }
