@@ -11,6 +11,7 @@
 | `remaining-work.md` | Remaining bugs and features |
 | `status.md` | Project status summary |
 | `release.md` | Release process |
+| `preview-readiness.md` | **Active** — Gates and evidence for the first 0.x.x preview |
 | `ci-cd.md` | GitHub Actions workflows |
 | `benchmarks.md` | Benchmark methodology |
 | `test-checklist.md` | Pre-release test checklist |
@@ -19,8 +20,9 @@
 
 ## Current Focus
 
-The project is in **backend package development** mode.
-See [`backend-packages-plan.md`](backend-packages-plan.md) for detailed task breakdown.
+The current release focus is a usable **0.x.x preview on macOS ARM64**.
+Track release gates in [`preview-readiness.md`](preview-readiness.md); the
+backend package plan remains active for package ecosystem work.
 
 ## Key References
 
