@@ -2539,8 +2539,17 @@ impl super::Lowerer {
                                     vec![MirValue::Local(obj_local)]
                                 }
                             };
-                            let mut method_decl =
-                                self.function_decls.borrow().get(&mangled).cloned();
+                            let mut method_decl = self
+                                .function_decls
+                                .borrow()
+                                .get(&mangled)
+                                .cloned()
+                                .or_else(|| {
+                                    self.generic_function_templates
+                                        .borrow()
+                                        .get(&mangled)
+                                        .cloned()
+                                });
                             let mut call_name = mangled.clone();
                             for arg in arguments {
                                 // Struct-typed or Move-typed identifiers: pass original local

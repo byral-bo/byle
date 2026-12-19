@@ -1050,13 +1050,10 @@ mod checker_tests {
         );
 
         let class_and_method_generics = check(
-            "class Cell<T>:\n    value: T\n\n    fn identity<U: Copy>(value: U) U:\n        return value\n",
+            "class Cell<T: Copy>:\n    value: T\n\n    fn identity<U: Copy>(value: U) U:\n        return value\n\n    fn keep<U: Copy>(value: U) T:\n        return this.value\n\nfn needs_i32(value: i32):\n    return\n\nfn main():\n    cell: Cell<i32> = Cell{value: 7}\n    needs_i32(cell.identity(42))\n    needs_i32(cell.keep(1))\n",
         );
         assert!(
-            class_and_method_generics.iter().any(|diagnostic| {
-                diagnostic.message
-                    == "generic method 'identity' on generic class 'Cell' is not supported yet"
-            }),
+            class_and_method_generics.is_empty(),
             "{class_and_method_generics:?}"
         );
     }

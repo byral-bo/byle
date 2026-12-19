@@ -77,13 +77,14 @@ fn main():
 ```
 
 `tests/syntax/92_generic_method_specialization.by` ejecuta especializaciones
-`i32`, `i64` y un parámetro `[i32]` en macOS ARM64; `tests/wasm_smoke.by`
-ejecuta esas mismas formas en WASM. La aridad de argumentos, inferencia y
+`i32`, `i64` y `[i32]`; `tests/syntax/93_generic_methods_on_generic_classes.by`
+combina parámetros de clase y método en macOS ARM64. `tests/wasm_smoke.by`
+ejecuta métodos genéricos de ambas formas de clase y combina `T` con `U` en
+WASM. La aridad de argumentos, inferencia y
 constraint `Copy` se verifican; los negativos 139 y 140 cubren parámetros no
-inferibles y una violación de `Copy`. Combinar parámetros genéricos propios del
-método con una clase genérica aún no se admite; el negativo
-`tests/negative/110_generic_method_not_supported.by` protege ese límite. La
-restricción `T: Copy` tiene soporte en los casos documentados para funciones,
+inferibles y una violación de `Copy` en las dos formas de clase; los negativos
+141/142 cubren los mismos errores dentro de una clase genérica. La restricción
+`T: Copy` tiene soporte en los casos documentados para funciones,
 métodos, clases y constructores genéricos; otros tipos de restricciones siguen
 pendientes. El E2E `tests/syntax/83_generic_class_method_types.by` ejecuta
 `Cell<i32>.get()` y `.set()`, y

@@ -125,9 +125,11 @@ file metadata, copy, rename, listing and deletion.
   remain unverified. The linker emitted a
   Homebrew `libunwind` warning; allocator instrumentation linked objects built
   for macOS 27.3 into a target configured for 27.0.
-  Generic methods that declare their own type parameters are rejected before
-  backend lowering (negative fixture 110); generic class receiver methods and
-  their concrete return types are covered by fixtures 83 and 109. Fixture 80
+  Generic methods on non-generic classes and generic methods on generic class
+  receivers are specialized at call sites; fixtures 92 and 93 cover scalar,
+  list and class-parameter returns, while negatives 139–142 cover inference
+  and `Copy` rejection. Generic class receiver methods and their concrete
+  return types are also covered by fixtures 83 and 109. Fixture 80
   exercises owned-struct transfer through list removal on native.
 - `super.method()` dispatches to the immediate parent; E2E covers multiple
   levels, arguments, overrides and fallible propagation.
@@ -184,9 +186,9 @@ file metadata, copy, rename, listing and deletion.
 - Nested generic closers `>>` are supported by the type parser and E2E-tested.
 - Generic class receivers such as `Cell<T>` specialize declared field/method
   types from the concrete receiver; E2E fixtures 83 and negative 109 cover the
-  getter return type. Methods that declare their own type parameters are not
-  monomorphized and are rejected during semantic analysis (negative fixture
-  110); do not claim generic methods are supported.
+  getter return type. Methods with their own type parameters are monomorphized
+  for non-generic and generic classes (fixtures 92/93); this does not establish
+  support for generic bases/contracts or every type-parameter shape.
 - `match` exhaustiveness is checked for bool, Option, Result/`T!`, and declared
   enums; open domains require a wildcard or identifier arm. Guards do not count
   toward exhaustiveness and duplicate/after-exhaustive arms are diagnosed.

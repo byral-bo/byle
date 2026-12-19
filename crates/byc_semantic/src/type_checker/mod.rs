@@ -1083,20 +1083,7 @@ impl TypeChecker {
         );
         for member in &c.members {
             if let ClassMember::Method(f) = member {
-                if !f.type_params.is_empty() && !c.type_params.is_empty() {
-                    self.reporter.report(
-                        Diagnostic::error(
-                            ErrorCode::E0001,
-                            format!(
-                                "generic method '{}' on generic class '{}' is not supported yet",
-                                f.name, c.name
-                            ),
-                        )
-                        .with_span(f.span),
-                    );
-                } else {
-                    self.check_function(f);
-                }
+                self.check_function(f);
             }
         }
         // Type-check constructor bodies (permiten asignar a campos inmutables)

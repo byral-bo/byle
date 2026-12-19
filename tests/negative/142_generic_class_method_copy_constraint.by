@@ -6,4 +6,5 @@ class Cell<T: Copy>:
 
 fn main():
     cell: Cell<i32> = Cell{value: 7}
-    result = cell.identity([9])
+    text = "not copy"
+    cell.identity(text)

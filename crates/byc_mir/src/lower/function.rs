@@ -641,7 +641,7 @@ impl super::Lowerer {
         {
             let cm = self.generic_class_methods.borrow();
             class_methods = cm.get(&base_name).cloned().unwrap_or_default();
-            generic_templates = self.generic_function_templates.borrow();
+            generic_templates = self.generic_function_templates.borrow().clone();
             let st = self.generic_struct_templates.borrow();
             struct_tpl = st.get(&base_name).cloned();
         }
@@ -676,11 +676,6 @@ impl super::Lowerer {
         }
         // For each method, monomorphize and register
         for method in &class_methods {
-            // Method-level type parameters are specialized at the call site;
-            // this pass specializes only the enclosing class's parameters.
-            if !method.type_params.is_empty() {
-                continue;
-            }
             let template_name = format!("{}::{}", base_name, method.name);
             let template = match generic_templates.get(&template_name) {
                 Some(t) => t,
@@ -694,6 +689,19 @@ impl super::Lowerer {
             );
             let mut specialized_decl = clone_and_specialize_function(template, &full_type_subst);
             specialized_decl.name = method.name.clone(); // lower_method prepends class_name::
+            if !method.type_params.is_empty() {
+                // Substitute the enclosing class parameters now, then retain
+                // the method parameters for call-site specialization.
+                self.generic_function_templates
+                    .borrow_mut()
+                    .insert(specialized_name.clone(), specialized_decl);
+                self.method_table
+                    .borrow_mut()
+                    .entry(concrete_name.to_string())
+                    .or_default()
+                    .insert(method.name.clone(), specialized_name);
+                continue;
+            }
             // Pre-register generic struct types in signature
             {
                 let generic_struct_tpls = self.generic_struct_templates.borrow();

@@ -1,0 +1,13 @@
+class Cell<T: Copy>:
+    value: T
+
+    fn identity<U: Copy>(value: U) U:
+        return value
+
+    fn keep<U: Copy>(value: U) T:
+        return this.value
+
+fn main():
+    cell: Cell<i32> = Cell{value: 7}
+    assert_eq(cell.identity(42), 42)
+    assert_eq(cell.keep(1), 7)

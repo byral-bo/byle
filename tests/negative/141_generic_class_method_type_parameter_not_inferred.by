@@ -1,0 +1,9 @@
+class Cell<T: Copy>:
+    value: T
+
+    fn consume<U: Copy>(value: i32):
+        return
+
+fn main():
+    cell: Cell<i32> = Cell{value: 7}
+    cell.consume(1)
