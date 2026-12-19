@@ -77,7 +77,8 @@ fn main():
 ```
 
 `tests/syntax/92_generic_method_specialization.by` ejecuta especializaciones
-`i32`, `i64` y un parámetro `[i32]`. La aridad de argumentos, inferencia y
+`i32`, `i64` y un parámetro `[i32]` en macOS ARM64; `tests/wasm_smoke.by`
+ejecuta esas mismas formas en WASM. La aridad de argumentos, inferencia y
 constraint `Copy` se verifican; los negativos 139 y 140 cubren parámetros no
 inferibles y una violación de `Copy`. Combinar parámetros genéricos propios del
 método con una clase genérica aún no se admite; el negativo

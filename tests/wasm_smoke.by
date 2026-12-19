@@ -53,6 +53,15 @@ class WasmClassPayload :: WasmBasePayload:
     fn duplicate() str:
         return this.value.clone()
 
+class WasmGenericUtility:
+    marker: i32
+
+    fn identity<T: Copy>(value: T) T:
+        return value
+
+    fn first<T: Copy>(values: [T]) T:
+        return values[0]
+
 enum WasmClassEvent:
     Item(WasmClassPayload)
 
@@ -117,6 +126,16 @@ fn set_wasm_char(value: ^&char):
     value.set('🦊')
 
 fn main() i32:
+    generic_utility = WasmGenericUtility { marker: 0 }
+    if generic_utility.identity(37) != 37:
+        return -49
+    wide_generic: i64 = 5000000000
+    if generic_utility.identity(wide_generic) != wide_generic:
+        return -50
+    generic_values: [i32] = [13, 17]
+    if generic_utility.first(generic_values) != 13:
+        return -51
+
     class_envelope = make_wasm_class_envelope()
     match class_envelope.event:
         WasmClassEvent.Item(value):
