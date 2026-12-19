@@ -502,6 +502,22 @@ mkdir -p "$INSTALL_TMP/bin" "$INSTALL_TMP/lib" "$INSTALL_TMP/std"
 cp "$BY" "$INSTALL_TMP/bin/by"
 cp "$RUNTIME_LIB" "$INSTALL_TMP/lib/libbyc_runtime.a"
 cp -R std/. "$INSTALL_TMP/std/"
+if [ -d "$BY_DIR/lib" ]; then
+    cp -R "$BY_DIR/lib/." "$INSTALL_TMP/lib/"
+fi
+if [ "$(uname -s)" = "Darwin" ] && command -v install_name_tool >/dev/null 2>&1; then
+    for dylib in "$INSTALL_TMP"/lib/lib*.dylib; do
+        [ -f "$dylib" ] || continue
+        libname="$(basename "$dylib")"
+        install_name_tool \
+            -change "@executable_path/lib/$libname" \
+            "@executable_path/../lib/$libname" \
+            "$INSTALL_TMP/bin/by"
+    done
+    if [ -d "$BY_DIR/lib" ]; then
+        codesign --force --sign - "$INSTALL_TMP/bin/by" >/dev/null
+    fi
+fi
 if (cd "$PROJECT_TMP" && "$INSTALL_TMP/bin/by" run "$ROOT/tests/fixtures/installed_std.by" >/dev/null); then
     PASS=$((PASS + 1))
     echo "  PASS  installed layout: bundled std import and runtime"
