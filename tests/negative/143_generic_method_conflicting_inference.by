@@ -1,0 +1,9 @@
+class Utility:
+    marker: i32
+
+    fn same<T: Copy>(left: T, right: T) T:
+        return left
+
+fn main():
+    utility = Utility{marker: 0}
+    utility.same(1, true)

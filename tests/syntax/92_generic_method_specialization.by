@@ -7,6 +7,9 @@ class Utility:
     fn first<U: Copy>(values: [U]) U:
         return values[0]
 
+    fn first_pair<A: Copy, B: Copy>(first: A, second: B) A:
+        return first
+
 fn main():
     utility = Utility{marker: 0}
     assert_eq(utility.identity(42), 42)
@@ -16,3 +19,4 @@ fn main():
 
     numbers: [i32] = [7, 11]
     assert_eq(utility.first(numbers), 7)
+    assert_eq(utility.first_pair(23, true), 23)

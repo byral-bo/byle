@@ -77,7 +77,9 @@ fn main():
 ```
 
 `tests/syntax/92_generic_method_specialization.by` ejecuta especializaciones
-`i32`, `i64` y `[i32]`; `tests/syntax/93_generic_methods_on_generic_classes.by`
+`i32`, `i64`, `[i32]` y dos parámetros independientes; el negativo 143 rechaza
+argumentos incompatibles para un mismo parámetro. El smoke WASM también verifica
+la inferencia independiente de esos dos parámetros. `tests/syntax/93_generic_methods_on_generic_classes.by`
 combina parámetros de clase y método en macOS ARM64. `tests/wasm_smoke.by`
 ejecuta métodos genéricos de ambas formas de clase y combina `T` con `U` en
 WASM. La aridad de argumentos, inferencia y
