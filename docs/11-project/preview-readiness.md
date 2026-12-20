@@ -149,8 +149,9 @@
 
 La herencia de clases genéricas tiene cobertura para padres concretos y
 reenviados. `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` se prueban en
-fixtures 95–97. Fixtures 98–99 ejercitan `Child<T> :: Parent<T>`, dispatch
-heredado y una cadena hasta `TextChild :: Child<str>` con cleanup medido. Esto
+fixtures 95–97. Fixtures 98–100 ejercitan `Child<T> :: Parent<T>`, el
+argumento anidado `Parent<[T]>`, dispatch heredado y cleanup medido de campos
+propietarios `str`/`[i32]`. Esto
 no cubre contracts genéricos, todo el espacio de parámetros/layouts, ciclos ni
 instanciaciones incompatibles; esos límites están en
 [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md). No confundir esta
@@ -163,6 +164,7 @@ publicado.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-20 | worktree posterior a `7c6b3d9` | macOS ARM64 | PASS: se añadió el caso anidado `Child<T> :: Parent<[T]>`; el runner completo pasó 329/329, incluidas diez repeticiones del fixture 100. `scripts/test-allocator-cleanup.sh` confirmó balance para los campos reenviados `str` y `[i32]`. El último gate integral del compilador, antes de añadir solo este fixture, pasó workspace, Clippy, RustSec, 327/327, allocator y WASM; el CI del siguiente commit repetirá esos checks con fixture 100 incluido. | `./scripts/test-by.sh ./target/release/by`; `./scripts/test-allocator-cleanup.sh` |
 | 2026-12-20 | árbol de trabajo con soporte de bases reenviadas | macOS ARM64 + WASM smoke | PASS: compuerta integral local; `cargo test --workspace --locked`, Clippy estricto, RustSec sin findings (165 dependencias), build release ARM64, E2E 327/327, allocator instrumentado y WASM smoke. Fixtures 98–99 pasaron; el test MIR verifica especialización a `Parent__str` sin `Parent__T::__byle_init`. Enlaces Markdown válidos en 255 archivos. WASM smoke sigue siendo estrecho y no ejecuta herencia genérica. Avisos del linker Homebrew `libunwind` y objetos allocator macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |
 | 2026-12-20 | `2ba9eb9` + checklist `76752b2` | macOS ARM64 + WASM smoke + CI | PASS local: `scripts/pre-release-check.sh` completo; workspace tests, Clippy estricto, RustSec audit sin findings en 165 dependencias, release build, E2E 323/323, allocator instrumentado y WASM smoke. Enlaces Markdown válidos en 255 archivos. Fixtures 95–97 cubren bases concretas `Parent<i32>`, `Parent<str>` y `Parent<[i32]>`; negativos 148–151 cubren aridad, `Copy`, nombre no resuelto y aridad anidada. El allocator confirma balance para `str` y `[i32]`. WASM smoke no ejecuta estos fixtures nuevos. CI para `2ba9eb9` pasó todos los jobs (run [`50577164329`](https://github.com/byral-bo/byle/actions/runs/50577164329)); CI para `76752b2` también pasó (run [`50578239869`](https://github.com/byral-bo/byle/actions/runs/50578239869)). Continúan pendientes bases reenviadas, contracts genéricos y más combinaciones de herencia; no hay release publicado. | `env WASM_LD=/opt/homebrew/opt/lld@21/bin/wasm-ld ./scripts/pre-release-check.sh`; `python3 scripts/check-markdown-links.py`; GitHub Actions `50577164329`, `50578239869` |
 | 2026-12-19 | `27ea9b0` | GitHub Actions: macOS ARM64, Linux x86_64/ARM64, MSRV y validación PowerShell | PASS: CI run [`50558005633`](https://github.com/byral-bo/byle/actions/runs/50558005633), todos los jobs terminaron correctamente. macOS y ambos jobs Linux ejecutaron formato, tests, Clippy estricto, build release, smoke, E2E y cleanup instrumentado. El smoke WASM pasó en macOS y Linux x86_64; RustSec pasó en Linux x86_64. MSRV Rust 1.88 y el parser del instalador Windows pasaron. Esto es evidencia de CI para `27ea9b0`, no prueba de todas las APIs ni del release publicado. | GitHub Actions `50558005633` |

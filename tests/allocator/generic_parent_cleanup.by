@@ -37,6 +37,16 @@ class ForwardText :: ForwardChild<str>:
     fn read() str:
         return this.value.clone()
 
+class ForwardList<T> :: ForwardParent<[T]>:
+    pass
+
+class ForwardIntList :: ForwardList<i32>:
+    ForwardIntList(values: [i32]):
+        this.value = values.clone()
+
+    fn first() i32:
+        return this.value[0]
+
 fn validate_child() bool:
     child = Child("generic parent ownership")
     return child.read() == "generic parent ownership"
@@ -48,6 +58,10 @@ fn validate_list_child() bool:
 fn validate_forwarded_child() bool:
     child = ForwardText("forwarded generic parent ownership")
     return child.read() == "forwarded generic parent ownership"
+
+fn validate_forwarded_list() bool:
+    child = ForwardIntList([73])
+    return child.first() == 73
 
 fn main() i32:
     before_allocations = by_allocator_allocation_count()
@@ -84,5 +98,16 @@ fn main() i32:
         print("FAIL: forwarded generic parent cleanup is unbalanced\n")
         return 6
 
-    print("PASS: generic parent string, list, and forwarded child cleanup balances\n")
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not validate_forwarded_list():
+        print("FAIL: forwarded generic parent list value changed\n")
+        return 7
+    allocations = by_allocator_allocation_count() - before_allocations
+    deallocations = by_allocator_deallocation_count() - before_deallocations
+    if allocations == 0 or allocations != deallocations:
+        print("FAIL: forwarded generic parent list cleanup is unbalanced\n")
+        return 8
+
+    print("PASS: generic parent string, list, nested forwarding, and cleanup balances\n")
     return 0

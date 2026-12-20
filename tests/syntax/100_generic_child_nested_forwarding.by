@@ -1,0 +1,18 @@
+class Parent<T>:
+    value: T
+
+class Child<T> :: Parent<[T]>:
+    pass
+
+class IntChild :: Child<i32>:
+    IntChild(value: [i32]):
+        this.value = value.clone()
+
+    fn first() i32:
+        return this.value[0]
+
+fn main() i32:
+    child = IntChild([73])
+    if child.first() != 73:
+        return 1
+    return 0

@@ -24,10 +24,10 @@ contracts genéricos siguen pendientes.
 La sintaxis `Parent<T>` en una base no funcionaba antes de los cambios
 registrados en este RFC: el parser consumía identificadores simples y el AST
 no conservaba los argumentos. El parser actual los preserva. La ruta concreta
-`Parent<i32>`, `Parent<str>` y `Parent<[i32]>`, junto con `Parent<T>` reenviado,
-cruza semántica, MIR, codegen y ejecución en los casos indicados. La medición
-de cleanup cubre las formas concretas y el campo heredado `str` reenviado; no
-prueba todas las combinaciones posibles.
+`Parent<i32>`, `Parent<str>` y `Parent<[i32]>`, junto con `Parent<T>` y
+`Parent<[T]>` reenviados, cruza semántica, MIR, codegen y ejecución en los
+casos indicados. La medición de cleanup cubre las formas concretas y campos
+reenviados `str` y `[i32]`; no prueba todas las combinaciones posibles.
 
 ## Sintaxis propuesta
 
@@ -130,9 +130,10 @@ rechazándose antes de especializar bases.
   heredado; fixture 97 cubre el argumento anidado `[i32]`; y
   `tests/allocator/generic_parent_cleanup.by` mide allocations y deallocations
   balanceadas para `str` y `[i32]`, además de una cadena con `ForwardText ::
-  ForwardChild<str>` y `ForwardChild<T> :: ForwardParent<T>`. Fixtures 98–99 verifican dispatch
-  heredado y especialización concreta del campo `str`; una prueba MIR asegura
-  que no se emita `Parent__T::__byle_init`. Esta evidencia no cubre todos los
+  ForwardChild<str>` y `ForwardChild<T> :: ForwardParent<T>`. Fixtures 98–100
+  verifican dispatch heredado, argumento anidado `Parent<[T]>` y campos
+  concretos `str`/`[i32]`; una prueba MIR asegura que no se emita
+  `Parent__T::__byle_init`. Esta evidencia no cubre todos los
   parámetros, layouts, overrides ni contratos. En macOS
   ARM64, la validación local inicial pasó 323/323; la compuerta repetida del
   2026-12-20 pasó 327/327, `cargo test --workspace --locked` y Clippy estricto, y

@@ -278,6 +278,10 @@ run_repeated \
     10 \
     "$BY" run tests/syntax/99_generic_child_owned_parent.by
 run_repeated \
+    "generic child nested parent forwarding" \
+    10 \
+    "$BY" run tests/syntax/100_generic_child_nested_forwarding.by
+run_repeated \
     "Owned aggregate Option field cleanup repeatability" \
     10 \
     "$BY" run tests/syntax/82_option_aggregate_field.by
