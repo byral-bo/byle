@@ -1,31 +1,33 @@
 # RFC-0006: bases genéricas para clases y contracts
 
-**Estado:** soporte parcial comprobado para bases de clase genéricas concretas
-en clases derivadas no genéricas; las bases genéricas reenviadas y contracts
-genéricos siguen pendientes.
-**Fecha:** 2026-12-18
+**Estado:** bases de clase genéricas concretas y reenviadas implementadas en
+los casos E2E documentados; contratos genéricos y cobertura amplia de layouts,
+ownership y parámetros siguen pendientes.
+**Actualizado:** 2026-12-20
 
 Este RFC propone una extensión compatible con la sintaxis `::` ya definida en
 la referencia. No cambia la cardinalidad ni el orden de las bases. Mientras la
 implementación completa no pase las pruebas descritas aquí, el análisis
-semántico puede aceptar una base de clase genérica concreta solo cuando la
-aridad y constraints se validan y el caso cruza MIR, codegen y ejecución. Debe
-rechazar las formas cuya sustitución end-to-end siga incompleta.
+semántico puede aceptar una base de clase genérica cuando la aridad y
+constraints se validan. La evidencia actual cubre argumentos concretos y
+reenviados a través de MIR, codegen y ejecución en los fixtures indicados
+abajo. Las formas sin evidencia equivalente siguen siendo limitaciones.
 
 ## Contexto
 
 Byle declara clases genéricas y permite instanciarlas. El AST conserva ahora
-argumentos de tipo en bases y parámetros de tipo en `ContractDecl`, pero solo
-está implementado end-to-end un padre de clase genérico concreto para una
-clase derivada no genérica. La especialización de bases reenviadas y de
-contracts genéricos sigue pendiente.
+argumentos de tipo en bases y parámetros de tipo en `ContractDecl`. Hay
+soporte end-to-end para padres genéricos concretos y reenviados, incluido
+dispatch heredado y un campo propietario `str` en una cadena multinivel. Los
+contracts genéricos siguen pendientes.
 
 La sintaxis `Parent<T>` en una base no funcionaba antes de los cambios
 registrados en este RFC: el parser consumía identificadores simples y el AST
 no conservaba los argumentos. El parser actual los preserva. La ruta concreta
-`Parent<i32>`, `Parent<str>` y `Parent<[i32]>` cruza semántica, MIR, codegen,
-layout y cleanup; las formas reenviadas y los contracts genéricos todavía
-requieren ese recorrido completo.
+`Parent<i32>`, `Parent<str>` y `Parent<[i32]>`, junto con `Parent<T>` reenviado,
+cruza semántica, MIR, codegen y ejecución en los casos indicados. La medición
+de cleanup cubre las formas concretas y el campo heredado `str` reenviado; no
+prueba todas las combinaciones posibles.
 
 ## Sintaxis propuesta
 
@@ -104,18 +106,17 @@ rechazándose antes de especializar bases.
   de la base y valida `super(...)` contra el tipo especializado del padre. La
   regresión unitaria comprueba esos casos para `Parent<i32>`. La semántica
   acepta argumentos concretos en una clase derivada no genérica, valida aridad
-  y la constraint `Copy`, y mantiene rechazo de bases genéricas reenviadas en
-  clases derivadas genéricas. Las pruebas
+  y la constraint `Copy`, y valida el reenvío de parámetros de clase. La
+  prueba semántica
   `inherited_generic_member_lookup_substitutes_concrete_parent_arguments` y
   `generic_class_bases_validate_arity_and_copy_constraints` cubren estas
   reglas. Falta resolver de forma integral nombres, otros tipos de argumentos,
   constraints genéricas y las interacciones de override/contratos.
-- [ ] Resolución completa de nombres, aridad, constraints, ciclos y bases
-  duplicadas; sustitución y comprobación end-to-end de campos/métodos heredados,
-  contratos y overrides. Los helpers semánticos actuales aún no aceptan estas
-  bases reenviadas y no sustituyen la validación integral. Aridad y `Copy` en
-  bases concretas ya tienen pruebas positivas/negativas.
-- [ ] MIR/codegen: campos heredados, llamadas `super`, constructores, layout,
+- [ ] Completar diagnósticos y resolución para ciclos, instanciaciones
+  incompatibles, overrides genéricos y contratos genéricos. Aridad, argumentos
+  no resueltos, constraint `Copy`, sustitución de campos/métodos y reenvío
+  genérico tienen pruebas para los casos enumerados.
+- [x] MIR/codegen en los casos cubiertos: campos heredados, llamadas `super`, constructores, layout,
   métodos especializados y cleanup de campos propietarios.
   Como avance interno, el lowerer ya materializa el layout concreto de un padre
   genérico y especializa sus métodos para una clase derivada no genérica. La
@@ -128,27 +129,32 @@ rechazándose antes de especializar bases.
   `tests/syntax/96_generic_class_base_owned_field.by` cubre un campo `str`
   heredado; fixture 97 cubre el argumento anidado `[i32]`; y
   `tests/allocator/generic_parent_cleanup.by` mide allocations y deallocations
-  balanceadas para `str` y `[i32]`. Esta evidencia cubre bases directas con
-  `i32`, `str` y `[i32]`; no valida herencia genérica reenviada, multinivel,
-  overrides ni contratos, por lo que la fase permanece incompleta. En macOS
-  ARM64, `./scripts/test-by.sh ./target/release/by` pasó 323/323,
-  `cargo test --workspace --locked` y Clippy estricto pasaron, y
+  balanceadas para `str` y `[i32]`, además de una cadena con `ForwardText ::
+  ForwardChild<str>` y `ForwardChild<T> :: ForwardParent<T>`. Fixtures 98–99 verifican dispatch
+  heredado y especialización concreta del campo `str`; una prueba MIR asegura
+  que no se emita `Parent__T::__byle_init`. Esta evidencia no cubre todos los
+  parámetros, layouts, overrides ni contratos. En macOS
+  ARM64, la validación local inicial pasó 323/323; la compuerta repetida del
+  2026-12-20 pasó 327/327, `cargo test --workspace --locked` y Clippy estricto, y
   `bash scripts/test-allocator-cleanup.sh ./target/release/by` confirmó
   cleanup balanceado. El WASM smoke también pasó con
   `WASM_LD=/opt/homebrew/opt/lld@21/bin/wasm-ld`; este smoke no ejercita las
   nuevas bases genéricas.
-- [ ] E2E positivo: `Parent<T>`, herencia
-  multinivel, contract genérico, múltiples contracts e imports.
+- [x] E2E positivo en el subconjunto cubierto: `Parent<T>`, herencia
+  multinivel, dispatch heredado y campo propietario `str`.
+- [ ] E2E positivo: contract genérico, múltiples contracts con bases genéricas
+  e imports combinados.
   El caso concreto `Parent<i32>` en una clase derivada no genérica está
   cubierto por fixtures 95–97 en macOS ARM64, incluidos `Parent<str>` y
   `Parent<[i32]>`.
-- [ ] Negativos para aridad, base nongeneric con args, constraints, override,
-  ciclos, final, duplicate instantiations e implementación incompleta.
+- [ ] Negativos adicionales para ciclos, override genérico,
+  instanciaciones incompatibles y contratos genéricos. La aridad y `Copy`
+  tienen pruebas negativas existentes.
 - [ ] Ejecutar los mismos casos en macOS ARM64 y WASM donde aplique; actualizar
   la referencia sintáctica y `tests/SYNTAX_CHECKLIST.md` solo tras completar
   implementación y evidencia.
 
-No se debe ampliar la aceptación a formas reenviadas o de contracts hasta
-completar sus fases semánticas, MIR, codegen y ownership. El caso
-`Parent<i32>` en una clase derivada no genérica ya está implementado y probado;
-esto no afirma que toda la herencia genérica esté completa.
+La aceptación de bases de clase reenviadas está limitada por la cobertura
+actual de pruebas. No se debe presentar como completa toda la herencia
+genérica: contracts genéricos, interacciones más amplias de ownership/layout,
+overrides genéricos y parámetros no cubiertos siguen abiertos.

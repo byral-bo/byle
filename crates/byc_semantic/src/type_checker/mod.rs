@@ -1065,18 +1065,7 @@ impl TypeChecker {
                 .map(|symbol| symbol.kind.clone())
             {
                 Some(SymKind::Class(parent)) => {
-                    if !c.type_params.is_empty() && !parent.type_params.is_empty() {
-                        self.reporter.report(
-                            Diagnostic::error(
-                                ErrorCode::E0001,
-                                format!(
-                                    "generic class '{}' cannot yet inherit from generic class '{}'",
-                                    c.name, base_name
-                                ),
-                            )
-                            .with_span(c.span),
-                        );
-                    } else if parent.type_params.len() != base_args.len() {
+                    if parent.type_params.len() != base_args.len() {
                         self.reporter.report(
                             Diagnostic::error(
                                 ErrorCode::E0001,
@@ -1092,8 +1081,8 @@ impl TypeChecker {
                     } else {
                         for (parameter, argument) in parent.type_params.iter().zip(base_args) {
                             self.validate_type_arities(argument);
-                            if c.type_params.is_empty()
-                                && let Some(unknown) = self.unresolved_base_argument_name(argument)
+                            if let Some(unknown) =
+                                self.unresolved_base_argument_name(argument, &c.type_params)
                             {
                                 self.reporter.report(
                                     Diagnostic::error(
@@ -1111,6 +1100,29 @@ impl TypeChecker {
                                 &parameter.constraint,
                                 Some(AstType::User { name, .. }) if name == "Copy"
                             ) {
+                                continue;
+                            }
+                            if let AstType::User { name, .. } = argument
+                                && let Some(child_parameter) = c
+                                    .type_params
+                                    .iter()
+                                    .find(|candidate| candidate.name == *name)
+                            {
+                                if !matches!(
+                                    &child_parameter.constraint,
+                                    Some(AstType::User { name, .. }) if name == "Copy"
+                                ) {
+                                    self.reporter.report(
+                                        Diagnostic::error(
+                                            ErrorCode::E0001,
+                                            format!(
+                                                "generic parameter '{}' of class '{}' must satisfy Copy for base '{}'",
+                                                child_parameter.name, c.name, base_name
+                                            ),
+                                        )
+                                        .with_span(c.span),
+                                    );
+                                }
                                 continue;
                             }
                             let argument_type = self.resolve_ast_type(argument);
@@ -1454,11 +1466,24 @@ impl TypeChecker {
         self.current_class = previous_class;
     }
 
-    fn unresolved_base_argument_name(&self, type_: &AstType) -> Option<String> {
+    fn unresolved_base_argument_name(
+        &self,
+        type_: &AstType,
+        class_parameters: &[TypeParam],
+    ) -> Option<String> {
         match type_ {
-            AstType::User { name, .. } => (self.symbols.lookup(name).is_none()
-                && self.symbols.lookup_type(name).is_none())
-            .then(|| name.clone()),
+            AstType::User { name, .. } => {
+                if class_parameters
+                    .iter()
+                    .any(|parameter| parameter.name == *name)
+                    || self.symbols.lookup(name).is_some()
+                    || self.symbols.lookup_type(name).is_some()
+                {
+                    None
+                } else {
+                    Some(name.clone())
+                }
+            }
             AstType::Generic { name, args, .. } => {
                 let builtin_generic = matches!(
                     name.as_str(),
@@ -1467,11 +1492,15 @@ impl TypeChecker {
                 if !builtin_generic
                     && self.symbols.lookup(name).is_none()
                     && self.symbols.lookup_type(name).is_none()
+                    && !class_parameters
+                        .iter()
+                        .any(|parameter| parameter.name == *name)
                 {
                     return Some(name.clone());
                 }
-                args.iter()
-                    .find_map(|argument| self.unresolved_base_argument_name(argument))
+                args.iter().find_map(|argument| {
+                    self.unresolved_base_argument_name(argument, class_parameters)
+                })
             }
             AstType::Optional { inner, .. }
             | AstType::Error { inner, .. }
@@ -1485,16 +1514,20 @@ impl TypeChecker {
             | AstType::List { inner, .. }
             | AstType::Array { inner, .. }
             | AstType::Slice { inner, .. }
-            | AstType::Chan { inner, .. } => self.unresolved_base_argument_name(inner),
+            | AstType::Chan { inner, .. } => {
+                self.unresolved_base_argument_name(inner, class_parameters)
+            }
             AstType::Dict { key, value, .. } => self
-                .unresolved_base_argument_name(key)
-                .or_else(|| self.unresolved_base_argument_name(value)),
+                .unresolved_base_argument_name(key, class_parameters)
+                .or_else(|| self.unresolved_base_argument_name(value, class_parameters)),
             AstType::FnPtr {
                 params, return_, ..
             } => params
                 .iter()
-                .find_map(|parameter| self.unresolved_base_argument_name(parameter))
-                .or_else(|| self.unresolved_base_argument_name(return_)),
+                .find_map(|parameter| {
+                    self.unresolved_base_argument_name(parameter, class_parameters)
+                })
+                .or_else(|| self.unresolved_base_argument_name(return_, class_parameters)),
             AstType::Primitive { .. } | AstType::Ptr { .. } | AstType::Bytes { .. } => None,
         }
     }
@@ -4556,18 +4589,13 @@ impl TypeChecker {
                                 }
                                 for parameter in &c.type_params {
                                     let Some(actual) = bindings.get(&parameter.name) else {
-                                        if matches!(
-                                            &parameter.constraint,
-                                            Some(AstType::User { name, .. }) if name == "Copy"
-                                        ) {
-                                            self.reporter.report(Diagnostic::error(
-                                                ErrorCode::E0001,
-                                                format!(
-                                                    "cannot verify Copy constraint for generic parameter '{}' in constructor call to '{}'",
-                                                    parameter.name, class_name
-                                                ),
-                                            ));
-                                        }
+                                        self.reporter.report(Diagnostic::error(
+                                            ErrorCode::E0001,
+                                            format!(
+                                                "cannot infer generic parameter '{}' for constructor call to '{}'",
+                                                parameter.name, class_name
+                                            ),
+                                        ));
                                         continue;
                                     };
                                     if matches!(
@@ -4583,6 +4611,21 @@ impl TypeChecker {
                                             ),
                                         ));
                                     }
+                                }
+                                if !c.type_params.is_empty()
+                                    && c.type_params
+                                        .iter()
+                                        .all(|parameter| bindings.contains_key(&parameter.name))
+                                {
+                                    return Type::Generic(
+                                        c.name.clone(),
+                                        c.type_params
+                                            .iter()
+                                            .filter_map(|parameter| {
+                                                bindings.get(&parameter.name).cloned()
+                                            })
+                                            .collect(),
+                                    );
                                 }
                             }
                         }

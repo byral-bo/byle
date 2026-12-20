@@ -661,6 +661,163 @@ impl super::Lowerer {
         Some(mir_func)
     }
 
+    pub(crate) fn collect_generic_class_instance_fields(
+        &self,
+        class_name: &str,
+        substitutions: &std::collections::HashMap<String, MirType>,
+        visiting: &mut std::collections::HashSet<String>,
+    ) -> Vec<(String, MirType)> {
+        if !visiting.insert(class_name.to_string()) {
+            return Vec::new();
+        }
+        let template = self
+            .generic_struct_templates
+            .borrow()
+            .get(class_name)
+            .cloned();
+        let Some(template) = template else {
+            return self
+                .struct_defs
+                .borrow()
+                .get(class_name)
+                .cloned()
+                .unwrap_or_default();
+        };
+        let parent = self
+            .generic_class_parents
+            .borrow()
+            .get(class_name)
+            .cloned()
+            .flatten();
+        let mut fields = Vec::new();
+        if let Some((parent_name, parent_args)) = parent.as_ref().and_then(AstType::nominal_base) {
+            if parent_args.is_empty() {
+                fields.extend(
+                    self.struct_defs
+                        .borrow()
+                        .get(parent_name)
+                        .cloned()
+                        .unwrap_or_default(),
+                );
+            } else if let Some(parent_template) = self
+                .generic_struct_templates
+                .borrow()
+                .get(parent_name)
+                .cloned()
+                .filter(|parent| parent.type_params.len() == parent_args.len())
+            {
+                let struct_defs = self.struct_defs.borrow().clone();
+                let parent_substitutions: std::collections::HashMap<String, MirType> =
+                    parent_template
+                        .type_params
+                        .iter()
+                        .zip(parent_args)
+                        .map(|(parameter, argument)| {
+                            (
+                                parameter.name.clone(),
+                                ast_type_to_mir_with_subst(
+                                    argument,
+                                    Some(&struct_defs),
+                                    substitutions,
+                                ),
+                            )
+                        })
+                        .collect();
+                fields.extend(self.collect_generic_class_instance_fields(
+                    parent_name,
+                    &parent_substitutions,
+                    visiting,
+                ));
+            }
+        }
+        let struct_defs = self.struct_defs.borrow().clone();
+        for field in &template.fields {
+            let specialized = (
+                field.name.clone(),
+                ast_type_to_mir_with_subst(&field.type_, Some(&struct_defs), substitutions),
+            );
+            if let Some(inherited) = fields.iter_mut().find(|(name, _)| name == &specialized.0) {
+                *inherited = specialized;
+            } else {
+                fields.push(specialized);
+            }
+        }
+        visiting.remove(class_name);
+        fields
+    }
+
+    pub(crate) fn configure_generic_class_parent(&self, concrete_name: &str, base_name: &str) {
+        let substitutions = self
+            .generic_class_type_substitutions
+            .borrow()
+            .get(concrete_name)
+            .cloned()
+            .unwrap_or_default();
+        let parent = self
+            .generic_class_parents
+            .borrow()
+            .get(base_name)
+            .cloned()
+            .flatten();
+        let Some((parent_name, parent_args)) = parent.as_ref().and_then(AstType::nominal_base)
+        else {
+            self.class_parent_map
+                .borrow_mut()
+                .insert(concrete_name.to_string(), None);
+            return;
+        };
+        if parent_args.is_empty() {
+            self.class_parent_map
+                .borrow_mut()
+                .insert(concrete_name.to_string(), Some(parent_name.to_string()));
+            return;
+        }
+        let struct_defs = self.struct_defs.borrow().clone();
+        let parent_template = self
+            .generic_struct_templates
+            .borrow()
+            .get(parent_name)
+            .cloned();
+        let Some(parent_template) =
+            parent_template.filter(|template| template.type_params.len() == parent_args.len())
+        else {
+            return;
+        };
+        let parent_substitutions: std::collections::HashMap<String, MirType> = parent_template
+            .type_params
+            .iter()
+            .zip(parent_args)
+            .map(|(parameter, argument)| {
+                (
+                    parameter.name.clone(),
+                    ast_type_to_mir_with_subst(argument, Some(&struct_defs), &substitutions),
+                )
+            })
+            .collect();
+        let concrete_parent_args: Vec<_> = parent_template
+            .type_params
+            .iter()
+            .filter_map(|parameter| parent_substitutions.get(&parameter.name).cloned())
+            .collect();
+        let concrete_parent_name = make_concrete_name(parent_name, &concrete_parent_args);
+        let parent_fields = self.collect_generic_class_instance_fields(
+            parent_name,
+            &parent_substitutions,
+            &mut std::collections::HashSet::new(),
+        );
+        self.struct_defs
+            .borrow_mut()
+            .insert(concrete_parent_name.clone(), parent_fields);
+        self.generic_class_type_substitutions
+            .borrow_mut()
+            .insert(concrete_parent_name.clone(), parent_substitutions);
+        self.class_parent_map.borrow_mut().insert(
+            concrete_name.to_string(),
+            Some(concrete_parent_name.clone()),
+        );
+        self.ensure_generic_class_methods(&concrete_parent_name);
+    }
+
     /// Ensure all methods of a concrete generic class are monomorphized and registered.
     /// `concrete_name` is like "Box__i32" — extract base, look up generic templates,
     /// monomorphize each method, and register in method_table.
@@ -697,8 +854,12 @@ impl super::Lowerer {
             .cloned()
             .unwrap_or_default();
         // Infer type substitution from field types
-        let mut type_subst: std::collections::HashMap<String, MirType> =
-            std::collections::HashMap::new();
+        let mut type_subst = self
+            .generic_class_type_substitutions
+            .borrow()
+            .get(concrete_name)
+            .cloned()
+            .unwrap_or_default();
         for tf in &tpl.fields {
             if let Some(concrete_field) = concrete_fields.iter().find(|(n, _)| *n == tf.name) {
                 // Check if template field type matches a type param name
@@ -716,6 +877,27 @@ impl super::Lowerer {
             base_name.clone(),
             MirType::Struct(concrete_name.to_string(), concrete_fields.clone()),
         );
+
+        self.generic_class_type_substitutions
+            .borrow_mut()
+            .insert(concrete_name.to_string(), type_subst.clone());
+        self.configure_generic_class_parent(concrete_name, &base_name);
+        let methods_to_register: Vec<_> = class_methods
+            .iter()
+            .map(|method| {
+                (
+                    method.name.clone(),
+                    format!("{concrete_name}::{}", method.name),
+                )
+            })
+            .collect();
+        {
+            let mut table = self.method_table.borrow_mut();
+            let entry = table.entry(concrete_name.to_string()).or_default();
+            for (method_name, specialized_name) in &methods_to_register {
+                entry.insert(method_name.clone(), specialized_name.clone());
+            }
+        }
 
         // A derived class initializer resolves its parent constructor through
         // function_decls. Register the concrete signature and lower a matching
@@ -808,12 +990,6 @@ impl super::Lowerer {
             if let Some(mir_func) = self.lower_method(&specialized_decl, concrete_name) {
                 self.specialized_mir_functions.borrow_mut().push(mir_func);
             }
-            // Register in method_table
-            self.method_table
-                .borrow_mut()
-                .entry(concrete_name.to_string())
-                .or_default()
-                .insert(method.name.clone(), specialized_name);
         }
         self.method_table
             .borrow_mut()
@@ -876,7 +1052,15 @@ impl super::Lowerer {
         }
 
         let body = specialized.body.as_ref()?;
+        ctx = self.lower_parent_initializer(ctx, concrete_name, body);
         for statement in &body.statements {
+            if matches!(
+                statement,
+                Stmt::Expression(Expr::FunctionCall { target, .. })
+                    if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "__byle_super__")
+            ) {
+                continue;
+            }
             ctx = self.lower_stmt(ctx, statement);
         }
         if ctx.current_block.terminator == MirTerminator::Unreachable {

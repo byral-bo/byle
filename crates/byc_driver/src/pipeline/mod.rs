@@ -1753,6 +1753,127 @@ class Child :: Parent<i32>:
     }
 
     #[test]
+    fn generic_child_forwards_parent_type_and_inherited_dispatch_in_mir() {
+        std::thread::Builder::new()
+            .name("generic-child-forwarding-mir-test".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let source = r#"
+class Parent<T: Copy>:
+    value: T
+    Parent(value: T):
+        this.value = value
+    fn get() T:
+        return this.value
+
+class Child<T: Copy> :: Parent<T>:
+    Child(value: T):
+        super(value)
+    fn read() T:
+        return this.get()
+
+fn main() i32:
+    child = Child(73)
+    return child.read()
+"#;
+                let output = compile(source).expect("forwarded generic parent should reach MIR");
+                assert!(
+                    !output.analyzer.has_errors(),
+                    "forwarded generic parent should pass semantic checking: {:?}",
+                    output.analyzer.type_checker.reporter.diagnostics()
+                );
+                let child_reader = output
+                    .module
+                    .functions
+                    .iter()
+                    .find(|function| function.name == "Child__i32::read")
+                    .expect("generic child method should be specialized");
+                assert_eq!(child_reader.return_type, byc_mir::mir::MirType::I32);
+                assert!(
+                    child_reader.basic_blocks.iter().any(|block| {
+                        block.insts.iter().any(|instruction| {
+                            matches!(instruction, byc_mir::mir::MirInst::Call { name, .. }
+                        if name == "Parent__i32::get")
+                        })
+                    }),
+                    "forwarded inherited method should dispatch through Parent__i32"
+                );
+                let child_constructor = output
+                    .module
+                    .functions
+                    .iter()
+                    .find(|function| function.name == "Child__i32::__byle_ctor")
+                    .expect("generic child constructor should be specialized");
+                assert!(
+                    !child_constructor.basic_blocks.iter().any(|block| {
+                        block.insts.iter().any(|instruction| {
+                            matches!(instruction, byc_mir::mir::MirInst::Call { name, .. }
+                        if name == "__byle_super__")
+                        })
+                    }),
+                    "super(...) should be lowered as parent initialization, not an unresolved call"
+                );
+            })
+            .expect("spawn generic child forwarding test thread")
+            .join()
+            .expect("generic child forwarding test thread must not panic");
+    }
+
+    #[test]
+    fn concrete_child_specializes_generic_parent_chain_before_constructor_lowering() {
+        let source = r#"
+class Parent<T>:
+    value: T
+
+class Child<T> :: Parent<T>:
+    pass
+
+class TextChild :: Child<str>:
+    TextChild(value: str):
+        this.value = value.clone()
+
+fn main() i32:
+    child = TextChild("owned")
+    return 0
+"#;
+        let output = compile(source).expect("concrete generic parent chain should reach MIR");
+        assert!(
+            !output.analyzer.has_errors(),
+            "concrete generic parent chain should pass semantic checking: {:?}",
+            output.analyzer.type_checker.reporter.diagnostics()
+        );
+        let child_initializer = output
+            .module
+            .functions
+            .iter()
+            .find(|function| function.name == "Child__str::__byle_init")
+            .expect("generic child initializer should be specialized");
+        assert!(
+            child_initializer
+                .params
+                .iter()
+                .any(|parameter| { *parameter == byc_mir::mir::MirType::Str }),
+            "generic child initializer should use the concrete parent field type"
+        );
+        assert!(
+            output
+                .module
+                .functions
+                .iter()
+                .any(|function| function.name == "Parent__str::__byle_init"),
+            "concrete generic parent initializer should be emitted"
+        );
+        assert!(
+            !output
+                .module
+                .functions
+                .iter()
+                .any(|function| function.name == "Parent__T::__byle_init"),
+            "generic parent template must not be emitted as a runtime initializer"
+        );
+    }
+
+    #[test]
     fn partially_built_struct_drops_owned_fields_before_result_propagation() {
         std::thread::Builder::new()
             .name("partial-aggregate-cleanup-mir-test".into())

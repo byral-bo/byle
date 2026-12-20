@@ -1,0 +1,19 @@
+class Parent<T>:
+    value: T
+
+class Child<T> :: Parent<T>:
+    pass
+
+class TextChild :: Child<str>:
+    TextChild(value: str):
+        this.value = value.clone()
+
+    fn read() str:
+        return this.value.clone()
+
+fn main() i32:
+    child = TextChild("forwarded generic ownership")
+    print(child.read())
+    if child.read() != "forwarded generic ownership":
+        return 1
+    return 0

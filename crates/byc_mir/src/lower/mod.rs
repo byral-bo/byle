@@ -117,6 +117,12 @@ pub struct Lowerer {
     /// Maps each class to its optional parent class name, used to walk the
     /// inheritance chain when resolving method calls (polymorphism/override).
     class_parent_map: RefCell<std::collections::HashMap<String, Option<String>>>,
+    /// Generic class parent AST types, used to specialize inheritance when a
+    /// generic class is instantiated (for example `Child<i32> :: Parent<T>`).
+    generic_class_parents: RefCell<std::collections::HashMap<String, Option<AstType>>>,
+    /// Concrete generic class arguments recorded at instantiation sites.
+    generic_class_type_substitutions:
+        RefCell<std::collections::HashMap<String, std::collections::HashMap<String, MirType>>>,
     /// Contract declarations in source order; field 0 of the generated
     /// contract-object layout is the receiver pointer, following fields are
     /// method pointers in this order.
@@ -169,6 +175,8 @@ impl Lowerer {
             method_table: RefCell::new(std::collections::HashMap::new()),
             static_methods: RefCell::new(std::collections::HashSet::new()),
             class_parent_map: RefCell::new(std::collections::HashMap::new()),
+            generic_class_parents: RefCell::new(std::collections::HashMap::new()),
+            generic_class_type_substitutions: RefCell::new(std::collections::HashMap::new()),
             contract_methods: RefCell::new(std::collections::HashMap::new()),
             enum_variants: RefCell::new(std::collections::HashMap::new()),
             enum_payload_types: RefCell::new(std::collections::HashMap::new()),
@@ -625,6 +633,8 @@ impl Lowerer {
             cc_map.clear();
             method_table.clear();
             class_parent_map.clear();
+            self.generic_class_parents.borrow_mut().clear();
+            self.generic_class_type_substitutions.borrow_mut().clear();
             generic_fn_templates.clear();
             generic_class_methods.clear();
             generic_positional_fields.clear();
@@ -661,6 +671,9 @@ impl Lowerer {
                     _ => None,
                 };
                 if let Some(c) = class {
+                    self.generic_class_parents
+                        .borrow_mut()
+                        .insert(c.name.clone(), c.parent.clone());
                     let concrete_parent =
                         c.parent
                             .as_ref()
@@ -821,16 +834,72 @@ impl Lowerer {
                 }
             }
         }
-        let concrete_generic_parents: Vec<_> = self
-            .class_parent_map
-            .borrow()
-            .values()
-            .filter_map(|parent| parent.as_deref())
-            .filter(|parent| parent.contains("__"))
-            .map(str::to_string)
+        // A non-generic class can name a concrete instance of a generic base
+        // (`class TextChild :: Child<str>`). Seed the base substitutions from
+        // that declaration before specializing its constructor and methods.
+        // Inferring them from fields is insufficient when the child declares
+        // no fields of its own.
+        let concrete_generic_parents: Vec<_> = program
+            .declarations
+            .iter()
+            .filter_map(|declaration| match declaration {
+                Decl::Class(class) => Some((&class.type_params, &class.parent)),
+                Decl::AbstractClass(class) => Some((&class.type_params, &class.parent)),
+                _ => None,
+            })
+            .filter(|(type_params, _)| type_params.is_empty())
+            .filter_map(|(_, parent)| {
+                let parent = parent.as_ref()?;
+                let (parent_name, parent_args) = parent.nominal_base()?;
+                if parent_args.is_empty() {
+                    return None;
+                }
+                let template = self
+                    .generic_struct_templates
+                    .borrow()
+                    .get(parent_name)
+                    .cloned()?;
+                if template.type_params.len() != parent_args.len() {
+                    return None;
+                }
+                let struct_defs = self.struct_defs.borrow().clone();
+                let substitutions: std::collections::HashMap<String, MirType> = template
+                    .type_params
+                    .iter()
+                    .zip(parent_args)
+                    .map(|(parameter, argument)| {
+                        (
+                            parameter.name.clone(),
+                            ast_type_to_mir(argument, Some(&struct_defs)),
+                        )
+                    })
+                    .collect();
+                let concrete_args: Vec<_> = template
+                    .type_params
+                    .iter()
+                    .filter_map(|parameter| substitutions.get(&parameter.name).cloned())
+                    .collect();
+                Some((
+                    make_concrete_name(parent_name, &concrete_args),
+                    parent_name.to_string(),
+                    substitutions,
+                ))
+            })
             .collect();
-        for parent in concrete_generic_parents {
-            self.ensure_generic_class_methods(&parent);
+        for (concrete_parent, base_name, substitutions) in concrete_generic_parents {
+            self.generic_class_type_substitutions
+                .borrow_mut()
+                .insert(concrete_parent.clone(), substitutions.clone());
+            let fields = self.collect_generic_class_instance_fields(
+                &base_name,
+                &substitutions,
+                &mut std::collections::HashSet::new(),
+            );
+            self.struct_defs
+                .borrow_mut()
+                .insert(concrete_parent.clone(), fields);
+            self.configure_generic_class_parent(&concrete_parent, &base_name);
+            self.ensure_generic_class_methods(&concrete_parent);
         }
 
         let mut module = MirModule::new();

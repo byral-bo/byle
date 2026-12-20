@@ -1,8 +1,5 @@
-class Parent<T>:
+class Parent<T: Copy>:
     value: T
 
 class Child<T> :: Parent<T>:
-    child_value: T
-
-fn main():
-    return
+    pass

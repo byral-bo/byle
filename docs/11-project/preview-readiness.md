@@ -48,21 +48,24 @@
 - [x] Literales de struct/class genéricos respetan argumentos explícitos aunque
   el parámetro no aparezca en campos; fixture 94 es positivo y negativos 144/145
   cubren conflicto de campo y aridad; negativo 146 cubre la restricción `Copy`.
-- [ ] Seguir el diseño propuesto en
+- [x] Seguir el diseño propuesto en
   [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md); cualquier ajuste
   a la sintaxis normativa se revisa contra el diseño de `::` ya aceptado.
-- [ ] Probar bases genéricas reenviadas (`Parent<T>`), generic contracts,
-  herencia multinivel, imports y
-  diagnósticos de aridad/constraints/final/ciclos; agregar casos nativos y
-  WASM donde se genere comportamiento distinto.
+- [x] Probar bases genéricas reenviadas (`Parent<T>`) en los casos cubiertos:
+  fixture 98 comprueba dispatch heredado y 99 comprueba un campo `str` en una
+  cadena multinivel. La especialización MIR tiene regresión propia y la prueba
+  allocator mide el cleanup del campo reenviado.
+- [ ] Probar generic contracts, todas las combinaciones de herencia multinivel,
+  imports y diagnósticos de ciclos/instanciaciones incompatibles; agregar casos
+  WASM cuando generen comportamiento distinto.
 - [x] Probar una base genérica concreta en una clase derivada no genérica:
   los fixtures 95–97 ejecutan constructor, `super(value)` y dispatch heredado
   con `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` en macOS ARM64; el
   allocator instrumentado confirma balance para campos propietarios `str` y
   `[i32]`.
-- [x] Declarar los límites de herencia genérica para preview: solo se acepta
-  una base concreta en una clase derivada no genérica. Las formas reenviadas y
-  los contracts genéricos no se anuncian como soportados.
+- [x] Declarar los límites de herencia genérica para preview: bases concretas
+  y reenviadas se anuncian solo para los casos probados; contracts genéricos y
+  combinaciones no cubiertas siguen documentadas como pendientes.
 - [ ] Revisar las brechas P0/P1 de sintaxis y semántica en la
   [matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md) y clasificar cada
   una como: corregir para preview, o limitación aceptada y documentada.
@@ -144,28 +147,23 @@
 
 ## Estado parcial: bases genéricas
 
-La sintaxis genérica de tipos y clases tiene soporte distinto al de herencia
-genérica. Una clase derivada no genérica puede usar una base concreta como
-`Parent<i32>`; el parser y AST preservan además `Parent<T>`, `Contract<T>` y
-parámetros de tipo de contracts, cuyas formas reenviadas/genéricas siguen
-rechazadas o incompletas. La evidencia
-histórica anterior al commit `610c7e8` tampoco demuestra que
-`Parent<T>`/`Contract<T>` dentro de `::` funcionaran: el AST y parser guardaban
-solo nombres simples. Véase [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md)
-para las fases pendientes. No confundir esto con `Box<T>`, las funciones
-genéricas ni los métodos de clases genéricas, que tienen soporte separado y
-pruebas propias.
-
-La cobertura actual no demuestra bases reenviadas ni genéricas de contracts.
-Hay que probar sustitución de argumentos anidados, overrides/contracts,
-herencia multinivel y cleanup de campos propietarios antes de declarar cerrado
-RFC-0006. Los bundles reproducibles y una instalación local en un prefijo
-aislado pasaron; falta probar la descarga desde un release publicado.
+La herencia de clases genéricas tiene cobertura para padres concretos y
+reenviados. `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` se prueban en
+fixtures 95–97. Fixtures 98–99 ejercitan `Child<T> :: Parent<T>`, dispatch
+heredado y una cadena hasta `TextChild :: Child<str>` con cleanup medido. Esto
+no cubre contracts genéricos, todo el espacio de parámetros/layouts, ciclos ni
+instanciaciones incompatibles; esos límites están en
+[`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md). No confundir esta
+cobertura con `Box<T>`, funciones genéricas ni métodos de clases genéricas,
+que tienen pruebas separadas. Los bundles reproducibles y una instalación
+local en un prefijo aislado pasaron; falta probar la descarga desde un release
+publicado.
 
 ## Registro de ejecuciones
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-20 | árbol de trabajo con soporte de bases reenviadas | macOS ARM64 + WASM smoke | PASS: compuerta integral local; `cargo test --workspace --locked`, Clippy estricto, RustSec sin findings (165 dependencias), build release ARM64, E2E 327/327, allocator instrumentado y WASM smoke. Fixtures 98–99 pasaron; el test MIR verifica especialización a `Parent__str` sin `Parent__T::__byle_init`. Enlaces Markdown válidos en 255 archivos. WASM smoke sigue siendo estrecho y no ejecuta herencia genérica. Avisos del linker Homebrew `libunwind` y objetos allocator macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |
 | 2026-12-20 | `2ba9eb9` + checklist `76752b2` | macOS ARM64 + WASM smoke + CI | PASS local: `scripts/pre-release-check.sh` completo; workspace tests, Clippy estricto, RustSec audit sin findings en 165 dependencias, release build, E2E 323/323, allocator instrumentado y WASM smoke. Enlaces Markdown válidos en 255 archivos. Fixtures 95–97 cubren bases concretas `Parent<i32>`, `Parent<str>` y `Parent<[i32]>`; negativos 148–151 cubren aridad, `Copy`, nombre no resuelto y aridad anidada. El allocator confirma balance para `str` y `[i32]`. WASM smoke no ejecuta estos fixtures nuevos. CI para `2ba9eb9` pasó todos los jobs (run [`50577164329`](https://github.com/byral-bo/byle/actions/runs/50577164329)); CI para `76752b2` también pasó (run [`50578239869`](https://github.com/byral-bo/byle/actions/runs/50578239869)). Continúan pendientes bases reenviadas, contracts genéricos y más combinaciones de herencia; no hay release publicado. | `env WASM_LD=/opt/homebrew/opt/lld@21/bin/wasm-ld ./scripts/pre-release-check.sh`; `python3 scripts/check-markdown-links.py`; GitHub Actions `50577164329`, `50578239869` |
 | 2026-12-19 | `27ea9b0` | GitHub Actions: macOS ARM64, Linux x86_64/ARM64, MSRV y validación PowerShell | PASS: CI run [`50558005633`](https://github.com/byral-bo/byle/actions/runs/50558005633), todos los jobs terminaron correctamente. macOS y ambos jobs Linux ejecutaron formato, tests, Clippy estricto, build release, smoke, E2E y cleanup instrumentado. El smoke WASM pasó en macOS y Linux x86_64; RustSec pasó en Linux x86_64. MSRV Rust 1.88 y el parser del instalador Windows pasaron. Esto es evidencia de CI para `27ea9b0`, no prueba de todas las APIs ni del release publicado. | GitHub Actions `50558005633` |
 | 2026-12-19 | árbol de trabajo posterior a `1a37aa2` | macOS ARM64 + WASM + GitHub Actions | PASS local: compuerta integral (workspace, Clippy estricto, RustSec sin findings en 165 dependencias, build, E2E 314/314, allocator y WASM); luego se amplió `tests/wasm_smoke.by` para leer una lista prestada y el smoke volvió a pasar. Fixture 43 verifica `4242` para índice de lista y `Dict.get` en macOS nativo. La lowering especial se limita a handles de colección/runtime, no `Ptr`; el runtime WASM no exporta helpers de diccionario, así que esa API no se incluye en su smoke. Rust 1.88 pasó. El bundle ARM64 extraído pasó su suite E2E completa 314/314; Mach-O arm64, firma estricta y checksum también verificados. SHA-256 `f544c730738bc570c1b33bcf2ede2619223f41bb20cd6e793e7b0d5656b4de2a`. CI de `af90f16` señaló seis casts de pruebas redundantes en Clippy Linux; se corrigieron con `.cast::<u8>()`, Clippy/runtime nativos pasaron y Actions pasó en todos los jobs para `da901b6` (run `50556364536`) y para el commit documental actual `3b87312` (MSRV, ARM Linux, macOS, Ubuntu e instalador Windows; run `50557472009`). El check cruzado ARM Linux no corrió localmente por falta de `aarch64-linux-gnu-gcc`; el job Linux real pasó en CI. Avisos de linker Homebrew `libunwind` y objetos del allocator compilados para macOS 27.3 al enlazar target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh`; `cargo +1.88.0 check --workspace --all-targets --all-features --locked`; `./scripts/test-by.sh /private/tmp/byle-preview-current-20261219/extracted/by` (314/314); `BY_TARGETS=aarch64-apple-darwin BY_DIST_DIR=/private/tmp/byle-preview-current-20261219 ./scripts/build-release.sh`; `cargo clippy -p byc_runtime --all-targets --locked -- -D warnings`; `cargo test -p byc_runtime --locked` (69/69) |

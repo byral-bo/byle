@@ -187,12 +187,13 @@ file metadata, copy, rename, listing and deletion.
 - Generic class receivers such as `Cell<T>` specialize declared field/method
   types from the concrete receiver; E2E fixtures 83 and negative 109 cover the
   getter return type. Methods with their own type parameters are monomorphized
-  for non-generic and generic classes (fixtures 92/93); this does not establish
-  support for generic-child base forwarding, generic contracts, or every
-  type-parameter shape. A non-generic child with a concrete generic parent is
-  covered for `i32`, owned `str`, and nested `[i32]` by fixtures 95–97;
-  allocator fixture `tests/allocator/generic_parent_cleanup.by` checks the
-  inherited owned fields.
+  for non-generic and generic classes (fixtures 92/93). Generic-child base
+  forwarding is covered for inherited dispatch and a concrete `str` field by
+  fixtures 98/99; concrete generic parents with `i32`, owned `str`, and nested
+  `[i32]` are covered by fixtures 95–97. The allocator fixture
+  `tests/allocator/generic_parent_cleanup.by` checks inherited owned fields.
+  Generic contracts, broader ownership/layout interactions, and every
+  type-parameter shape remain unverified.
 - `match` exhaustiveness is checked for bool, Option, Result/`T!`, and declared
   enums; open domains require a wildcard or identifier arm. Guards do not count
   toward exhaustiveness and duplicate/after-exhaustive arms are diagnosed.

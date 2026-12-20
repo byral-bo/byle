@@ -270,6 +270,14 @@ run_repeated \
     10 \
     "$BY" run tests/syntax/97_generic_class_base_nested_argument.by
 run_repeated \
+    "generic child forwarded parent dispatch" \
+    10 \
+    "$BY" run tests/syntax/98_generic_child_parent_forwarding.by
+run_repeated \
+    "generic child owned parent field forwarding" \
+    10 \
+    "$BY" run tests/syntax/99_generic_child_owned_parent.by
+run_repeated \
     "Owned aggregate Option field cleanup repeatability" \
     10 \
     "$BY" run tests/syntax/82_option_aggregate_field.by
@@ -314,7 +322,7 @@ for f in tests/negative/*.by; do
     elif [ "$f" = "tests/negative/13_private_contract_implementation.by" ]; then
         run_expected_fail_with_output "$f" "BYLE-E0022" "$BY" check "$f"
     elif [ "$f" = "tests/negative/134_generic_class_base.by" ]; then
-        run_expected_fail_with_output "$f" "generic class 'Child' cannot yet inherit from generic class 'Parent'" "$BY" check "$f"
+        run_expected_fail_with_output "$f" "must satisfy Copy for base 'Parent'" "$BY" check "$f"
     elif [ "$f" = "tests/negative/135_generic_contract_base.by" ]; then
         run_expected_fail_with_output "$f" "generic contract base 'Convert' is not supported yet" "$BY" check "$f"
     elif [ "$f" = "tests/negative/138_generic_contract_declaration.by" ]; then

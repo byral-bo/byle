@@ -148,6 +148,24 @@ mod checker_tests {
                 .any(|diagnostic| { diagnostic.message.contains("requires Copy, found 'str'") }),
             "non-Copy base argument should be rejected: {constrained:?}"
         );
+
+        let forwarded = check(
+            "class CopyParent<T: Copy>:\n    value: T\n\nclass CopyChild<T: Copy> :: CopyParent<T>:\n    pass\n",
+        );
+        assert!(
+            forwarded.is_empty(),
+            "a child parameter with the required Copy constraint should forward to its parent: {forwarded:?}"
+        );
+
+        let unbounded = check(
+            "class CopyParent<T: Copy>:\n    value: T\n\nclass UnboundedChild<T> :: CopyParent<T>:\n    pass\n",
+        );
+        assert!(
+            unbounded
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("must satisfy Copy")),
+            "forwarding an unconstrained parameter to a Copy base should be rejected: {unbounded:?}"
+        );
     }
 
     #[test]

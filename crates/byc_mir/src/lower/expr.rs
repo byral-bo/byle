@@ -5632,10 +5632,11 @@ impl super::Lowerer {
                 // parameter-to-field copy need a real specialized constructor
                 // MIR function, so arbitrary constructor statements retain
                 // their runtime effects.
-                if let (Some(class_template), Some(constructor_decl)) = (
-                    self.generic_struct_templates.borrow().get(&name).cloned(),
-                    self.function_decls.borrow().get(&resolved_name).cloned(),
-                ) {
+                let class_template = self.generic_struct_templates.borrow().get(&name).cloned();
+                let constructor_decl = self.function_decls.borrow().get(&resolved_name).cloned();
+                if let (Some(class_template), Some(constructor_decl)) =
+                    (class_template, constructor_decl)
+                {
                     let argument_types: Vec<_> = args
                         .iter()
                         .map(|arg| match arg {
@@ -5676,23 +5677,18 @@ impl super::Lowerer {
                             .filter_map(|parameter| type_subst.get(&parameter.name).cloned())
                             .collect();
                         let concrete_name = make_concrete_name(&name, &concrete_type_args);
-                        let fields: Vec<_> = class_template
-                            .fields
-                            .iter()
-                            .map(|field| {
-                                (
-                                    field.name.clone(),
-                                    ast_type_to_mir_with_subst(
-                                        &field.type_,
-                                        Some(&ctx.struct_defs),
-                                        &type_subst,
-                                    ),
-                                )
-                            })
-                            .collect();
+                        self.generic_class_type_substitutions
+                            .borrow_mut()
+                            .insert(concrete_name.clone(), type_subst.clone());
+                        let fields = self.collect_generic_class_instance_fields(
+                            &name,
+                            &type_subst,
+                            &mut std::collections::HashSet::new(),
+                        );
                         self.struct_defs
                             .borrow_mut()
                             .insert(concrete_name.clone(), fields);
+                        self.configure_generic_class_parent(&concrete_name, &name);
                         let specialized_name = format!("{concrete_name}::__byle_ctor");
                         if !self.fn_returns.borrow().contains_key(&specialized_name) {
                             let constructor = Constructor {

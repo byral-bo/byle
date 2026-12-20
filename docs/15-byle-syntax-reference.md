@@ -457,16 +457,24 @@ E2E `tests/syntax/95_generic_class_base.by` y
 `tests/syntax/96_generic_class_base_owned_field.by` verifican `Parent<i32>` y
 `Parent<str>`, `super(value)` y una llamada heredada. El segundo caso también
 comprueba la destrucción del campo propietario con
-`tests/allocator/generic_parent_cleanup.by`. También se valida la constraint
+`tests/allocator/generic_parent_cleanup.by`. La herencia genérica reenviada
+`class Child<T> :: Parent<T>:` también tiene cobertura de dispatch heredado en
+`tests/syntax/98_generic_child_parent_forwarding.by` y de una cadena concreta
+`TextChild :: Child<str>` con campo heredado y cleanup en
+`tests/syntax/99_generic_child_owned_parent.by` y el test allocator. La
+especialización concreta evita emitir inicializadores con `T` sin resolver.
+También se valida la constraint
 `Copy`; la prueba semántica
 `generic_class_bases_validate_arity_and_copy_constraints` cubre aridad y
 rechazo de `str` para una base que exige `Copy`; el negativo
 `tests/negative/150_generic_class_base_unknown_argument.by` verifica un tipo de
 argumento no resuelto, y el negativo 151 verifica la aridad de un tipo
 genérico anidado. El E2E `tests/syntax/97_generic_class_base_nested_argument.by`
-cubre `Parent<[i32]>`. Las bases de clases derivadas genéricas y los contratos
-genéricos siguen rechazados hasta implementar su
-especialización completa. Los argumentos genéricos de contratos y las
+cubre `Parent<[i32]>`. La especialización de bases de clases derivadas
+genéricas está implementada en los casos E2E indicados, incluidos dispatch
+heredado, constructor y campo `str`; no prueba todas las formas de parámetros,
+layouts ni interacciones de ownership. Los contratos genéricos siguen sin
+implementación end-to-end. Los argumentos genéricos de contratos y las
 interacciones más amplias de bases siguen en el
 [RFC-0006](10-design/rfc/0006-generic-class-bases.md). Los métodos
 requeridos por un contract deben ser públicos; los nombres de base no
