@@ -7,24 +7,16 @@
 ## Objetivo y plataforma
 
 Esta preview busca que desarrolladores prueben Byle en macOS ARM64 y reporten
-problemas antes de definir estabilidad 1.0. El gate local pasó workspace tests,
-Clippy estricto, auditoría RustSec sin findings en 165 dependencias, limpieza
-instrumentada, E2E 314/314, build ARM64 y WASM smoke. Rust 1.88 pasó el check de
-todos los targets/features. GitHub Actions pasó para el commit actual
-`27ea9b0` (run
-[`50558005633`](https://github.com/byral-bo/byle/actions/runs/50558005633));
-todos sus jobs pasaron: MSRV Rust 1.88, ARM Linux, macOS, Ubuntu y validación
-del instalador Windows. macOS y ambos jobs Linux ejecutaron formato, tests,
-Clippy estricto, build release, smoke, E2E y cleanup instrumentado. El smoke
-WASM pasó en macOS y Linux x86_64; RustSec pasó en Linux x86_64. Esto valida el
-CI del commit, no cada API ni un release publicado.
-El bundle ARM64 reconstruido y extraído se comprobó como Mach-O arm64, con
-checksum y firma válidos; pasó `--version`, `examples/hello.by`, los fixtures
-43 y 10, `tests/std_math.by` y la suite E2E completa (314/314) usando el binario
-extraído. El bundle se produjo desde `af90f16`; `da901b6` solo ajustó casts en
-pruebas Rust. Estas comprobaciones no certifican ausencia de bugs ni todas las
-APIs. El SHA-256 es
-`f544c730738bc570c1b33bcf2ede2619223f41bb20cd6e793e7b0d5656b4de2a`.
+problemas antes de definir estabilidad 1.0. La última validación local registrada
+del gate integral pasó workspace tests, Clippy estricto, auditoría RustSec sin
+findings en 165 dependencias, limpieza instrumentada, E2E y smoke WASM. Después
+se añadieron fixtures de herencia genérica y transferencia de ownership: el
+runner E2E pasó 329/329 y el allocator instrumentado pasó de nuevo. El commit
+actual `11aaa08` pasó GitHub Actions en el run
+[`50652237460`](https://github.com/byral-bo/byle/actions/runs/50652237460).
+Esto valida ese commit y los jobs configurados, no cada API ni un release
+publicado. Las cifras y hashes de bundles locales anteriores son evidencia
+histórica; no describen un artefacto construido desde este commit.
 
 La primera línea `0.x` distribuirá únicamente macOS ARM64. Linux y Windows
 esperan validación nativa antes de ofrecer bundles. El bundle macOS usa firma
@@ -49,14 +41,16 @@ qué casos concretos están verificados.
 
 ## Limitaciones conocidas
 
-- Una clase derivada no genérica admite una base genérica concreta; fixtures
-  95–97 cubren `Parent<i32>`, `Parent<str>` y `Parent<[i32]>`, y el allocator
-  instrumentado comprueba cleanup de campos heredados propietarios. Bases
-  reenviadas desde una clase genérica, contratos genéricos y sus interacciones siguen
-  pendientes según RFC-0006. Los genéricos de funciones, métodos de clase y
-  literales explícitos cubiertos por sus fixtures son capacidades distintas.
-  La sintaxis `Parent<T>` no funcionaba antes de esta migración: el AST
-  previo solo guardaba nombres simples.
+- La herencia genérica está soportada solo en formas probadas: padres concretos
+  `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` (fixtures 95–97), y bases
+  reenviadas `Child<T> :: Parent<T>` y `Child<T> :: Parent<[T]>` (fixtures
+  98–100). Estos casos ejercitan construcción, dispatch heredado y cleanup
+  instrumentado de valores propietarios, incluyendo el paso de ownership con
+  `^value: T` y `super(value)`. No implica soporte completo de genéricos:
+  contracts genéricos/declaraciones `contract Name<T>`, todas las combinaciones
+  multinivel, ciclos e instanciaciones incompatibles siguen pendientes o
+  rechazados. Los genéricos de funciones, métodos y literales tienen cobertura
+  separada. Consulta RFC-0006 y la matriz de conformidad para los límites.
 - `std.bytes.from_hex` y `from_base64` conservan un API legacy que devuelve un
   puntero sin informar su tamaño; no permite una liberación correcta. Usa las
   variantes `*_with_size` y `bytes_free(ptr, size)`.
