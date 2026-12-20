@@ -10,11 +10,14 @@ Esta preview busca que desarrolladores prueben Byle en macOS ARM64 y reporten
 problemas antes de definir estabilidad 1.0. El gate local pasó workspace tests,
 Clippy estricto, auditoría RustSec sin findings en 165 dependencias, limpieza
 instrumentada, E2E 314/314, build ARM64 y WASM smoke. Rust 1.88 pasó el check de
-todos los targets/features. GitHub Actions pasó para el código validado en
-`da901b6` y para el commit publicado actual `3b87312` (run
-[`50557472009`](https://github.com/byral-bo/byle/actions/runs/50557472009));
-el último run cubrió MSRV, ARM Linux, macOS, Ubuntu y validación del instalador
-Windows.
+todos los targets/features. GitHub Actions pasó para el commit actual
+`27ea9b0` (run
+[`50558005633`](https://github.com/byral-bo/byle/actions/runs/50558005633));
+todos sus jobs pasaron: MSRV Rust 1.88, ARM Linux, macOS, Ubuntu y validación
+del instalador Windows. macOS y ambos jobs Linux ejecutaron formato, tests,
+Clippy estricto, build release, smoke, E2E y cleanup instrumentado. El smoke
+WASM pasó en macOS y Linux x86_64; RustSec pasó en Linux x86_64. Esto valida el
+CI del commit, no cada API ni un release publicado.
 El bundle ARM64 reconstruido y extraído se comprobó como Mach-O arm64, con
 checksum y firma válidos; pasó `--version`, `examples/hello.by`, los fixtures
 43 y 10, `tests/std_math.by` y la suite E2E completa (314/314) usando el binario

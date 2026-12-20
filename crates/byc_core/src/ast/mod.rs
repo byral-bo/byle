@@ -133,6 +133,100 @@ impl AstType {
             _ => None,
         }
     }
+
+    /// Replace type parameter names recursively while preserving all other
+    /// syntax and source spans. A replacement is inserted as-is, so callers
+    /// should provide already-specialized argument types.
+    pub fn substitute_type_parameters(
+        &self,
+        substitutions: &std::collections::HashMap<String, AstType>,
+    ) -> Self {
+        match self {
+            Self::User { name, .. } | Self::Primitive { name, .. } => substitutions
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| self.clone()),
+            Self::Generic { name, args, span } => Self::Generic {
+                name: name.clone(),
+                args: args
+                    .iter()
+                    .map(|arg| arg.substitute_type_parameters(substitutions))
+                    .collect(),
+                span: *span,
+            },
+            Self::Optional { inner, span } => Self::Optional {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Error { inner, span } => Self::Error {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Dict { key, value, span } => Self::Dict {
+                key: Box::new(key.substitute_type_parameters(substitutions)),
+                value: Box::new(value.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::FnPtr {
+                params,
+                return_,
+                span,
+            } => Self::FnPtr {
+                params: params
+                    .iter()
+                    .map(|param| param.substitute_type_parameters(substitutions))
+                    .collect(),
+                return_: Box::new(return_.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Mutable { inner, span } => Self::Mutable {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Borrow { inner, span } => Self::Borrow {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Set { inner, span } => Self::Set {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Queue { inner, span } => Self::Queue {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Stack { inner, span } => Self::Stack {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Deque { inner, span } => Self::Deque {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::LinkedList { inner, span } => Self::LinkedList {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::List { inner, span } => Self::List {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Array { inner, size, span } => Self::Array {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                size: *size,
+                span: *span,
+            },
+            Self::Slice { inner, span } => Self::Slice {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Chan { inner, span } => Self::Chan {
+                inner: Box::new(inner.substitute_type_parameters(substitutions)),
+                span: *span,
+            },
+            Self::Ptr { .. } | Self::Bytes { .. } => self.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1777,5 +1871,126 @@ impl fmt::Display for AstType {
             AstType::Chan { inner, .. } => write!(f, "chan<{}>", inner),
             AstType::Bytes { .. } => write!(f, "bytes"),
         }
+    }
+}
+
+#[cfg(test)]
+mod type_substitution_tests {
+    use super::AstType;
+    use crate::span::Span;
+    use std::collections::HashMap;
+
+    fn user(name: &str) -> AstType {
+        AstType::User {
+            name: name.to_string(),
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn substitutes_nested_generic_arguments_and_collection_wrappers() {
+        let span = Span::dummy();
+        let source = AstType::Generic {
+            name: "Envelope".to_string(),
+            args: vec![AstType::List {
+                inner: Box::new(AstType::Generic {
+                    name: "Pair".to_string(),
+                    args: vec![user("T"), user("U")],
+                    span,
+                }),
+                span,
+            }],
+            span,
+        };
+        let substitutions = HashMap::from([
+            ("T".to_string(), user("i32")),
+            (
+                "U".to_string(),
+                AstType::Optional {
+                    inner: Box::new(user("str")),
+                    span,
+                },
+            ),
+        ]);
+
+        let actual = source.substitute_type_parameters(&substitutions);
+        let expected = AstType::Generic {
+            name: "Envelope".to_string(),
+            args: vec![AstType::List {
+                inner: Box::new(AstType::Generic {
+                    name: "Pair".to_string(),
+                    args: vec![
+                        user("i32"),
+                        AstType::Optional {
+                            inner: Box::new(user("str")),
+                            span,
+                        },
+                    ],
+                    span,
+                }),
+                span,
+            }],
+            span,
+        };
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn substitutes_function_parameters_and_return_types() {
+        let span = Span::dummy();
+        let source = AstType::FnPtr {
+            params: vec![
+                user("T"),
+                AstType::Borrow {
+                    inner: Box::new(user("U")),
+                    span,
+                },
+            ],
+            return_: Box::new(AstType::Array {
+                inner: Box::new(user("T")),
+                size: 4,
+                span,
+            }),
+            span,
+        };
+        let substitutions = HashMap::from([
+            ("T".to_string(), user("i64")),
+            ("U".to_string(), user("str")),
+        ]);
+
+        let actual = source.substitute_type_parameters(&substitutions);
+        let AstType::FnPtr {
+            params, return_, ..
+        } = actual
+        else {
+            panic!("substitution must preserve the function type shape");
+        };
+        assert_eq!(params[0], user("i64"));
+        assert_eq!(
+            params[1],
+            AstType::Borrow {
+                inner: Box::new(user("str")),
+                span,
+            }
+        );
+        assert_eq!(
+            *return_,
+            AstType::Array {
+                inner: Box::new(user("i64")),
+                size: 4,
+                span,
+            }
+        );
+    }
+
+    #[test]
+    fn leaves_unbound_types_and_non_generic_wrappers_unchanged() {
+        let source = AstType::Dict {
+            key: Box::new(user("str")),
+            value: Box::new(user("T")),
+            span: Span::dummy(),
+        };
+        let actual = source.substitute_type_parameters(&HashMap::new());
+        assert_eq!(actual, source);
     }
 }

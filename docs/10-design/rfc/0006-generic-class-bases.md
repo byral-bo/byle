@@ -87,6 +87,13 @@ rechazándose antes de especializar bases.
 - [x] AST tipado para cada base, parámetros genéricos en `ContractDecl`, parser
   y formatter con round-trip. `byc_frontend` y `byc_tools` tienen regresiones
   unitarias para preservar argumentos anidados y la sintaxis emitida.
+- [x] Primitiva compartida `AstType::substitute_type_parameters` en `byc_core`,
+  usada por MIR al especializar funciones. Pruebas cubren sustitución anidada,
+  parámetros/retornos de tipos función, wrappers, tipos no ligados y tipos sin
+  parámetros. Esto prepara la sustitución común; por sí solo no habilita bases
+  genéricas. `cargo test -p byc_core --locked` (15/15),
+  `cargo test -p byc_mir --locked` (32/32), Clippy estricto de ambos crates y
+  E2E nativo completo (314/314) pasan en ARM64 macOS.
 - [ ] Resolución de nombres/arity/constraints, ciclos, duplicate bases y
   sustitución en miembros heredados, contratos y overrides.
 - [ ] MIR/codegen: campos heredados, llamadas `super`, constructores, layout,
