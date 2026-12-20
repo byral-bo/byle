@@ -1669,7 +1669,7 @@ mod tests {
     #[test]
     fn generic_parent_layout_and_methods_are_specialized_in_mir() {
         let source = r#"
-class Parent<T>:
+class Parent<T: Copy>:
     value: T
     new(value: T):
         this.value = value
@@ -1677,21 +1677,17 @@ class Parent<T>:
         return this.value
 
 class Child :: Parent<i32>:
-    extra: i32
     new(value: i32):
         super(value)
+    fn read() i32:
+        return this.get()
 "#;
         let output = compile(source).expect("generic base syntax should reach MIR");
 
         assert!(
-            output
-                .analyzer
-                .type_checker
-                .reporter
-                .diagnostics()
-                .iter()
-                .any(|diagnostic| diagnostic.message.contains("generic class base")),
-            "generic parent must remain semantically rejected until end-to-end support is complete"
+            !output.analyzer.has_errors(),
+            "concrete generic parent should pass semantic checking: {:?}",
+            output.analyzer.type_checker.reporter.diagnostics()
         );
         let parent_method = output
             .module
@@ -1733,6 +1729,27 @@ class Child :: Parent<i32>:
             }),
             "super(value) should call the specialized generic parent initializer"
         );
+        let child_reader = output
+            .module
+            .functions
+            .iter()
+            .find(|function| function.name == "Child::read")
+            .expect("derived method should be lowered");
+        assert!(
+            child_reader.basic_blocks.iter().any(|block| {
+                block.insts.iter().any(|instruction| {
+                    matches!(instruction, byc_mir::mir::MirInst::Call { name, .. }
+                        if name == "Parent__i32::get")
+                })
+            }),
+            "inherited method dispatch should use the specialized parent method"
+        );
+
+        let context = inkwell::context::Context::create();
+        let mut codegen = byc_backend::codegen::Codegen::new(&context, "generic_parent_test");
+        codegen
+            .compile_with_ssa(&output.module)
+            .expect("generic parent MIR should lower to valid LLVM IR");
     }
 
     #[test]

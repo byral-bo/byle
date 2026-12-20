@@ -6586,7 +6586,16 @@ impl super::Lowerer {
                     };
                     if let Some(obj_ptr) = obj_ptr {
                         let obj_type = ctx.local_types.get(&obj_ptr).cloned();
-                        if let Some(MirType::Struct(_, fields)) = &obj_type {
+                        let struct_type = match obj_type.as_ref() {
+                            Some(MirType::Struct(_, _)) => obj_type.clone(),
+                            Some(MirType::Ptr(inner))
+                                if matches!(inner.as_ref(), MirType::Struct(_, _)) =>
+                            {
+                                Some(inner.as_ref().clone())
+                            }
+                            _ => None,
+                        };
+                        if let Some(MirType::Struct(_, fields)) = &struct_type {
                             let backing = format!("_{}", property);
                             let field_idx = fields
                                 .iter()
@@ -6598,7 +6607,7 @@ impl super::Lowerer {
                                     dest: field_ptr,
                                     ptr: obj_ptr,
                                     field_index: field_idx,
-                                    struct_type: Box::new(obj_type.clone().unwrap()),
+                                    struct_type: Box::new(struct_type.clone().unwrap()),
                                 });
                                 if !matches!(
                                     ctx.current_method_name.as_deref(),

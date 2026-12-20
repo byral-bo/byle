@@ -1059,20 +1059,75 @@ impl TypeChecker {
             }
         }
         if let Some((base_name, base_args)) = c.parent.as_ref().and_then(AstType::nominal_base) {
-            match self.symbols.lookup(base_name) {
-                Some(symbol) if matches!(&symbol.kind, SymKind::Class(_)) => {
-                    let generic_parent = matches!(
-                        &symbol.kind,
-                        SymKind::Class(parent) if !parent.type_params.is_empty()
-                    );
-                    if generic_parent || !base_args.is_empty() {
+            match self
+                .symbols
+                .lookup(base_name)
+                .map(|symbol| symbol.kind.clone())
+            {
+                Some(SymKind::Class(parent)) => {
+                    if !c.type_params.is_empty() && !parent.type_params.is_empty() {
                         self.reporter.report(
                             Diagnostic::error(
                                 ErrorCode::E0001,
-                                format!("generic class base '{base_name}' is not supported yet"),
+                                format!(
+                                    "generic class '{}' cannot yet inherit from generic class '{}'",
+                                    c.name, base_name
+                                ),
                             )
                             .with_span(c.span),
                         );
+                    } else if parent.type_params.len() != base_args.len() {
+                        self.reporter.report(
+                            Diagnostic::error(
+                                ErrorCode::E0001,
+                                format!(
+                                    "class base '{}' expects {} generic argument(s), got {}",
+                                    base_name,
+                                    parent.type_params.len(),
+                                    base_args.len()
+                                ),
+                            )
+                            .with_span(c.span),
+                        );
+                    } else {
+                        for (parameter, argument) in parent.type_params.iter().zip(base_args) {
+                            self.validate_type_arities(argument);
+                            if c.type_params.is_empty()
+                                && let Some(unknown) = self.unresolved_base_argument_name(argument)
+                            {
+                                self.reporter.report(
+                                    Diagnostic::error(
+                                        ErrorCode::E0009,
+                                        format!(
+                                            "type '{}' in generic base '{}' was not found",
+                                            unknown, base_name
+                                        ),
+                                    )
+                                    .with_span(c.span),
+                                );
+                                continue;
+                            }
+                            if !matches!(
+                                &parameter.constraint,
+                                Some(AstType::User { name, .. }) if name == "Copy"
+                            ) {
+                                continue;
+                            }
+                            let argument_type = self.resolve_ast_type(argument);
+                            if Self::is_copy_value_type(&argument_type) {
+                                continue;
+                            }
+                            self.reporter.report(
+                                Diagnostic::error(
+                                    ErrorCode::E0001,
+                                    format!(
+                                        "generic parameter '{}' of base '{}' requires Copy, found '{}'",
+                                        parameter.name, base_name, argument_type
+                                    ),
+                                )
+                                .with_span(c.span),
+                            );
+                        }
                     }
                 }
                 Some(_) => self.reporter.report(
@@ -1397,6 +1452,51 @@ impl TypeChecker {
         }
         self.symbols.pop_scope();
         self.current_class = previous_class;
+    }
+
+    fn unresolved_base_argument_name(&self, type_: &AstType) -> Option<String> {
+        match type_ {
+            AstType::User { name, .. } => (self.symbols.lookup(name).is_none()
+                && self.symbols.lookup_type(name).is_none())
+            .then(|| name.clone()),
+            AstType::Generic { name, args, .. } => {
+                let builtin_generic = matches!(
+                    name.as_str(),
+                    "Option" | "Result" | "list" | "dict" | "set" | "box"
+                );
+                if !builtin_generic
+                    && self.symbols.lookup(name).is_none()
+                    && self.symbols.lookup_type(name).is_none()
+                {
+                    return Some(name.clone());
+                }
+                args.iter()
+                    .find_map(|argument| self.unresolved_base_argument_name(argument))
+            }
+            AstType::Optional { inner, .. }
+            | AstType::Error { inner, .. }
+            | AstType::Mutable { inner, .. }
+            | AstType::Borrow { inner, .. }
+            | AstType::Set { inner, .. }
+            | AstType::Queue { inner, .. }
+            | AstType::Stack { inner, .. }
+            | AstType::Deque { inner, .. }
+            | AstType::LinkedList { inner, .. }
+            | AstType::List { inner, .. }
+            | AstType::Array { inner, .. }
+            | AstType::Slice { inner, .. }
+            | AstType::Chan { inner, .. } => self.unresolved_base_argument_name(inner),
+            AstType::Dict { key, value, .. } => self
+                .unresolved_base_argument_name(key)
+                .or_else(|| self.unresolved_base_argument_name(value)),
+            AstType::FnPtr {
+                params, return_, ..
+            } => params
+                .iter()
+                .find_map(|parameter| self.unresolved_base_argument_name(parameter))
+                .or_else(|| self.unresolved_base_argument_name(return_)),
+            AstType::Primitive { .. } | AstType::Ptr { .. } | AstType::Bytes { .. } => None,
+        }
     }
 
     fn check_abstract_class(&mut self, c: &AbstractClassDecl) {

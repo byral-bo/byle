@@ -100,11 +100,15 @@ mod checker_tests {
             checker.get_class_member_type(child, "value"),
             Some(Type::I32)
         );
-        assert!(checker.reporter.diagnostics().iter().any(|diagnostic| {
-            diagnostic
-                .message
-                .contains("generic class base 'Parent' is not supported yet")
-        }));
+        assert!(
+            !checker
+                .reporter
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| { diagnostic.message.contains("generic class base") }),
+            "a concrete generic parent with matching arguments should be accepted: {:?}",
+            checker.reporter.diagnostics()
+        );
         assert!(!checker.reporter.diagnostics().iter().any(|diagnostic| {
             diagnostic
                 .message
@@ -115,6 +119,35 @@ mod checker_tests {
                 .message
                 .contains("parent constructor parameter 'value' expects")
         }));
+    }
+
+    #[test]
+    fn generic_class_bases_validate_arity_and_copy_constraints() {
+        let diagnostics = check(
+            "class Parent<T>:\n    value: T\n\nclass MissingArgument :: Parent:\n    pass\n\nclass ExtraArguments :: Parent<i32, str>:\n    pass\n",
+        );
+        assert!(
+            diagnostics.iter().any(|diagnostic| diagnostic
+                .message
+                .contains("expects 1 generic argument(s), got 0")),
+            "missing base argument should be diagnosed: {diagnostics:?}"
+        );
+        assert!(
+            diagnostics.iter().any(|diagnostic| diagnostic
+                .message
+                .contains("expects 1 generic argument(s), got 2")),
+            "extra base arguments should be diagnosed: {diagnostics:?}"
+        );
+
+        let constrained = check(
+            "class CopyParent<T: Copy>:\n    value: T\n\nclass StringChild :: CopyParent<str>:\n    pass\n",
+        );
+        assert!(
+            constrained
+                .iter()
+                .any(|diagnostic| { diagnostic.message.contains("requires Copy, found 'str'") }),
+            "non-Copy base argument should be rejected: {constrained:?}"
+        );
     }
 
     #[test]

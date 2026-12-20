@@ -49,12 +49,13 @@ qué casos concretos están verificados.
 
 ## Limitaciones conocidas
 
-- Bases genéricas de clase/contract y declaraciones de contracts genéricos se
-  rechazan. Los genéricos de funciones, métodos de clase y literales explícitos
-  cubiertos por sus fixtures son capacidades distintas; no implican soporte de
-  herencia genérica. El parser conserva la sintaxis y el formatter la imprime,
-  pero el análisis semántico la rechaza; el RFC-0006 registra el trabajo que
-  falta. La sintaxis `Parent<T>` no funcionaba antes de esta migración: el AST
+- Una clase derivada no genérica admite una base genérica concreta; fixtures
+  95–97 cubren `Parent<i32>`, `Parent<str>` y `Parent<[i32]>`, y el allocator
+  instrumentado comprueba cleanup de campos heredados propietarios. Bases
+  reenviadas desde una clase genérica, contratos genéricos y sus interacciones siguen
+  pendientes según RFC-0006. Los genéricos de funciones, métodos de clase y
+  literales explícitos cubiertos por sus fixtures son capacidades distintas.
+  La sintaxis `Parent<T>` no funcionaba antes de esta migración: el AST
   previo solo guardaba nombres simples.
 - `std.bytes.from_hex` y `from_base64` conservan un API legacy que devuelve un
   puntero sin informar su tamaño; no permite una liberación correcta. Usa las

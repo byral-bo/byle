@@ -20,5 +20,7 @@ BY_RUNTIME_LIB="$AUDIT_DIR/target/release/libbyc_runtime.a" \
     "$BY" run tests/allocator/partial_initialization_cleanup.by
 BY_RUNTIME_LIB="$AUDIT_DIR/target/release/libbyc_runtime.a" \
     "$BY" run tests/allocator/enum_class_payload_cleanup.by
+BY_RUNTIME_LIB="$AUDIT_DIR/target/release/libbyc_runtime.a" \
+    "$BY" run tests/allocator/generic_parent_cleanup.by
 
-echo "PASS: instrumented Option, list removal, partial initialization, and enum class payload cleanup balances"
+echo "PASS: instrumented Option, list removal, partial initialization, enum class, and generic parent cleanup balances"

@@ -262,6 +262,14 @@ run_repeated \
     10 \
     "$BY" run tests/syntax/95_readme_examples.by
 run_repeated \
+    "generic parent inherited owned field cleanup" \
+    10 \
+    "$BY" run tests/syntax/96_generic_class_base_owned_field.by
+run_repeated \
+    "generic parent nested list base cleanup" \
+    10 \
+    "$BY" run tests/syntax/97_generic_class_base_nested_argument.by
+run_repeated \
     "Owned aggregate Option field cleanup repeatability" \
     10 \
     "$BY" run tests/syntax/82_option_aggregate_field.by
@@ -306,7 +314,7 @@ for f in tests/negative/*.by; do
     elif [ "$f" = "tests/negative/13_private_contract_implementation.by" ]; then
         run_expected_fail_with_output "$f" "BYLE-E0022" "$BY" check "$f"
     elif [ "$f" = "tests/negative/134_generic_class_base.by" ]; then
-        run_expected_fail_with_output "$f" "generic class base 'Parent' is not supported yet" "$BY" check "$f"
+        run_expected_fail_with_output "$f" "generic class 'Child' cannot yet inherit from generic class 'Parent'" "$BY" check "$f"
     elif [ "$f" = "tests/negative/135_generic_contract_base.by" ]; then
         run_expected_fail_with_output "$f" "generic contract base 'Convert' is not supported yet" "$BY" check "$f"
     elif [ "$f" = "tests/negative/138_generic_contract_declaration.by" ]; then
@@ -327,6 +335,14 @@ for f in tests/negative/*.by; do
         run_expected_fail_with_output "$f" "struct literal 'Pair' expects 2 type argument(s), got 1" "$BY" check "$f"
     elif [ "$f" = "tests/negative/146_explicit_generic_literal_copy_constraint.by" ]; then
         run_expected_fail_with_output "$f" "generic parameter 'T' requires Copy, found 'str'" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/148_generic_class_base_wrong_arity.by" ]; then
+        run_expected_fail_with_output "$f" "expects 1 generic argument(s), got 0" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/149_generic_class_base_copy_constraint.by" ]; then
+        run_expected_fail_with_output "$f" "requires Copy, found 'str'" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/150_generic_class_base_unknown_argument.by" ]; then
+        run_expected_fail_with_output "$f" "type 'MissingType' in generic base 'Parent' was not found" "$BY" check "$f"
+    elif [ "$f" = "tests/negative/151_generic_class_base_nested_argument_arity.by" ]; then
+        run_expected_fail_with_output "$f" "type 'Container' expects 1 type argument(s), but 2 provided" "$BY" check "$f"
     elif [ "$f" = "tests/negative/32_unclosed_string_interpolation.by" ]; then
         run_expected_fail_with_output "$f" "unterminated string interpolation" "$BY" check "$f"
     elif [ "$f" = "tests/negative/33_unsupported_string_interpolation_type.by" ]; then

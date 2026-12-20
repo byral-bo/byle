@@ -1,0 +1,21 @@
+class Parent<T: Copy>:
+    value: T
+
+    Parent(value: T):
+        this.value = value
+
+    fn get() T:
+        return this.value
+
+class Child :: Parent<i32>:
+    Child(value: i32):
+        super(value)
+
+    fn read() i32:
+        return this.get()
+
+fn main() i32:
+    child = Child(42)
+    if child.read() != 42:
+        return 1
+    return 0

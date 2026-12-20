@@ -1,0 +1,11 @@
+class Parent<T>:
+    value: T
+
+class MissingArgument :: Parent:
+    pass
+
+class ExtraArguments :: Parent<i32, str>:
+    pass
+
+fn main():
+    return

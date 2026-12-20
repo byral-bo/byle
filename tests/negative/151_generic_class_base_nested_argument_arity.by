@@ -1,0 +1,11 @@
+class Container<T>:
+    value: T
+
+class Parent<T>:
+    value: T
+
+class InvalidChild :: Parent<Container<i32, str>>:
+    pass
+
+fn main():
+    return

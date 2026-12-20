@@ -1,0 +1,8 @@
+class Parent<T>:
+    value: T
+
+class UnknownChild :: Parent<MissingType>:
+    pass
+
+fn main():
+    return

@@ -451,11 +451,24 @@ contracts también pueden listarse solos como `class Shape :: Drawable, Clickabl
 El orden contract primero y clase después, y la lista de dos clases padre, se
 rechazan. `::` no puede quedar vacío: debe llevar al menos una clase o
 contract, y la lista no admite nombres repetidos ni coma final. El parser
-preserva argumentos genéricos en el AST, pero el análisis semántico todavía
-los rechaza en bases de clase o contract. Las declaraciones `contract<T>`
-también se parsean, pero se rechazan semánticamente hasta implementar
-sustitución genérica completa. La propuesta para completar esta capacidad está
-en el [RFC-0006](10-design/rfc/0006-generic-class-bases.md). Los métodos
+preserva argumentos genéricos en el AST. Una clase derivada no genérica puede
+usar una base de clase genérica con argumentos concretos y aridad válida; los
+E2E `tests/syntax/95_generic_class_base.by` y
+`tests/syntax/96_generic_class_base_owned_field.by` verifican `Parent<i32>` y
+`Parent<str>`, `super(value)` y una llamada heredada. El segundo caso también
+comprueba la destrucción del campo propietario con
+`tests/allocator/generic_parent_cleanup.by`. También se valida la constraint
+`Copy`; la prueba semántica
+`generic_class_bases_validate_arity_and_copy_constraints` cubre aridad y
+rechazo de `str` para una base que exige `Copy`; el negativo
+`tests/negative/150_generic_class_base_unknown_argument.by` verifica un tipo de
+argumento no resuelto, y el negativo 151 verifica la aridad de un tipo
+genérico anidado. El E2E `tests/syntax/97_generic_class_base_nested_argument.by`
+cubre `Parent<[i32]>`. Las bases de clases derivadas genéricas y los contratos
+genéricos siguen rechazados hasta implementar su
+especialización completa. Los argumentos genéricos de contratos y las
+interacciones más amplias de bases siguen en el
+[RFC-0006](10-design/rfc/0006-generic-class-bases.md). Los métodos
 requeridos por un contract deben ser públicos; los nombres de base no
 resueltos o que no designen clase/contract se rechazan. Una implementación
 `_method` o `__method` se rechaza con `BYLE-E0022`. La conformidad se comprueba estáticamente, y los

@@ -188,7 +188,11 @@ file metadata, copy, rename, listing and deletion.
   types from the concrete receiver; E2E fixtures 83 and negative 109 cover the
   getter return type. Methods with their own type parameters are monomorphized
   for non-generic and generic classes (fixtures 92/93); this does not establish
-  support for generic bases/contracts or every type-parameter shape.
+  support for generic-child base forwarding, generic contracts, or every
+  type-parameter shape. A non-generic child with a concrete generic parent is
+  covered for `i32`, owned `str`, and nested `[i32]` by fixtures 95–97;
+  allocator fixture `tests/allocator/generic_parent_cleanup.by` checks the
+  inherited owned fields.
 - `match` exhaustiveness is checked for bool, Option, Result/`T!`, and declared
   enums; open domains require a wildcard or identifier arm. Guards do not count
   toward exhaustiveness and duplicate/after-exhaustive arms are diagnosed.

@@ -45,10 +45,15 @@
 - [ ] Seguir el diseño propuesto en
   [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md); cualquier ajuste
   a la sintaxis normativa se revisa contra el diseño de `::` ya aceptado.
-- [ ] Probar bases genéricas reenviadas y concretas (`Parent<T>`, `Parent<i32>`),
-  argumentos anidados, generic contracts, herencia multinivel, imports y
+- [ ] Probar bases genéricas reenviadas (`Parent<T>`), generic contracts,
+  herencia multinivel, imports y
   diagnósticos de aridad/constraints/final/ciclos; agregar casos nativos y
   WASM donde se genere comportamiento distinto.
+- [x] Probar una base genérica concreta en una clase derivada no genérica:
+  los fixtures 95–97 ejecutan constructor, `super(value)` y dispatch heredado
+  con `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` en macOS ARM64; el
+  allocator instrumentado confirma balance para campos propietarios `str` y
+  `[i32]`.
 - [ ] Si el soporte end-to-end no entra en el primer preview, declarar el
   límite como exclusión de alcance, mantener el rechazo temprano y probar los
   ejemplos alternativos. No aceptar la sintaxis a medias.
@@ -131,11 +136,13 @@
   `v0.9.2`; el workspace e instrucciones de instalación/releases están
   alineados. No crear/publicar el tag hasta cerrar las demás puertas.
 
-## Decisión pendiente: bases genéricas
+## Estado parcial: bases genéricas
 
 La sintaxis genérica de tipos y clases tiene soporte distinto al de herencia
-genérica. El parser y AST preservan `Parent<T>`, `Contract<T>` y parámetros de
-tipo de contracts, pero la semántica todavía los rechaza. La evidencia
+genérica. Una clase derivada no genérica puede usar una base concreta como
+`Parent<i32>`; el parser y AST preservan además `Parent<T>`, `Contract<T>` y
+parámetros de tipo de contracts, cuyas formas reenviadas/genéricas siguen
+rechazadas o incompletas. La evidencia
 histórica anterior al commit `610c7e8` tampoco demuestra que
 `Parent<T>`/`Contract<T>` dentro de `::` funcionaran: el AST y parser guardaban
 solo nombres simples. Véase [`RFC-0006`](../10-design/rfc/0006-generic-class-bases.md)
@@ -143,17 +150,17 @@ para las fases pendientes. No confundir esto con `Box<T>`, las funciones
 genéricas ni los métodos de clases genéricas, que tienen soporte separado y
 pruebas propias.
 
-La suite completa que pasa en este host no cubre la semántica ni el codegen de
-bases genéricas: los fixtures correspondientes verifican que hoy se rechacen.
-Antes de aceptar esa sintaxis hay que sustituir argumentos y probar campos,
-métodos, overrides/contracts, constructores, layout y cleanup en herencia
-directa y multinivel. Los bundles reproducibles y una instalación local en un
-prefijo aislado pasaron; falta probar la descarga desde un release publicado.
+La cobertura actual no demuestra bases reenviadas ni genéricas de contracts.
+Hay que probar sustitución de argumentos anidados, overrides/contracts,
+herencia multinivel y cleanup de campos propietarios antes de declarar cerrado
+RFC-0006. Los bundles reproducibles y una instalación local en un prefijo
+aislado pasaron; falta probar la descarga desde un release publicado.
 
 ## Registro de ejecuciones
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-19 | árbol local posterior a `28b8588` | macOS ARM64 + WASM smoke | PASS: `scripts/pre-release-check.sh` completo; workspace tests, Clippy estricto, RustSec audit sin findings en 165 dependencias, release build, E2E 323/323, allocator instrumentado y WASM smoke. Enlaces Markdown válidos en 255 archivos. Fixtures 95–97 cubren bases concretas `Parent<i32>`, `Parent<str>` y `Parent<[i32]>`; negativos 148–151 cubren aridad, `Copy`, nombre no resuelto y aridad anidada. El allocator confirma balance para `str` y `[i32]`. WASM smoke no ejecuta estos fixtures nuevos. Continúan pendientes bases reenviadas, contracts genéricos y más combinaciones de herencia; este resultado es local y no acredita CI remoto ni release publicado. | `env WASM_LD=/opt/homebrew/opt/lld@21/bin/wasm-ld ./scripts/pre-release-check.sh`; `python3 scripts/check-markdown-links.py` |
 | 2026-12-19 | `27ea9b0` | GitHub Actions: macOS ARM64, Linux x86_64/ARM64, MSRV y validación PowerShell | PASS: CI run [`50558005633`](https://github.com/byral-bo/byle/actions/runs/50558005633), todos los jobs terminaron correctamente. macOS y ambos jobs Linux ejecutaron formato, tests, Clippy estricto, build release, smoke, E2E y cleanup instrumentado. El smoke WASM pasó en macOS y Linux x86_64; RustSec pasó en Linux x86_64. MSRV Rust 1.88 y el parser del instalador Windows pasaron. Esto es evidencia de CI para `27ea9b0`, no prueba de todas las APIs ni del release publicado. | GitHub Actions `50558005633` |
 | 2026-12-19 | árbol de trabajo posterior a `1a37aa2` | macOS ARM64 + WASM + GitHub Actions | PASS local: compuerta integral (workspace, Clippy estricto, RustSec sin findings en 165 dependencias, build, E2E 314/314, allocator y WASM); luego se amplió `tests/wasm_smoke.by` para leer una lista prestada y el smoke volvió a pasar. Fixture 43 verifica `4242` para índice de lista y `Dict.get` en macOS nativo. La lowering especial se limita a handles de colección/runtime, no `Ptr`; el runtime WASM no exporta helpers de diccionario, así que esa API no se incluye en su smoke. Rust 1.88 pasó. El bundle ARM64 extraído pasó su suite E2E completa 314/314; Mach-O arm64, firma estricta y checksum también verificados. SHA-256 `f544c730738bc570c1b33bcf2ede2619223f41bb20cd6e793e7b0d5656b4de2a`. CI de `af90f16` señaló seis casts de pruebas redundantes en Clippy Linux; se corrigieron con `.cast::<u8>()`, Clippy/runtime nativos pasaron y Actions pasó en todos los jobs para `da901b6` (run `50556364536`) y para el commit documental actual `3b87312` (MSRV, ARM Linux, macOS, Ubuntu e instalador Windows; run `50557472009`). El check cruzado ARM Linux no corrió localmente por falta de `aarch64-linux-gnu-gcc`; el job Linux real pasó en CI. Avisos de linker Homebrew `libunwind` y objetos del allocator compilados para macOS 27.3 al enlazar target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld bash scripts/test-wasm.sh`; `cargo +1.88.0 check --workspace --all-targets --all-features --locked`; `./scripts/test-by.sh /private/tmp/byle-preview-current-20261219/extracted/by` (314/314); `BY_TARGETS=aarch64-apple-darwin BY_DIST_DIR=/private/tmp/byle-preview-current-20261219 ./scripts/build-release.sh`; `cargo clippy -p byc_runtime --all-targets --locked -- -D warnings`; `cargo test -p byc_runtime --locked` (69/69) |
 | 2026-12-19 | árbol posterior a `0d2d09e` | macOS ARM64 + CI Linux | PASS local: gate integral 314/314, workspace, Clippy, RustSec, allocator y WASM; Rust 1.88 también pasó. El CI de `0d2d09e` encontró que Linux necesitaba `-lm` también en debug, que los tests E2E de salida exacta mezclaban stderr del linker con stdout, y que un test del pipeline excedía la pila mínima de threads ARM64. Se corrigieron los tres casos y se repitió el gate local completo. CI remoto para este nuevo árbol aún pendiente. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh`; `cargo +1.88.0 check --workspace --all-targets --all-features --locked`; resultado de Actions `50515820807` para el commit previo |

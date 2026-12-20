@@ -1,0 +1,8 @@
+class CopyParent<T: Copy>:
+    value: T
+
+class StringChild :: CopyParent<str>:
+    pass
+
+fn main():
+    return
