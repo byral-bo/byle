@@ -135,15 +135,13 @@ rechazándose antes de especializar bases.
   concretos `str`/`[i32]`; una prueba MIR asegura que no se emita
   `Parent__T::__byle_init`. Esta evidencia no cubre todos los
   parámetros, layouts, overrides ni contratos. En macOS ARM64, el runner E2E
-  pasó 329/329 después de añadir el fixture 100 y probar el paso explícito de
-  ownership con `^value: T`/`super(value)`; el allocator instrumentado confirmó
-  balance para los campos reenviados `str` y `[i32]`. El CI del commit
-  `11aaa08` pasó todos sus jobs (run
-  [`50652237460`](https://github.com/byral-bo/byle/actions/runs/50652237460)).
-  El bundle ARM64 reconstruido desde `73a804d` también pasó 329/329 y el CI del
-  commit `13afad0` pasó (run
-  [`50658808884`](https://github.com/byral-bo/byle/actions/runs/50658808884)).
-  El smoke WASM continúa pasando, pero no ejercita las nuevas bases genéricas.
+  pasó 330/330; el allocator instrumentado confirmó balance para los campos
+  reenviados `str`/`[i32]` y para un struct anidado con `str`/`[str]`. El CI del
+  commit `454f7e0` pasó todos sus jobs (run
+  [`50661100130`](https://github.com/byral-bo/byle/actions/runs/50661100130)).
+  El bundle ARM64 reconstruido desde el mismo commit pasó 330/330 con el binario
+  extraído. El smoke WASM continúa pasando, pero no ejercita las nuevas bases
+  genéricas ni el fixture 101.
 - [x] E2E positivo en el subconjunto cubierto: `Parent<T>`, herencia
   multinivel, dispatch heredado y campo propietario `str`.
 - [ ] E2E positivo: contract genérico, múltiples contracts con bases genéricas
