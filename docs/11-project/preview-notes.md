@@ -15,8 +15,12 @@ runner E2E pasó 329/329 y el allocator instrumentado pasó de nuevo. El commit
 actual `11aaa08` pasó GitHub Actions en el run
 [`50652237460`](https://github.com/byral-bo/byle/actions/runs/50652237460).
 Esto valida ese commit y los jobs configurados, no cada API ni un release
-publicado. Las cifras y hashes de bundles locales anteriores son evidencia
-histórica; no describen un artefacto construido desde este commit.
+publicado. El bundle ARM64 reconstruido desde `73a804d` es Mach-O arm64 y su
+SHA-256 es
+`12e6f0b90631907a6d4c32279588a691401c875c5717cf24ffc0749080b38b66`. La suite
+E2E completa pasó 329/329 usando el binario extraído del bundle; esto incluye
+el layout instalado con dylibs reubicadas. El bundle aún no procede de un
+release publicado ni de una instalación descargada desde GitHub Releases.
 
 La primera línea `0.x` distribuirá únicamente macOS ARM64. Linux y Windows
 esperan validación nativa antes de ofrecer bundles. El bundle macOS usa firma

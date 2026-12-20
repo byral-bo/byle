@@ -132,12 +132,12 @@
   cómo reportar bugs: [`preview-notes.md`](preview-notes.md). La versión
   candidata ya está elegida; falta revisión editorial final para convertir el
   borrador en notas del release.
-- [x] Construir el bundle ARM64 candidato `v0.9.3`, verificar su checksum,
-  extraerlo y probar `--version`, `examples/hello.by`, fixtures 43/10 y
-  `tests/std_math.by`, firma ad-hoc y rutas relocatables de dylib. La suite E2E
-  completa pasó 314/314 usando el binario extraído; incluye el layout instalado
-  con dylibs reubicadas. SHA-256 del bundle reconstruido:
-  `f544c730738bc570c1b33bcf2ede2619223f41bb20cd6e793e7b0d5656b4de2a`.
+- [x] Construir el bundle ARM64 candidato `v0.9.3` desde `73a804d`, verificar
+  checksum, extraerlo y ejecutar la suite E2E completa contra el binario
+  empaquetado: 329/329. Esto incluye fixtures 95–100, la biblioteca estándar,
+  ejemplos, ciclo de proyecto, registry local y layout instalado con dylibs
+  reubicadas. El binario es Mach-O arm64 y el bundle tiene firma ad-hoc.
+  SHA-256: `12e6f0b90631907a6d4c32279588a691401c875c5717cf24ffc0749080b38b66`.
 - [ ] Ejecutar el workflow real de GitHub y comprobar la descarga/instalación
   del artefacto publicado. El workflow publica automáticamente si pasan los
   checks; por eso requiere autorización explícita para subir el tag.
