@@ -66,6 +66,11 @@ qué casos concretos están verificados.
 - El análisis de borrow/ownership es conservador y parcial; no equivale a una
   garantía general de seguridad de memoria para todos los alias, escapes, FFI o
   interacciones de control de flujo.
+- La limpieza de agregados anidados tiene una forma adicional verificada en
+  macOS: struct dentro de struct, con campos `str` y `[str]`, lectura antes de
+  salir del scope y balance de allocations/deallocations instrumentado. Esto
+  no demuestra cleanup correcto para cada combinación de structs, clases,
+  enums, Options, Result y salidas de control.
 - La cobertura WASM es un smoke subset, no paridad de API con macOS. Red,
   filesystem, threads y muchas funciones de std no se verifican allí.
 - La cobertura de la biblioteca estándar y del gestor de paquetes es desigual.

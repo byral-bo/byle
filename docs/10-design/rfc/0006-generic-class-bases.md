@@ -134,13 +134,16 @@ rechazándose antes de especializar bases.
   verifican dispatch heredado, argumento anidado `Parent<[T]>` y campos
   concretos `str`/`[i32]`; una prueba MIR asegura que no se emita
   `Parent__T::__byle_init`. Esta evidencia no cubre todos los
-  parámetros, layouts, overrides ni contratos. En macOS
-  ARM64, la validación local inicial pasó 323/323; la compuerta repetida del
-  2026-12-20 pasó 327/327, `cargo test --workspace --locked` y Clippy estricto, y
-  `bash scripts/test-allocator-cleanup.sh ./target/release/by` confirmó
-  cleanup balanceado. El WASM smoke también pasó con
-  `WASM_LD=/opt/homebrew/opt/lld@21/bin/wasm-ld`; este smoke no ejercita las
-  nuevas bases genéricas.
+  parámetros, layouts, overrides ni contratos. En macOS ARM64, el runner E2E
+  pasó 329/329 después de añadir el fixture 100 y probar el paso explícito de
+  ownership con `^value: T`/`super(value)`; el allocator instrumentado confirmó
+  balance para los campos reenviados `str` y `[i32]`. El CI del commit
+  `11aaa08` pasó todos sus jobs (run
+  [`50652237460`](https://github.com/byral-bo/byle/actions/runs/50652237460)).
+  El bundle ARM64 reconstruido desde `73a804d` también pasó 329/329 y el CI del
+  commit `13afad0` pasó (run
+  [`50658808884`](https://github.com/byral-bo/byle/actions/runs/50658808884)).
+  El smoke WASM continúa pasando, pero no ejercita las nuevas bases genéricas.
 - [x] E2E positivo en el subconjunto cubierto: `Parent<T>`, herencia
   multinivel, dispatch heredado y campo propietario `str`.
 - [ ] E2E positivo: contract genérico, múltiples contracts con bases genéricas
@@ -158,4 +161,7 @@ rechazándose antes de especializar bases.
 La aceptación de bases de clase reenviadas está limitada por la cobertura
 actual de pruebas. No se debe presentar como completa toda la herencia
 genérica: contracts genéricos, interacciones más amplias de ownership/layout,
-overrides genéricos y parámetros no cubiertos siguen abiertos.
+overrides genéricos y parámetros no cubiertos siguen abiertos. La evidencia de
+este RFC documenta avance y alcance; no certifica que las brechas restantes
+sean seguras para una preview sin revisar su impacto sobre las formas
+soportadas.

@@ -462,6 +462,12 @@ comprueba la destrucción del campo propietario con
 `tests/syntax/98_generic_child_parent_forwarding.by` y de una cadena concreta
 `TextChild :: Child<str>` con campo heredado y cleanup en
 `tests/syntax/99_generic_child_owned_parent.by` y el test allocator. La
+forma anidada `Child<T> :: Parent<[T]>` está cubierta por
+`tests/syntax/100_generic_child_nested_forwarding.by`; su fixture allocator
+comprueba `[i32]`. Los constructores transfieren los valores con la forma
+documentada `^value: T` y `super(value)`. Una forma adicional de struct anidado
+con campos `str` y `[str]` se lee y se mide con allocator en fixture 101; no
+cubre todas las combinaciones de agregados. La
 especialización concreta evita emitir inicializadores con `T` sin resolver.
 También se valida la constraint
 `Copy`; la prueba semántica

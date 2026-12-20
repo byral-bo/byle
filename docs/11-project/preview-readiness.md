@@ -15,6 +15,24 @@
 
 ## Puerta de salida
 
+### Decisión de alcance para el preview
+
+Estas categorías determinan qué impide etiquetar la versión y qué se puede
+ofrecer como límite explícito de una versión `0.x`:
+
+| Estado | Criterio | Evidencia actual |
+|---|---|---|
+| Bloqueante | Bug de compilación o runtime en una forma que la referencia presenta como soportada; especialmente pérdida, doble liberación o corrupción de ownership. | Fixture 101 y el allocator instrumentado ya cubren un struct anidado con campos `str` y `[str]`. Siguen abiertas otras formas agregadas y salidas; cada riesgo conocido debe corregirse o excluirse explícitamente del alcance antes de publicar. |
+| Bloqueante | El bundle ARM64 actual no compila/ejecuta los ejemplos y casos que se anuncian, o falla el gate automatizado. | El bundle local desde `73a804d` pasó 329/329 y el CI de `13afad0` pasó. Esta evidencia no sustituye la ejecución del workflow de release con tag. |
+| Bloqueante | Instrucciones de instalación, versión o comportamiento contradicen el artefacto publicado. | La documentación dice que aún no existen bundles publicados; queda una revisión final al producirse la release real. |
+| Límite aceptable si se anuncia | Características experimentales o subconjuntos no implementados que no rompen las formas soportadas. | Contracts genéricos, capturas en closures, límites de async, upcasts, cobertura parcial de borrow, APIs std parciales y WASM limitado están descritos en la referencia y la matriz. |
+| Fuera del primer target | Plataforma sin validación nativa y distribución de macOS sin identidad notarizada. | Primera preview solo macOS ARM64; firma ad-hoc y ausencia de notarización están declaradas. |
+
+Los límites aceptables no pueden usarse para rebajar un fallo conocido de
+ownership a simple falta de cobertura. La matriz debe distinguir “no
+implementado/rechazado” de “sintaxis aceptada con seguridad o cleanup sin
+verificar”.
+
 ### Lenguaje y sintaxis
 
 - [x] `::` requiere al menos una base; acepta solo una clase padre al inicio,
@@ -33,10 +51,9 @@
   contratos genéricos. Aridad, tipos desconocidos y `Copy` ya se prueban para
   bases concretas.
 - [x] Especializar en MIR/codegen campos, métodos y constructores heredados,
-  layout y limpieza de valores propietarios para bases concretas en clases
-  derivadas no genéricas; fixtures 95–97 y allocator instrumentado lo
-  comprueban. La especialización de `Parent<T>` desde una clase genérica y las
-  interacciones multinivel/contract siguen pendientes.
+  layout y limpieza de valores propietarios en los casos cubiertos: padres
+  concretos (fixtures 95–97) y bases reenviadas (98–100). Esto no cubre todos
+  los argumentos, layouts, overrides, contratos ni interacciones de ownership.
 - [x] Métodos con parámetros genéricos propios en clases no genéricas: inferencia
   desde argumentos, verificación de `Copy`, especialización MIR/codegen y
   diagnósticos cuando un parámetro no se puede inferir. Evidencia:
@@ -55,9 +72,11 @@
   fixture 98 comprueba dispatch heredado y 99 comprueba un campo `str` en una
   cadena multinivel. La especialización MIR tiene regresión propia y la prueba
   allocator mide el cleanup del campo reenviado.
-- [ ] Probar generic contracts, todas las combinaciones de herencia multinivel,
-  imports y diagnósticos de ciclos/instanciaciones incompatibles; agregar casos
-  WASM cuando generen comportamiento distinto.
+- [ ] Implementar y probar generic contracts, todas las combinaciones de
+  herencia multinivel, imports y diagnósticos de ciclos/instanciaciones
+  incompatibles. Para esta preview, contracts genéricos se excluyen y se
+  documentan como no soportados; eso no resuelve las brechas de ownership en
+  formas que sí se aceptan.
 - [x] Probar una base genérica concreta en una clase derivada no genérica:
   los fixtures 95–97 ejecutan constructor, `super(value)` y dispatch heredado
   con `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` en macOS ARM64; el
@@ -66,9 +85,8 @@
 - [x] Declarar los límites de herencia genérica para preview: bases concretas
   y reenviadas se anuncian solo para los casos probados; contracts genéricos y
   combinaciones no cubiertas siguen documentadas como pendientes.
-- [ ] Revisar las brechas P0/P1 de sintaxis y semántica en la
-  [matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md) y clasificar cada
-  una como: corregir para preview, o limitación aceptada y documentada.
+- [x] Añadir criterio de salida para clasificar brechas P0/P1 como bloqueantes
+  o límites aceptados; la auditoría fila por fila de la matriz sigue abierta.
 
 ### Calidad del compilador en macOS ARM64
 
@@ -164,6 +182,7 @@ publicado.
 
 | Fecha | Commit | Plataforma | Resultado | Comando / notas |
 |---|---|---|---|---|
+| 2026-12-20 | árbol local con fixture 101 | macOS ARM64 | PASS: `scripts/test-by.sh ./target/release/by` completó 330/330; fixture 101 verifica un struct anidado con `str` y `[str]`. `scripts/test-allocator-cleanup.sh ./target/release/by` pasó y midió allocations/deallocations balanceadas para esa forma. El allocator emitió avisos de objetos Homebrew etiquetados macOS 27.3 enlazados para deployment target 27.0. Falta repetir el bundle empaquetado y el CI con el fixture 101 incluido. | `./scripts/test-by.sh ./target/release/by`; `./scripts/test-allocator-cleanup.sh ./target/release/by` |
 | 2026-12-20 | `11aaa08` | macOS ARM64 + GitHub Actions | PASS: ownership transfer through `Parent<T>`, `Child<T>` and `super(value)` now uses the documented move parameter form `^value: T`. E2E passed 329/329; allocator-instrumented cleanup passed for forwarded `str` and `[i32]`; GitHub Actions passed (run [`50652237460`](https://github.com/byral-bo/byle/actions/runs/50652237460)). This commit changes tests only; the most recent full compiler gate is the preceding entry and did not include fixture 100 or this ownership-transfer extension. No release bundle was built from this commit. | `./scripts/test-by.sh ./target/release/by`; `./scripts/test-allocator-cleanup.sh`; GitHub Actions `50652237460` |
 | 2026-12-20 | worktree posterior a `7c6b3d9` | macOS ARM64 | PASS: se añadió el caso anidado `Child<T> :: Parent<[T]>`; el runner completo pasó 329/329, incluidas diez repeticiones del fixture 100. `scripts/test-allocator-cleanup.sh` confirmó balance para los campos reenviados `str` y `[i32]`. El último gate integral del compilador, antes de añadir solo este fixture, pasó workspace, Clippy, RustSec, 327/327, allocator y WASM; el CI del siguiente commit repetirá esos checks con fixture 100 incluido. | `./scripts/test-by.sh ./target/release/by`; `./scripts/test-allocator-cleanup.sh` |
 | 2026-12-20 | árbol de trabajo con soporte de bases reenviadas | macOS ARM64 + WASM smoke | PASS: compuerta integral local; `cargo test --workspace --locked`, Clippy estricto, RustSec sin findings (165 dependencias), build release ARM64, E2E 327/327, allocator instrumentado y WASM smoke. Fixtures 98–99 pasaron; el test MIR verifica especialización a `Parent__str` sin `Parent__T::__byle_init`. Enlaces Markdown válidos en 255 archivos. WASM smoke sigue siendo estrecho y no ejecuta herencia genérica. Avisos del linker Homebrew `libunwind` y objetos allocator macOS 27.3 enlazados para target 27.0. | `env WASM_LD=/opt/homebrew/opt/llvm@18/bin/wasm-ld ./scripts/pre-release-check.sh` |

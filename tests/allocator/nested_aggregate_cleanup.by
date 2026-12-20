@@ -1,0 +1,40 @@
+extern fn by_allocator_allocation_count() i64
+extern fn by_allocator_deallocation_count() i64
+
+struct InnerText:
+    value: str
+    tags: [str]
+
+struct OuterText:
+    inner: InnerText
+    label: str
+
+fn make_nested(^value: str) OuterText:
+    inner = InnerText {
+        value: value,
+        tags: ["nested list element".clone()]
+    }
+    return OuterText {
+        inner: inner,
+        label: "outer owned field".clone()
+    }
+
+fn validate_nested_cleanup() bool:
+    outer = make_nested("nested owned leaf".clone())
+    return outer.inner.value == "nested owned leaf" and outer.inner.tags[0] == "nested list element" and outer.label == "outer owned field"
+
+fn main() i32:
+    before_allocations = by_allocator_allocation_count()
+    before_deallocations = by_allocator_deallocation_count()
+    if not validate_nested_cleanup():
+        print("FAIL: nested aggregate values changed before cleanup\n")
+        return 1
+
+    allocations = by_allocator_allocation_count() - before_allocations
+    deallocations = by_allocator_deallocation_count() - before_deallocations
+    if allocations == 0 or allocations != deallocations:
+        print("FAIL: nested aggregate cleanup is unbalanced\n")
+        return 2
+
+    print("PASS: nested struct, string, and list cleanup balances\n")
+    return 0
