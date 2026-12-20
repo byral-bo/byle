@@ -114,9 +114,11 @@ rechazándose antes de especializar bases.
   genérico y especializa sus métodos para una clase derivada no genérica. La
   regresión `generic_parent_layout_and_methods_are_specialized_in_mir` en
   `byc_driver` comprueba `Parent<i32>` → `Parent__i32`, `value: i32` y
-  `Parent__i32::get() -> i32`; también confirma que el checker sigue
-  rechazando la base. Esto no valida constructores, `super`, codegen ni
-  ejecución, por lo que la fase permanece incompleta.
+  `Parent__i32::get() -> i32`. También comprueba la firma e inicializador
+  concretos del padre y que el MIR del hijo llama al inicializador
+  especializado desde `super(value)`; confirma además que el checker sigue
+  rechazando la base. Esto no valida todos los constructores, codegen,
+  ownership/drop glue ni ejecución, por lo que la fase permanece incompleta.
 - [ ] E2E positivo: `Parent<T>`, `Parent<i32>`, tipos anidados, herencia
   multinivel, contract genérico, múltiples contracts e imports.
 - [ ] Negativos para aridad, base nongeneric con args, constraints, override,

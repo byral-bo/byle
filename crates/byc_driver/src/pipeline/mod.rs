@@ -1671,11 +1671,15 @@ mod tests {
         let source = r#"
 class Parent<T>:
     value: T
+    new(value: T):
+        this.value = value
     fn get() T:
         return this.value
 
 class Child :: Parent<i32>:
     extra: i32
+    new(value: i32):
+        super(value)
 "#;
         let output = compile(source).expect("generic base syntax should reach MIR");
 
@@ -1706,6 +1710,28 @@ class Child :: Parent<i32>:
                     && fields.iter().any(|(field, ty)|
                         field == "value" && *ty == byc_mir::mir::MirType::I32)),
             "specialized parent layout should contain value: i32; got {parent_this_type:?}"
+        );
+        let parent_initializer = output
+            .module
+            .functions
+            .iter()
+            .find(|function| function.name == "Parent__i32::__byle_init")
+            .expect("generic parent initializer should be specialized");
+        assert_eq!(parent_initializer.params[1], byc_mir::mir::MirType::I32);
+        let child_initializer = output
+            .module
+            .functions
+            .iter()
+            .find(|function| function.name == "Child::__byle_init")
+            .expect("derived class initializer should be lowered");
+        assert!(
+            child_initializer.basic_blocks.iter().any(|block| {
+                block.insts.iter().any(|instruction| {
+                    matches!(instruction, byc_mir::mir::MirInst::Call { name, .. }
+                        if name == "Parent__i32::__byle_init")
+                })
+            }),
+            "super(value) should call the specialized generic parent initializer"
         );
     }
 

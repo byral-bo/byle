@@ -685,7 +685,7 @@ impl super::Lowerer {
             let st = self.generic_struct_templates.borrow();
             struct_tpl = st.get(&base_name).cloned();
         }
-        if class_methods.is_empty() || struct_tpl.is_none() {
+        if struct_tpl.is_none() {
             return;
         }
         let tpl = struct_tpl.unwrap();
@@ -696,9 +696,6 @@ impl super::Lowerer {
             .get(concrete_name)
             .cloned()
             .unwrap_or_default();
-        if concrete_fields.is_empty() {
-            return;
-        }
         // Infer type substitution from field types
         let mut type_subst: std::collections::HashMap<String, MirType> =
             std::collections::HashMap::new();
@@ -714,6 +711,44 @@ impl super::Lowerer {
                 }
             }
         }
+        let mut full_type_subst = type_subst.clone();
+        full_type_subst.insert(
+            base_name.clone(),
+            MirType::Struct(concrete_name.to_string(), concrete_fields.clone()),
+        );
+
+        // A derived class initializer resolves its parent constructor through
+        // function_decls. Register the concrete signature and lower a matching
+        // specialized initializer so `super(...)` has a real MIR target.
+        let generic_constructor_name = format!("{base_name}::__byle_ctor");
+        let generic_constructor = self
+            .function_decls
+            .borrow()
+            .get(&generic_constructor_name)
+            .cloned();
+        if let Some(constructor) = generic_constructor {
+            let specialized_constructor =
+                clone_and_specialize_function(&constructor, &full_type_subst);
+            let concrete_constructor_name = format!("{concrete_name}::__byle_ctor");
+            self.function_decls
+                .borrow_mut()
+                .insert(concrete_constructor_name, specialized_constructor.clone());
+
+            let mut initializer = specialized_constructor;
+            initializer.name = "__byle_init".into();
+            let initializer_name = format!("{concrete_name}::__byle_init");
+            let already_lowered = self
+                .specialized_mir_functions
+                .borrow()
+                .iter()
+                .any(|function| function.name == initializer_name);
+            if !already_lowered
+                && let Some(function) = self.lower_method(&initializer, concrete_name)
+            {
+                self.specialized_mir_functions.borrow_mut().push(function);
+            }
+        }
+
         // For each method, monomorphize and register
         for method in &class_methods {
             let template_name = format!("{}::{}", base_name, method.name);
@@ -722,11 +757,6 @@ impl super::Lowerer {
                 None => continue,
             };
             let specialized_name = format!("{}::{}", concrete_name, method.name);
-            let mut full_type_subst = type_subst.clone();
-            full_type_subst.insert(
-                base_name.clone(),
-                MirType::Struct(concrete_name.to_string(), concrete_fields.clone()),
-            );
             let mut specialized_decl = clone_and_specialize_function(template, &full_type_subst);
             specialized_decl.name = method.name.clone(); // lower_method prepends class_name::
             if !method.type_params.is_empty() {
@@ -785,6 +815,10 @@ impl super::Lowerer {
                 .or_default()
                 .insert(method.name.clone(), specialized_name);
         }
+        self.method_table
+            .borrow_mut()
+            .entry(concrete_name.to_string())
+            .or_default();
     }
 
     /// Specialize and lower a generic class constructor for one concrete class
