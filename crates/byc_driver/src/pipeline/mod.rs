@@ -1667,6 +1667,49 @@ mod tests {
     }
 
     #[test]
+    fn generic_parent_layout_and_methods_are_specialized_in_mir() {
+        let source = r#"
+class Parent<T>:
+    value: T
+    fn get() T:
+        return this.value
+
+class Child :: Parent<i32>:
+    extra: i32
+"#;
+        let output = compile(source).expect("generic base syntax should reach MIR");
+
+        assert!(
+            output
+                .analyzer
+                .type_checker
+                .reporter
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("generic class base")),
+            "generic parent must remain semantically rejected until end-to-end support is complete"
+        );
+        let parent_method = output
+            .module
+            .functions
+            .iter()
+            .find(|function| function.name == "Parent__i32::get")
+            .expect("concrete generic parent method should be lowered");
+        assert_eq!(parent_method.return_type, byc_mir::mir::MirType::I32);
+        let parent_this_type = parent_method
+            .params
+            .first()
+            .expect("generic parent method has implicit this");
+        assert!(
+            matches!(parent_this_type, byc_mir::mir::MirType::Struct(name, fields)
+                if name == "Parent__i32"
+                    && fields.iter().any(|(field, ty)|
+                        field == "value" && *ty == byc_mir::mir::MirType::I32)),
+            "specialized parent layout should contain value: i32; got {parent_this_type:?}"
+        );
+    }
+
+    #[test]
     fn partially_built_struct_drops_owned_fields_before_result_propagation() {
         std::thread::Builder::new()
             .name("partial-aggregate-cleanup-mir-test".into())

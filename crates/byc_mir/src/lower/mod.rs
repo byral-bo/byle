@@ -385,6 +385,62 @@ impl Lowerer {
                     struct_defs.insert(e.name.clone(), fields);
                 }
             }
+            // Materialize concrete generic parent layouts for non-generic
+            // derived classes. Their fields are part of the child's physical
+            // layout, even when the generic parent is never constructed by
+            // itself in the source program.
+            for declaration in &program.declarations {
+                let child = match declaration {
+                    Decl::Class(class) => Some(class.clone()),
+                    Decl::AbstractClass(class) => Some(abstract_class_as_class(class)),
+                    _ => None,
+                };
+                let Some(child) = child.filter(|class| class.type_params.is_empty()) else {
+                    continue;
+                };
+                let Some((parent_name, parent_args)) =
+                    child.parent.as_ref().and_then(AstType::nominal_base)
+                else {
+                    continue;
+                };
+                if parent_args.is_empty() {
+                    continue;
+                }
+                let parent =
+                    program
+                        .declarations
+                        .iter()
+                        .find_map(|declaration| match declaration {
+                            Decl::Class(class) if class.name == parent_name => Some(class.clone()),
+                            Decl::AbstractClass(class) if class.name == parent_name => {
+                                Some(abstract_class_as_class(class))
+                            }
+                            _ => None,
+                        });
+                let Some(parent) =
+                    parent.filter(|parent| parent.type_params.len() == parent_args.len())
+                else {
+                    continue;
+                };
+                let concrete_args: Vec<_> = parent_args
+                    .iter()
+                    .map(|argument| ast_type_to_mir(argument, Some(&struct_defs)))
+                    .collect();
+                let substitutions: std::collections::HashMap<String, MirType> = parent
+                    .type_params
+                    .iter()
+                    .zip(concrete_args.iter().cloned())
+                    .map(|(parameter, argument)| (parameter.name.clone(), argument))
+                    .collect();
+                let concrete_name = make_concrete_name(parent_name, &concrete_args);
+                let concrete_fields = Self::collect_class_fields_with_substitution(
+                    &parent,
+                    program,
+                    &struct_defs,
+                    &substitutions,
+                );
+                struct_defs.insert(concrete_name, concrete_fields);
+            }
             // Register tuple return types in struct_defs
             for decl in &program.declarations {
                 if let Decl::Function(f) = decl
@@ -605,13 +661,25 @@ impl Lowerer {
                     _ => None,
                 };
                 if let Some(c) = class {
-                    class_parent_map.insert(
-                        c.name.clone(),
+                    let concrete_parent =
                         c.parent
                             .as_ref()
                             .and_then(AstType::nominal_base)
-                            .map(|(name, _)| name.to_string()),
-                    );
+                            .map(|(name, args)| {
+                                if c.type_params.is_empty() && !args.is_empty() {
+                                    let struct_defs = self.struct_defs.borrow();
+                                    let concrete_args: Vec<_> = args
+                                        .iter()
+                                        .map(|argument| {
+                                            ast_type_to_mir(argument, Some(&struct_defs))
+                                        })
+                                        .collect();
+                                    make_concrete_name(name, &concrete_args)
+                                } else {
+                                    name.to_string()
+                                }
+                            });
+                    class_parent_map.insert(c.name.clone(), concrete_parent);
                     if !c.type_params.is_empty() {
                         // Generic class — store methods as templates for lazy monomorphization
                         let mut class_methods = Vec::new();
@@ -752,6 +820,17 @@ impl Lowerer {
                     }
                 }
             }
+        }
+        let concrete_generic_parents: Vec<_> = self
+            .class_parent_map
+            .borrow()
+            .values()
+            .filter_map(|parent| parent.as_deref())
+            .filter(|parent| parent.contains("__"))
+            .map(str::to_string)
+            .collect();
+        for parent in concrete_generic_parents {
+            self.ensure_generic_class_methods(&parent);
         }
 
         let mut module = MirModule::new();

@@ -230,10 +230,26 @@ impl super::Lowerer {
         program: &Program,
         struct_defs: &std::collections::HashMap<String, Vec<(String, MirType)>>,
     ) -> Vec<(String, MirType)> {
+        Self::collect_class_fields_with_substitution(
+            c,
+            program,
+            struct_defs,
+            &std::collections::HashMap::new(),
+        )
+    }
+
+    pub(crate) fn collect_class_fields_with_substitution(
+        c: &ClassDecl,
+        program: &Program,
+        struct_defs: &std::collections::HashMap<String, Vec<(String, MirType)>>,
+        substitutions: &std::collections::HashMap<String, MirType>,
+    ) -> Vec<(String, MirType)> {
         let mut fields = Vec::new();
-        if let Some((parent_name, _parent_args)) = c.parent.as_ref().and_then(AstType::nominal_base)
+        if let Some((parent_name, parent_args)) = c.parent.as_ref().and_then(AstType::nominal_base)
         {
-            if let Some(parent_fields) = struct_defs.get(parent_name).filter(|f| !f.is_empty()) {
+            if parent_args.is_empty()
+                && let Some(parent_fields) = struct_defs.get(parent_name).filter(|f| !f.is_empty())
+            {
                 fields.extend(parent_fields.clone());
             } else {
                 for decl in &program.declarations {
@@ -245,7 +261,28 @@ impl super::Lowerer {
                         _ => None,
                     };
                     if let Some(parent) = parent_class {
-                        fields.extend(Self::collect_class_fields(&parent, program, struct_defs));
+                        let parent_substitutions: std::collections::HashMap<String, MirType> =
+                            parent
+                                .type_params
+                                .iter()
+                                .zip(parent_args)
+                                .map(|(parameter, argument)| {
+                                    (
+                                        parameter.name.clone(),
+                                        ast_type_to_mir_with_subst(
+                                            argument,
+                                            Some(struct_defs),
+                                            substitutions,
+                                        ),
+                                    )
+                                })
+                                .collect();
+                        fields.extend(Self::collect_class_fields_with_substitution(
+                            &parent,
+                            program,
+                            struct_defs,
+                            &parent_substitutions,
+                        ));
                         break;
                     }
                 }
@@ -253,7 +290,10 @@ impl super::Lowerer {
         }
         for m in &c.members {
             if let ClassMember::Field(f) = m {
-                let lowered = (f.name.clone(), ast_type_to_mir(&f.type_, Some(struct_defs)));
+                let lowered = (
+                    f.name.clone(),
+                    ast_type_to_mir_with_subst(&f.type_, Some(struct_defs), substitutions),
+                );
                 if let Some(inherited) = fields.iter_mut().find(|(name, _)| name == &f.name) {
                     *inherited = lowered;
                 } else {

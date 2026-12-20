@@ -110,6 +110,13 @@ rechazándose antes de especializar bases.
   bases y no sustituyen la validación integral.
 - [ ] MIR/codegen: campos heredados, llamadas `super`, constructores, layout,
   métodos especializados y cleanup de campos propietarios.
+  Como avance interno, el lowerer ya materializa el layout concreto de un padre
+  genérico y especializa sus métodos para una clase derivada no genérica. La
+  regresión `generic_parent_layout_and_methods_are_specialized_in_mir` en
+  `byc_driver` comprueba `Parent<i32>` → `Parent__i32`, `value: i32` y
+  `Parent__i32::get() -> i32`; también confirma que el checker sigue
+  rechazando la base. Esto no valida constructores, `super`, codegen ni
+  ejecución, por lo que la fase permanece incompleta.
 - [ ] E2E positivo: `Parent<T>`, `Parent<i32>`, tipos anidados, herencia
   multinivel, contract genérico, múltiples contracts e imports.
 - [ ] Negativos para aridad, base nongeneric con args, constraints, override,
