@@ -7,14 +7,18 @@
 ## Objetivo y plataforma
 
 Esta preview busca que desarrolladores prueben Byle en macOS ARM64 y reporten
-problemas antes de definir estabilidad 1.0. El gate local macOS ARM64 pasó
-workspace tests, Clippy estricto, auditoría RustSec (165 dependencias),
-limpieza instrumentada, 314/314 casos E2E, build ARM64 y WASM smoke; además,
-Rust 1.88 pasó el check de todos los targets/features. El bundle ARM64 extraído
-también pasó 314/314, incluido el layout instalado con dylibs reubicadas. Esto
-verifica el commit `084120c` en este host; no certifica ausencia de bugs ni
-todas las APIs. El SHA-256 del bundle actual es
-`ccf5181a8dde0016f07aa29a0e876189c464edb1d064195426495bbbf5503e3c`.
+problemas antes de definir estabilidad 1.0. El gate local pasó workspace tests,
+Clippy estricto, auditoría RustSec sin findings en 165 dependencias, limpieza
+instrumentada, E2E 314/314, build ARM64 y WASM smoke. Rust 1.88 pasó el check de
+todos los targets/features. GitHub Actions pasó para `da901b6` (run
+[`50556364536`](https://github.com/byral-bo/byle/actions/runs/50556364536)).
+El bundle ARM64 reconstruido y extraído se comprobó como Mach-O arm64, con
+checksum y firma válidos; pasó `--version`, `examples/hello.by`, los fixtures
+43 y 10, `tests/std_math.by` y la suite E2E completa (314/314) usando el binario
+extraído. El bundle se produjo desde `af90f16`; `da901b6` solo ajustó casts en
+pruebas Rust. Estas comprobaciones no certifican ausencia de bugs ni todas las
+APIs. El SHA-256 es
+`f544c730738bc570c1b33bcf2ede2619223f41bb20cd6e793e7b0d5656b4de2a`.
 
 La primera línea `0.x` distribuirá únicamente macOS ARM64. Linux y Windows
 esperan validación nativa antes de ofrecer bundles. El bundle macOS usa firma
