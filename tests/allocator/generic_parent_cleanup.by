@@ -27,22 +27,27 @@ class ListChild :: ListParent<[i32]>:
 class ForwardParent<T>:
     value: T
 
+    ForwardParent(^value: T):
+        this.value = value
+
 class ForwardChild<T> :: ForwardParent<T>:
-    pass
+    ForwardChild(^value: T):
+        super(value)
 
 class ForwardText :: ForwardChild<str>:
-    ForwardText(value: str):
-        this.value = value.clone()
+    ForwardText(^value: str):
+        super(value)
 
     fn read() str:
         return this.value.clone()
 
 class ForwardList<T> :: ForwardParent<[T]>:
-    pass
+    ForwardList(^value: [T]):
+        super(value)
 
 class ForwardIntList :: ForwardList<i32>:
-    ForwardIntList(values: [i32]):
-        this.value = values.clone()
+    ForwardIntList(^value: [i32]):
+        super(value)
 
     fn first() i32:
         return this.value[0]

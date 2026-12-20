@@ -1,12 +1,16 @@
 class Parent<T>:
     value: T
 
+    Parent(^value: T):
+        this.value = value
+
 class Child<T> :: Parent<T>:
-    pass
+    Child(^value: T):
+        super(value)
 
 class TextChild :: Child<str>:
-    TextChild(value: str):
-        this.value = value.clone()
+    TextChild(^value: str):
+        super(value)
 
     fn read() str:
         return this.value.clone()
