@@ -626,6 +626,73 @@ pub enum Stmt {
     Unsafe(UnsafeBlock),
 }
 
+impl Stmt {
+    /// Substitute type parameters in explicit local variable annotations
+    /// throughout a statement's nested blocks.
+    pub fn substitute_type_parameters(
+        &mut self,
+        substitutions: &std::collections::HashMap<String, AstType>,
+    ) {
+        fn visit_block(
+            block: &mut Block,
+            substitutions: &std::collections::HashMap<String, AstType>,
+        ) {
+            for statement in &mut block.statements {
+                statement.substitute_type_parameters(substitutions);
+            }
+        }
+
+        match self {
+            Self::Variable(variable) | Self::TypedVariable(variable) => {
+                if let Some(type_) = &mut variable.type_ {
+                    *type_ = type_.substitute_type_parameters(substitutions);
+                }
+            }
+            Self::If(statement) => {
+                visit_block(&mut statement.body, substitutions);
+                for branch in &mut statement.elif_branches {
+                    visit_block(&mut branch.body, substitutions);
+                }
+                if let Some(block) = &mut statement.else_branch {
+                    visit_block(block, substitutions);
+                }
+            }
+            Self::While(statement) => {
+                visit_block(&mut statement.body, substitutions);
+                if let Some(block) = &mut statement.else_branch {
+                    visit_block(block, substitutions);
+                }
+            }
+            Self::WhileBind(statement) => visit_block(&mut statement.body, substitutions),
+            Self::For(statement) => {
+                visit_block(&mut statement.body, substitutions);
+                if let Some(block) = &mut statement.else_branch {
+                    visit_block(block, substitutions);
+                }
+            }
+            Self::Match(statement) => {
+                for arm in &mut statement.arms {
+                    visit_block(&mut arm.body, substitutions);
+                }
+            }
+            Self::Unsafe(block) => visit_block(&mut block.body, substitutions),
+            Self::Guard(statement) => visit_block(&mut statement.body, substitutions),
+            Self::BindingIf(statement) => {
+                visit_block(&mut statement.body, substitutions);
+                if let Some(block) = &mut statement.else_branch {
+                    visit_block(block, substitutions);
+                }
+            }
+            Self::Constant(_)
+            | Self::Expression(_)
+            | Self::Return(_)
+            | Self::Break(_, _)
+            | Self::Continue(_)
+            | Self::Defer(_) => {}
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Expressions
 // ---------------------------------------------------------------------------
@@ -1992,5 +2059,66 @@ mod type_substitution_tests {
         };
         let actual = source.substitute_type_parameters(&HashMap::new());
         assert_eq!(actual, source);
+    }
+
+    #[test]
+    fn substitutes_local_annotations_through_nested_loop_blocks() {
+        let span = Span::dummy();
+        let mut statement = super::Stmt::WhileBind(super::WhileBind {
+            name: "item".to_string(),
+            iterable: Box::new(super::Expr::Identifier {
+                name: "items".to_string(),
+                span,
+            }),
+            body: super::Block {
+                statements: vec![super::Stmt::If(super::IfStmt {
+                    condition: Box::new(super::Expr::Literal {
+                        value: super::Literal::Boolean(true),
+                        span,
+                    }),
+                    body: super::Block {
+                        statements: vec![super::Stmt::TypedVariable(super::VariableDecl {
+                            name: "value".to_string(),
+                            type_: Some(AstType::List {
+                                inner: Box::new(user("T")),
+                                span,
+                            }),
+                            value: Box::new(super::Expr::Identifier {
+                                name: "item".to_string(),
+                                span,
+                            }),
+                            is_mutable: false,
+                            span,
+                        })],
+                        span,
+                    },
+                    elif_branches: vec![],
+                    else_branch: None,
+                    span,
+                })],
+                span,
+            },
+            span,
+        });
+        let substitutions = HashMap::from([("T".to_string(), user("u64"))]);
+
+        statement.substitute_type_parameters(&substitutions);
+
+        let super::Stmt::WhileBind(loop_) = statement else {
+            panic!("statement kind must be preserved");
+        };
+        let super::Stmt::If(branch) = &loop_.body.statements[0] else {
+            panic!("nested statement kind must be preserved");
+        };
+        let super::Stmt::TypedVariable(variable) = &branch.body.statements[0] else {
+            panic!("nested declaration must be preserved");
+        };
+        assert_eq!(
+            variable.type_,
+            Some(AstType::List {
+                inner: Box::new(user("u64")),
+                span,
+            })
+        );
     }
 }

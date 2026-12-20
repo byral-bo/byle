@@ -90,8 +90,10 @@ rechazándose antes de especializar bases.
 - [x] Primitiva compartida `AstType::substitute_type_parameters` en `byc_core`,
   usada por MIR al especializar funciones. Pruebas cubren sustitución anidada,
   parámetros/retornos de tipos función, wrappers, tipos no ligados y tipos sin
-  parámetros. Esto prepara la sustitución común; por sí solo no habilita bases
-  genéricas. `cargo test -p byc_core --locked` (15/15),
+  parámetros. También sustituye anotaciones locales en bloques anidados,
+  incluidos `while-bind`; fixture 93 ejecuta un método genérico de clase con
+  una variable local `T`. Esto prepara la sustitución común; por sí solo no
+  habilita bases genéricas. `cargo test -p byc_core --locked` (16/16),
   `cargo test -p byc_mir --locked` (32/32), Clippy estricto de ambos crates y
   E2E nativo completo (314/314) pasan en ARM64 macOS.
 - [ ] Resolución de nombres/arity/constraints, ciclos, duplicate bases y

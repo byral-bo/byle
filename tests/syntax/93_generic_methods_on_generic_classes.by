@@ -5,7 +5,8 @@ class Cell<T: Copy>:
         return value
 
     fn keep<U: Copy>(value: U) T:
-        return this.value
+        saved: T = this.value
+        return saved
 
 fn main():
     cell: Cell<i32> = Cell{value: 7}

@@ -937,76 +937,7 @@ pub(crate) fn substitute_stmt_types(
     stmt: &mut Stmt,
     subst: &std::collections::HashMap<String, AstType>,
 ) {
-    match stmt {
-        Stmt::Variable(v) | Stmt::TypedVariable(v) => {
-            if let Some(t) = &mut v.type_ {
-                *t = substitute_ast_type(t, subst);
-            }
-        }
-        Stmt::If(s) => {
-            for s_ in &mut s.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-            for el in &mut s.elif_branches {
-                for s_ in &mut el.body.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-            if let Some(b) = &mut s.else_branch {
-                for s_ in &mut b.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-        }
-        Stmt::While(w) => {
-            for s_ in &mut w.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-            if let Some(b) = &mut w.else_branch {
-                for s_ in &mut b.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-        }
-        Stmt::For(f) => {
-            for s_ in &mut f.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-            if let Some(b) = &mut f.else_branch {
-                for s_ in &mut b.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-        }
-        Stmt::Match(m) => {
-            for arm in &mut m.arms {
-                for s_ in &mut arm.body.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-        }
-        Stmt::Unsafe(u) => {
-            for s_ in &mut u.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-        }
-        Stmt::Guard(g) => {
-            for s_ in &mut g.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-        }
-        Stmt::BindingIf(b) => {
-            for s_ in &mut b.body.statements {
-                substitute_stmt_types(s_, subst);
-            }
-            if let Some(el) = &mut b.else_branch {
-                for s_ in &mut el.statements {
-                    substitute_stmt_types(s_, subst);
-                }
-            }
-        }
-        _ => {}
-    }
+    stmt.substitute_type_parameters(subst)
 }
 
 /// Convert an AstType to MirType with type param substitution.
