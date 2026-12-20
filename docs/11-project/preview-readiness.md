@@ -21,16 +21,22 @@
   seguida de cero o más contracts, o una lista compuesta solo por contracts.
 - [x] Rechazar bases repetidas, coma final, dos clases padre, clase después de
   un contract y nombres de base inválidos.
-- [x] Documentar y probar el límite actual: no se admiten argumentos genéricos
-  en clases padre ni contracts base (`Parent<T>`, `Contract<T>`); tampoco se
-  admiten declaraciones `contract Name<T>`.
-- [x] Parser/AST preservan `Parent<T>`, `Contract<T>` y parámetros genéricos de
-  contracts; el formatter conserva su sintaxis. Todavía se rechazan en
-  semántica.
+- [x] Documentar y probar el alcance actual: una clase derivada no genérica
+  admite una base de clase genérica concreta, incluidos argumentos anidados;
+  bases reenviadas desde una clase genérica, contracts genéricos y
+  declaraciones `contract Name<T>` siguen rechazados o incompletos.
+- [x] Parser/AST preservan argumentos de tipo en bases y parámetros genéricos
+  de contracts; el formatter conserva la sintaxis con `::`. La semántica y el
+  pipeline soportan el subconjunto concreto descrito arriba.
 - [ ] Resolver semánticamente aridad, constraints, sustitución de argumentos y
-  compatibilidad de overrides/contracts genéricos.
-- [ ] Especializar en MIR/codegen campos, métodos y constructores heredados,
-  layout y limpieza de valores propietarios.
+  compatibilidad de overrides/contracts genéricos para bases reenviadas y
+  contratos genéricos. Aridad, tipos desconocidos y `Copy` ya se prueban para
+  bases concretas.
+- [x] Especializar en MIR/codegen campos, métodos y constructores heredados,
+  layout y limpieza de valores propietarios para bases concretas en clases
+  derivadas no genéricas; fixtures 95–97 y allocator instrumentado lo
+  comprueban. La especialización de `Parent<T>` desde una clase genérica y las
+  interacciones multinivel/contract siguen pendientes.
 - [x] Métodos con parámetros genéricos propios en clases no genéricas: inferencia
   desde argumentos, verificación de `Copy`, especialización MIR/codegen y
   diagnósticos cuando un parámetro no se puede inferir. Evidencia:
@@ -54,9 +60,9 @@
   con `Parent<i32>`, `Parent<str>` y `Parent<[i32]>` en macOS ARM64; el
   allocator instrumentado confirma balance para campos propietarios `str` y
   `[i32]`.
-- [ ] Si el soporte end-to-end no entra en el primer preview, declarar el
-  límite como exclusión de alcance, mantener el rechazo temprano y probar los
-  ejemplos alternativos. No aceptar la sintaxis a medias.
+- [x] Declarar los límites de herencia genérica para preview: solo se acepta
+  una base concreta en una clase derivada no genérica. Las formas reenviadas y
+  los contracts genéricos no se anuncian como soportados.
 - [ ] Revisar las brechas P0/P1 de sintaxis y semántica en la
   [matriz de conformidad](../../tests/SYNTAX_CHECKLIST.md) y clasificar cada
   una como: corregir para preview, o limitación aceptada y documentada.
