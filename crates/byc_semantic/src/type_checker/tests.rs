@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod checker_tests {
     use crate::type_checker::TypeChecker;
+    use byc_core::ast::{AstType, Decl};
     use byc_core::diagnostic::{Diagnostic, ErrorCode};
+    use byc_core::types::Type;
 
     fn check(source: &str) -> Vec<Diagnostic> {
         let mut lexer = byc_frontend::lexer::Lexer::new(source);
@@ -62,6 +64,57 @@ mod checker_tests {
             "struct Pair<A, B>:\n    first: A\n    second: B\n\nfn main():\n    pair = Pair { first: 1, second: \"ok\" }\n",
         );
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
+    fn inherited_generic_member_lookup_substitutes_concrete_parent_arguments() {
+        let source = "class Parent<T>:\n    value: T\n\n    Parent(value: T):\n        this.value = value\n\n    fn get() T:\n        return this.value\n\nclass Child :: Parent<i32>:\n    Child(value: i32):\n        super(value)\n\nclass MatchingOverride :: Parent<i32>:\n    value: i32\n\nfn main():\n    return\n";
+        let mut lexer = byc_frontend::lexer::Lexer::new(source);
+        let tokens = lexer.tokenize();
+        let mut parser = byc_frontend::parser::Parser::new(tokens);
+        let program = parser.parse().unwrap();
+        let child = program
+            .declarations
+            .iter()
+            .find_map(|declaration| match declaration {
+                Decl::Class(class) if class.name == "Child" => Some(class),
+                _ => None,
+            })
+            .expect("Child class fixture");
+
+        let mut checker = TypeChecker::new();
+        checker.check_program(&program);
+
+        let inherited_method = checker
+            .find_class_method(child, "get")
+            .expect("Parent.get must resolve through Child's generic base");
+        assert!(
+            matches!(
+                &inherited_method.return_type,
+                Some(AstType::Primitive { name, .. } | AstType::User { name, .. }) if name == "i32"
+            ),
+            "specialized inherited method: {:?}",
+            inherited_method.return_type
+        );
+        assert_eq!(
+            checker.get_class_member_type(child, "value"),
+            Some(Type::I32)
+        );
+        assert!(checker.reporter.diagnostics().iter().any(|diagnostic| {
+            diagnostic
+                .message
+                .contains("generic class base 'Parent' is not supported yet")
+        }));
+        assert!(!checker.reporter.diagnostics().iter().any(|diagnostic| {
+            diagnostic
+                .message
+                .contains("inherited class field 'value' cannot change type")
+        }));
+        assert!(!checker.reporter.diagnostics().iter().any(|diagnostic| {
+            diagnostic
+                .message
+                .contains("parent constructor parameter 'value' expects")
+        }));
     }
 
     #[test]

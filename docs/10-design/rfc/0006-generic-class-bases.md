@@ -96,8 +96,18 @@ rechazándose antes de especializar bases.
   habilita bases genéricas. `cargo test -p byc_core --locked` (16/16),
   `cargo test -p byc_mir --locked` (32/32), Clippy estricto de ambos crates y
   E2E nativo completo (314/314) pasan en ARM64 macOS.
-- [ ] Resolución de nombres/arity/constraints, ciclos, duplicate bases y
-  sustitución en miembros heredados, contratos y overrides.
+- [x] El checker semántico propaga sustituciones al inspeccionar campos y
+  métodos heredados, compara campos redeclarados tras aplicar los argumentos
+  de la base y valida `super(...)` contra el tipo especializado del padre. La
+  regresión unitaria comprueba esos casos para `Parent<i32>`. El soporte sigue
+  inaccesible desde un programa válido: `check_class` conserva el rechazo de
+  bases genéricas hasta completar MIR. Evidencia focalizada: semántica 73/73 y
+  Clippy estricto; tras el cambio, la suite nativa ARM64 volvió a pasar
+  314/314. Esto no prueba ejecución de herencia genérica.
+- [ ] Resolución completa de nombres, aridad, constraints, ciclos y bases
+  duplicadas; sustitución y comprobación end-to-end de campos/métodos heredados,
+  contratos y overrides. Los helpers semánticos actuales aún no aceptan estas
+  bases y no sustituyen la validación integral.
 - [ ] MIR/codegen: campos heredados, llamadas `super`, constructores, layout,
   métodos especializados y cleanup de campos propietarios.
 - [ ] E2E positivo: `Parent<T>`, `Parent<i32>`, tipos anidados, herencia

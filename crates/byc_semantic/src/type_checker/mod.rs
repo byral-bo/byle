@@ -603,30 +603,45 @@ impl TypeChecker {
 
     /// Retrieve the type of a class member (field, property, or method return type), walking the inheritance chain.
     fn get_class_member_type(&mut self, class_decl: &ClassDecl, property: &str) -> Option<Type> {
+        self.get_class_member_type_with_substitutions(class_decl, property, &HashMap::new())
+    }
+
+    fn get_class_member_type_with_substitutions(
+        &mut self,
+        class_decl: &ClassDecl,
+        property: &str,
+        substitutions: &HashMap<String, AstType>,
+    ) -> Option<Type> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(f) => {
                     if f.name == property {
-                        return Some(self.resolve_ast_type(&f.type_));
+                        let type_ = f.type_.substitute_type_parameters(substitutions);
+                        return Some(self.resolve_ast_type(&type_));
                     }
                 }
                 ClassMember::Property(p) => {
                     if p.name == property {
-                        return Some(self.resolve_ast_type(&p.type_));
+                        let type_ = p.type_.substitute_type_parameters(substitutions);
+                        return Some(self.resolve_ast_type(&type_));
                     }
                 }
                 ClassMember::Method(m) if m.name == property => {
                     let ret = m
                         .return_type
                         .as_ref()
-                        .map(|t| self.resolve_ast_type(t))
+                        .map(|type_| {
+                            self.resolve_ast_type(&type_.substitute_type_parameters(substitutions))
+                        })
                         .unwrap_or(Type::Void);
                     return Some(ret);
                 }
                 _ => {}
             }
         }
-        if let Some((parent_name, _)) = class_decl.parent.as_ref().and_then(AstType::nominal_base) {
+        if let Some((parent_name, parent_args)) =
+            class_decl.parent.as_ref().and_then(AstType::nominal_base)
+        {
             let parent_decl = if let Some(sym) = self.symbols.lookup(parent_name) {
                 if let SymKind::Class(parent_decl) = &sym.kind {
                     Some(parent_decl.clone())
@@ -637,31 +652,75 @@ impl TypeChecker {
                 None
             };
             if let Some(parent_decl) = parent_decl {
-                return self.get_class_member_type(&parent_decl, property);
+                let parent_substitutions = parent_decl
+                    .type_params
+                    .iter()
+                    .zip(parent_args)
+                    .map(|(parameter, argument)| {
+                        (
+                            parameter.name.clone(),
+                            argument.substitute_type_parameters(substitutions),
+                        )
+                    })
+                    .collect();
+                return self.get_class_member_type_with_substitutions(
+                    &parent_decl,
+                    property,
+                    &parent_substitutions,
+                );
             }
         }
         None
     }
 
     fn find_class_method(&self, class_decl: &ClassDecl, method_name: &str) -> Option<FunctionDecl> {
-        class_decl
-            .members
+        self.find_class_method_with_substitutions(class_decl, method_name, &HashMap::new())
+    }
+
+    fn find_class_method_with_substitutions(
+        &self,
+        class_decl: &ClassDecl,
+        method_name: &str,
+        substitutions: &HashMap<String, AstType>,
+    ) -> Option<FunctionDecl> {
+        if let Some(mut method) = class_decl.members.iter().find_map(|member| match member {
+            ClassMember::Method(method) if method.name == method_name => Some(method.clone()),
+            _ => None,
+        }) {
+            for parameter in &mut method.params {
+                parameter.type_ = parameter.type_.substitute_type_parameters(substitutions);
+            }
+            if let Some(return_type) = &mut method.return_type {
+                *return_type = return_type.substitute_type_parameters(substitutions);
+            }
+            if let Some(body) = &mut method.body {
+                for statement in &mut body.statements {
+                    statement.substitute_type_parameters(substitutions);
+                }
+            }
+            return Some(method);
+        }
+
+        let (parent_name, parent_args) = class_decl.parent.as_ref()?.nominal_base()?;
+        let parent = self.symbols.lookup(parent_name).and_then(|symbol| {
+            if let SymKind::Class(class) = &symbol.kind {
+                Some(class.clone())
+            } else {
+                None
+            }
+        })?;
+        let parent_substitutions = parent
+            .type_params
             .iter()
-            .find_map(|member| match member {
-                ClassMember::Method(method) if method.name == method_name => Some(method.clone()),
-                _ => None,
+            .zip(parent_args)
+            .map(|(parameter, argument)| {
+                (
+                    parameter.name.clone(),
+                    argument.substitute_type_parameters(substitutions),
+                )
             })
-            .or_else(|| {
-                let (parent_name, _) = class_decl.parent.as_ref()?.nominal_base()?;
-                let parent = self.symbols.lookup(parent_name).and_then(|symbol| {
-                    if let SymKind::Class(class) = &symbol.kind {
-                        Some(class.clone())
-                    } else {
-                        None
-                    }
-                })?;
-                self.find_class_method(&parent, method_name)
-            })
+            .collect();
+        self.find_class_method_with_substitutions(&parent, method_name, &parent_substitutions)
     }
 
     fn check_class_operator(
@@ -882,30 +941,52 @@ impl TypeChecker {
     }
 
     fn check_super_constructor_call(&mut self, arguments: &[Expr], span: Span) {
-        let parent_class = self
+        let parent_base = self
             .current_class
             .as_deref()
             .and_then(|name| self.symbols.lookup(name))
             .and_then(|symbol| match &symbol.kind {
-                SymKind::Class(class) => class
-                    .parent
-                    .as_ref()
-                    .and_then(AstType::nominal_base)
-                    .map(|(name, _)| name),
-                _ => None,
-            })
-            .and_then(|name| self.symbols.lookup(name))
-            .and_then(|symbol| match &symbol.kind {
-                SymKind::Class(class) => Some(class.clone()),
+                SymKind::Class(class) => class.parent.clone(),
                 _ => None,
             });
-        let Some(parent_class) = parent_class else {
+        let Some(parent_base) = parent_base else {
             self.reporter.report(
                 Diagnostic::error(ErrorCode::E0009, "super(...) requires a parent class")
                     .with_span(span),
             );
             return;
         };
+        let Some((parent_name, parent_args)) = parent_base.nominal_base() else {
+            self.reporter.report(
+                Diagnostic::error(ErrorCode::E0009, "super(...) requires a parent class")
+                    .with_span(span),
+            );
+            return;
+        };
+        let parent_name = parent_name.to_string();
+        let parent_class =
+            self.symbols
+                .lookup(&parent_name)
+                .and_then(|symbol| match &symbol.kind {
+                    SymKind::Class(class) => Some(class.clone()),
+                    _ => None,
+                });
+        let Some(parent_class) = parent_class else {
+            self.reporter.report(
+                Diagnostic::error(
+                    ErrorCode::E0009,
+                    format!("parent class '{parent_name}' not found"),
+                )
+                .with_span(span),
+            );
+            return;
+        };
+        let substitutions: HashMap<String, AstType> = parent_class
+            .type_params
+            .iter()
+            .zip(parent_args)
+            .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
+            .collect();
         let constructor = parent_class.members.iter().find_map(|member| match member {
             ClassMember::Constructor(constructor) => Some(constructor),
             _ => None,
@@ -947,7 +1028,8 @@ impl TypeChecker {
         }
         for (argument, parameter) in arguments.iter().zip(&constructor.params) {
             let actual = self.infer_expr(argument);
-            let expected = self.resolve_ast_type(&parameter.type_);
+            let expected_type = parameter.type_.substitute_type_parameters(&substitutions);
+            let expected = self.resolve_ast_type(&expected_type);
             if !self.types_match(&actual, &expected) {
                 self.reporter.report(
                     Diagnostic::error(
@@ -1022,11 +1104,16 @@ impl TypeChecker {
                 .with_span(c.span),
             );
         }
-        if let Some((parent_name, _)) = c.parent.as_ref().and_then(AstType::nominal_base) {
-            let mut ancestor = Some(parent_name.to_string());
+        if let Some(parent_base) = c.parent.clone() {
+            let mut ancestor_base = Some(parent_base);
             let mut seen = std::collections::HashSet::new();
             let mut checked_fields = std::collections::HashSet::new();
-            while let Some(name) = ancestor {
+            let mut inherited_substitutions = HashMap::new();
+            while let Some(base) = ancestor_base {
+                let Some((name, base_args)) = base.nominal_base() else {
+                    break;
+                };
+                let name = name.to_string();
                 if !seen.insert(name.clone()) {
                     break;
                 }
@@ -1035,6 +1122,17 @@ impl TypeChecker {
                 else {
                     break;
                 };
+                let substitutions: HashMap<String, AstType> = parent_class
+                    .type_params
+                    .iter()
+                    .zip(base_args)
+                    .map(|(parameter, argument)| {
+                        (
+                            parameter.name.clone(),
+                            argument.substitute_type_parameters(&inherited_substitutions),
+                        )
+                    })
+                    .collect();
                 for member in &c.members {
                     let ClassMember::Field(field) = member else {
                         continue;
@@ -1053,7 +1151,10 @@ impl TypeChecker {
                     }) {
                         checked_fields.insert(field.name.clone());
                         let child_type = self.resolve_ast_type(&field.type_);
-                        let parent_type = self.resolve_ast_type(&parent_field.type_);
+                        let parent_field_type = parent_field
+                            .type_
+                            .substitute_type_parameters(&substitutions);
+                        let parent_type = self.resolve_ast_type(&parent_field_type);
                         if child_type != parent_type {
                             self.reporter.report(
                                 Diagnostic::error(
@@ -1068,11 +1169,11 @@ impl TypeChecker {
                         }
                     }
                 }
-                ancestor = parent_class
+                inherited_substitutions = substitutions;
+                ancestor_base = parent_class
                     .parent
                     .as_ref()
-                    .and_then(AstType::nominal_base)
-                    .map(|(name, _)| name.to_string());
+                    .map(|parent| parent.substitute_type_parameters(&inherited_substitutions));
             }
         }
         let previous_class = self.current_class.replace(c.name.clone());
